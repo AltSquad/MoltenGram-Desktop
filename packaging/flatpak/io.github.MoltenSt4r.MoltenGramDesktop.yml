@@ -1,0 +1,46 @@
+app-id: io.github.MoltenSt4r.MoltenGramDesktop
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: moltengram-desktop
+rename-desktop-file: moltengram-desktop.desktop
+rename-icon: moltengram-desktop
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=all
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.ScreenSaver
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=com.canonical.AppMenu.Registrar
+  - --filesystem=xdg-download
+  - --filesystem=xdg-pictures:ro
+  - --filesystem=xdg-videos:ro
+  - --filesystem=xdg-music:ro
+  - --env=QT_QPA_PLATFORM=wayland;xcb
+
+modules:
+  - name: moltengram-desktop
+    buildsystem: simple
+    build-commands:
+      - install -d /app/lib/moltengram-desktop /app/bin /app/share/applications /app/share/icons/hicolor/256x256/apps /app/share/metainfo /app/share/mime/packages
+      - cp -a . /app/lib/moltengram-desktop/
+      - chmod 0755 /app/lib/moltengram-desktop/MoltenGram-Desktop /app/lib/moltengram-desktop/MoltenGram-Desktop-bin
+      - ln -sf /app/lib/moltengram-desktop/MoltenGram-Desktop /app/bin/moltengram-desktop
+      - install -Dm644 moltengram-desktop.desktop /app/share/applications/moltengram-desktop.desktop
+      - install -Dm644 MoltenGram-Desktop.png /app/share/icons/hicolor/256x256/apps/moltengram-desktop.png
+      - install -Dm644 io.github.MoltenSt4r.MoltenGramDesktop.appdata.xml /app/share/metainfo/io.github.MoltenSt4r.MoltenGramDesktop.appdata.xml
+    sources:
+      - type: archive
+        only-arches:
+          - x86_64
+        url: https://github.com/MoltenSt4r/MoltenGram-Desktop/releases/download/v7.4.4/MoltenGram-Desktop-linux-x64.7.4.4.tar.gz
+        sha256: REPLACE_WITH_RELEASE_TARBALL_SHA256
+        strip-components: 1
+      - type: file
+        path: ../appimage/io.github.MoltenSt4r.MoltenGramDesktop.appdata.xml

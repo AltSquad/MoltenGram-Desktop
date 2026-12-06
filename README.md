@@ -76,11 +76,20 @@
 <details>
 <summary><b>🛠️ Сборка из исходного кода и быстрая установка</b></summary>
 
-### Быстрая установка (Linux / macOS)
+### Быстрая установка (все ОС)
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/MoltenSt4r/MoltenGram-Desktop/main/install.sh | sh
-```
+- **Arch Linux / EndeavourOS / CachyOS / Manjaro (AUR):**
+  ```bash
+  yay -S moltengram-desktop-bin
+  # или сборка из исходников: packaging/aur/moltengram-desktop-git
+  ```
+- **Linux / macOS (универсальный скрипт):**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/MoltenSt4r/MoltenGram-Desktop/main/install.sh | sh
+  ```
+- **Windows (Winget):** `winget install MoltenSt4r.MoltenGramDesktop` (манифесты в [`packaging/winget/`](packaging/winget/))
+- **macOS (Homebrew Cask):** `brew install --cask packaging/homebrew/Casks/moltengram-desktop.rb`
+- **AppImage / Flatpak / `.deb` / `.rpm`:** см. полное руководство в [`packaging/README.md`](packaging/README.md) и матрицу паритета Android → Desktop в [`PARITY_MATRIX.md`](PARITY_MATRIX.md).
 
 ### Сборка из исходников (C++20 / Qt 6)
 

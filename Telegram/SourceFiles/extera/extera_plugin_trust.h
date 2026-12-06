@@ -14,10 +14,13 @@ struct Source {
 	QString username;
 };
 
+void Start();
+void Refresh();
 [[nodiscard]] std::vector<Source> Sources();
 [[nodiscard]] std::vector<uint64> TrustedChannels();
 [[nodiscard]] DocumentId TrustedEmoji();
 [[nodiscard]] bool IsTrustedChannel(not_null<PeerData*> peer);
+[[nodiscard]] bool IsTrustedHash(const QString &sha256);
 [[nodiscard]] QString Sha256(const QString &path);
 void Verify(
 	not_null<Main::Session*> session,

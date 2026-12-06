@@ -944,7 +944,7 @@ void ShowAddToPlaylistBox(
 	const auto item = PlaylistItem::FromDocument(document, contextId);
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(rpl::single(u"Add to Playlist"_q));
-		box->setWidth(st::boxWidth);
+		box->setWidth(std::max(st::boxWideWidth, style::ConvertScale(460)));
 
 		const auto container = box->verticalLayout();
 		Settings::AddButtonWithIcon(
@@ -1181,7 +1181,7 @@ void ShowPlaylistDetailsBox(
 void ShowPlaylistsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(rpl::single(u"My Playlists"_q));
-		box->setWidth(st::boxWidth);
+		box->setWidth(std::max(st::boxWideWidth, style::ConvertScale(480)));
 
 		const auto container = box->verticalLayout();
 
@@ -1273,7 +1273,7 @@ void HandlePlaylistFileClick(
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(rpl::single(
 			fileName.isEmpty() ? QFileInfo(path).fileName() : fileName));
-		box->setWidth(st::boxWidth);
+		box->setWidth(std::max(st::boxWideWidth, style::ConvertScale(460)));
 
 		const auto container = box->verticalLayout();
 		Settings::AddButtonWithIcon(

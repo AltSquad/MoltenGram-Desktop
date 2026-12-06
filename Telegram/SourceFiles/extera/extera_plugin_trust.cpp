@@ -1,23 +1,95 @@
 #include "extera/extera_plugin_trust.h"
 
 #include "apiwrap.h"
-#include "extera/extera_badges.h"
+#include "core/application.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "main/main_session.h"
 #include "mtproto/facade.h"
+#include "settings.h"
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtCore/QTimer>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkReply>
+#include <QtNetwork/QNetworkRequest>
 
 namespace Extera::PluginTrust {
 namespace {
 
 constexpr auto kChunk = 512 * 1024;
 constexpr auto kMaxSize = int64(8 * 1024 * 1024);
+constexpr auto kRefreshInterval = 60 * 60 * 1000;
+
+base::flat_set<QString> &Hashes() {
+	static auto result = base::flat_set<QString>();
+	return result;
+}
+
+[[nodiscard]] QString HashesCachePath() {
+	return cWorkingDir() + u"tdata/exd_trusted_hashes.json"_q;
+}
+
+[[nodiscard]] QNetworkAccessManager *&Manager() {
+	static QNetworkAccessManager *result = nullptr;
+	return result;
+}
+
+bool ApplyHashes(const QByteArray &bytes) {
+	const auto document = QJsonDocument::fromJson(bytes);
+	if (!document.isObject()) {
+		return false;
+	}
+	if (!document.object().value(u"hashes"_q).isArray()) {
+		return false;
+	}
+	auto hashes = base::flat_set<QString>();
+	const auto list = document.object().value(u"hashes"_q).toArray();
+	for (const auto &entry : list) {
+		const auto hash = entry.toObject().value(u"sha256"_q).toString();
+		if (hash.size() == 64) {
+			hashes.emplace(hash.toLower());
+		}
+	}
+	Hashes() = std::move(hashes);
+	return true;
+}
+
+void RefreshHashes(QNetworkAccessManager *manager, bool fresh = false) {
+	auto request = QNetworkRequest(QUrl(fresh
+		? u"https://api.github.com/repos/MoltenSt4r/MoltenGram-Desktop/contents/trusted_hashes.json?ref=main"_q
+		: u"https://raw.githubusercontent.com/MoltenSt4r/MoltenGram-Desktop/main/trusted_hashes.json"_q));
+	request.setRawHeader("User-Agent", "MoltenGram-Desktop");
+	if (fresh) {
+		request.setRawHeader("Accept", "application/vnd.github.raw");
+		request.setRawHeader("Cache-Control", "no-cache");
+	}
+	request.setAttribute(
+		QNetworkRequest::CacheLoadControlAttribute,
+		QNetworkRequest::AlwaysNetwork);
+	const auto reply = manager->get(request);
+	QObject::connect(reply, &QNetworkReply::finished, reply, [=] {
+		reply->deleteLater();
+		if (Core::Quitting() || reply->error() != QNetworkReply::NoError) {
+			return;
+		}
+		const auto bytes = reply->readAll();
+		if (ApplyHashes(bytes)) {
+			auto file = QFile(HashesCachePath());
+			if (file.open(QIODevice::WriteOnly)) {
+				file.write(bytes);
+			}
+		}
+	});
+}
 
 struct Verification {
 	QString hash;
@@ -167,26 +239,37 @@ void Search(
 
 } // namespace
 
+void Start() {
+	static auto started = false;
+	if (started) {
+		return;
+	}
+	started = true;
+	auto hashes = QFile(HashesCachePath());
+	if (hashes.open(QIODevice::ReadOnly)) {
+		ApplyHashes(hashes.readAll());
+	}
+	const auto manager = new QNetworkAccessManager(qApp);
+	Manager() = manager;
+	RefreshHashes(manager);
+	const auto timer = new QTimer(manager);
+	QObject::connect(timer, &QTimer::timeout, [=] {
+		RefreshHashes(manager);
+	});
+	timer->start(kRefreshInterval);
+}
+
+void Refresh() {
+	if (const auto manager = Manager()) {
+		RefreshHashes(manager, true);
+	}
+}
+
 std::vector<Source> Sources() {
-	auto result = std::vector<Source>{
+	return {
 		{ .id = 2189715950ULL, .username = u"exteraPluginsSup"_q },
 		{ .id = 3914431400ULL, .username = u"MoltenGramPlugins"_q },
 	};
-	if (const auto remote = Extera::TrustedSources()) {
-		for (const auto &source : *remote) {
-			const auto exists = ranges::contains(
-				result,
-				source.id,
-				&Source::id);
-			if (!exists) {
-				result.push_back({
-					.id = source.id,
-					.username = source.username,
-				});
-			}
-		}
-	}
-	return result;
 }
 
 std::vector<uint64> TrustedChannels() {
@@ -198,7 +281,7 @@ std::vector<uint64> TrustedChannels() {
 }
 
 DocumentId TrustedEmoji() {
-	return Extera::BadgeTypeEmoji(u"trusted"_q);
+	return DocumentId();
 }
 
 bool IsTrustedChannel(not_null<PeerData*> peer) {
@@ -207,6 +290,10 @@ bool IsTrustedChannel(not_null<PeerData*> peer) {
 	}
 	const auto bare = uint64(peerToChannel(peer->id).bare);
 	return ranges::contains(TrustedChannels(), bare);
+}
+
+bool IsTrustedHash(const QString &sha256) {
+	return Hashes().contains(sha256.toLower());
 }
 
 QString Sha256(const QString &path) {
@@ -233,7 +320,7 @@ void Verify(
 		Finish(state, false);
 		return;
 	}
-	if (Extera::IsTrustedHash(state->hash)) {
+	if (IsTrustedHash(state->hash)) {
 		Finish(state, true);
 		return;
 	}

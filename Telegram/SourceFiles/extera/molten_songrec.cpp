@@ -1479,6 +1479,7 @@ void Service::showResultBox(
 				container,
 				rpl::single(u"🔍  Search on YouTube"_q),
 				st::settingsButtonNoIcon));
+		ytBtn->setAllowTextLines();
 		ytBtn->setClickedCallback([=] {
 			QDesktopServices::openUrl(QUrl(result.searchUrl()));
 		});
@@ -1489,6 +1490,7 @@ void Service::showResultBox(
 				container,
 				rpl::single(u"📋  Copy Track Info"_q),
 				st::settingsButtonNoIcon));
+		copyBtn->setAllowTextLines();
 		copyBtn->setClickedCallback([=] {
 			if (const auto clipboard = QGuiApplication::clipboard()) {
 				clipboard->setText(result.formatted());
@@ -1504,7 +1506,7 @@ void Service::showResultBox(
 
 void Service::showSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(st::boxWideWidth);
+		box->setWidth(std::max(st::boxWideWidth, style::ConvertScale(500)));
 		box->setTitle(rpl::single(u"Music Recognition (SongRec / AudD)"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
@@ -1629,6 +1631,7 @@ void Service::showSettingsBox(not_null<Window::SessionController*> controller) {
 				container,
 				rpl::single(u"🎙  Start Recognition (Microphone)"_q),
 				st::settingsButtonNoIcon));
+		micBtn->setAllowTextLines();
 		micBtn->setClickedCallback([=] {
 			box->closeBox();
 			RecognizeFromMic(controller);
@@ -1640,6 +1643,7 @@ void Service::showSettingsBox(not_null<Window::SessionController*> controller) {
 				container,
 				rpl::single(u"🔊  Recognize from Current Playback"_q),
 				st::settingsButtonNoIcon));
+		playBtn->setAllowTextLines();
 		playBtn->setClickedCallback([=] {
 			box->closeBox();
 			RecognizeCurrentPlayback(controller);
@@ -1693,6 +1697,7 @@ void SetupSettings(
 			container,
 			rpl::single(u"SongRec & AudD Music Identifier"_q),
 			st::settingsButtonNoIcon));
+	button->setAllowTextLines();
 
 	button->setClickedCallback([=] {
 		ShowSettingsBox(controller);

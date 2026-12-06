@@ -1,0 +1,141 @@
+name: Update AUR Package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (e.g. 7.4.4)"
+        required: true
+        type: string
+      push_aur:
+        description: "Push updated PKGBUILD/.SRCINFO to AUR (requires AUR_SSH_PRIVATE_KEY)"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  update-aur-bin:
+    name: Update moltengram-desktop-bin AUR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Resolve version and tarball SHA-256
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_VERSION" ]; then
+            VERSION="${INPUT_VERSION#v}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          TAG="v${VERSION}"
+          ASSET="MoltenGram-Desktop-linux-x64.${VERSION}.tar.gz"
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${ASSET}"
+
+          echo "Waiting for release asset ${ASSET}..."
+          for attempt in $(seq 1 20); do
+            if curl -fsSLI "$URL" >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$attempt" -eq 20 ]; then
+              echo "Asset $URL not available after retries"
+              exit 1
+            fi
+            sleep 15
+          done
+
+          curl -fsSL "$URL" -o "/tmp/${ASSET}"
+          SHA256="$(sha256sum "/tmp/${ASSET}" | awk '{print $1}')"
+          rm -f "/tmp/${ASSET}"
+
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+          echo "url=${URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Update PKGBUILD and .SRCINFO
+        env:
+          PKGVER: ${{ steps.meta.outputs.version }}
+          SHA256: ${{ steps.meta.outputs.sha256 }}
+          REPO_URL: "https://github.com/${{ github.repository }}"
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          pkgver = os.environ["PKGVER"]
+          sha256 = os.environ["SHA256"]
+          repo_url = os.environ["REPO_URL"]
+
+          pkgbuild_path = Path("packaging/aur/moltengram-desktop-bin/PKGBUILD")
+          srcinfo_path = Path("packaging/aur/moltengram-desktop-bin/.SRCINFO")
+
+          pb = pkgbuild_path.read_text(encoding="utf-8")
+          pb = re.sub(r"^pkgver=.*$", f"pkgver={pkgver}", pb, flags=re.M)
+          pb = re.sub(r"^pkgrel=.*$", "pkgrel=1", pb, flags=re.M)
+          pb = re.sub(
+              r"^sha256sums_x86_64=\(.*\)$",
+              f"sha256sums_x86_64=('{sha256}')",
+              pb,
+              flags=re.M,
+          )
+          pkgbuild_path.write_text(pb, encoding="utf-8")
+
+          si = srcinfo_path.read_text(encoding="utf-8")
+          si = re.sub(r"^\tpkgver = .*$", f"\tpkgver = {pkgver}", si, flags=re.M)
+          si = re.sub(r"^\tpkgrel = .*$", "\tpkgrel = 1", si, flags=re.M)
+          si = re.sub(
+              r"^\tsource_x86_64 = .*$",
+              f"\tsource_x86_64 = MoltenGram-Desktop-linux-x64.{pkgver}.tar.gz::{repo_url}/releases/download/v{pkgver}/MoltenGram-Desktop-linux-x64.{pkgver}.tar.gz",
+              si,
+              flags=re.M,
+          )
+          si = re.sub(
+              r"^\tsha256sums_x86_64 = .*$",
+              f"\tsha256sums_x86_64 = {sha256}",
+              si,
+              flags=re.M,
+          )
+          srcinfo_path.write_text(si, encoding="utf-8")
+          PY
+          bash -n packaging/aur/moltengram-desktop-bin/PKGBUILD
+
+      - name: Publish to AUR
+        if: ${{ (github.event_name == 'release' || inputs.push_aur) && secrets.AUR_SSH_PRIVATE_KEY != '' }}
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_USERNAME: ${{ secrets.AUR_USERNAME || 'moltengram-bot' }}
+          AUR_EMAIL: ${{ secrets.AUR_EMAIL || 'bot@moltengram.dev' }}
+          PKGVER: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          ssh-keyscan -t ed25519 aur.archlinux.org >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes"
+
+          git clone ssh://aur@aur.archlinux.org/moltengram-desktop-bin.git /tmp/aur-repo
+          cp packaging/aur/moltengram-desktop-bin/PKGBUILD /tmp/aur-repo/PKGBUILD
+          cp packaging/aur/moltengram-desktop-bin/.SRCINFO /tmp/aur-repo/.SRCINFO
+
+          cd /tmp/aur-repo
+          git config user.name "$AUR_USERNAME"
+          git config user.email "$AUR_EMAIL"
+          git add PKGBUILD .SRCINFO
+          if ! git diff --cached --quiet; then
+            git commit -m "Update moltengram-desktop-bin to ${PKGVER}"
+            git push origin master
+          else
+            echo "AUR package is already up to date"
+          fi

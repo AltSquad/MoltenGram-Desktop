@@ -1,7 +1,7 @@
 #include "extera/exd_plugin_guard.h"
 
-#include "extera/extera_badges.h"
 #include "extera/extera_config.h"
+#include "extera/extera_plugin_trust.h"
 #include "extera/extera_plugins.h"
 #include "core/application.h"
 #include "lang/lang_keys.h"
@@ -864,7 +864,7 @@ void Scan(const QString &path, Fn<void(Report)> done) {
 					}
 					const auto verdict = result.llmUsed
 						&& (result.llmVerdict == u"MALICIOUS"_q);
-					const auto trusted = Extera::IsTrustedHash(result.sha256)
+					const auto trusted = Extera::PluginTrust::IsTrustedHash(result.sha256)
 						|| Extera::Plugins::Call(u"is_trusted"_q, QJsonObject{
 							{ u"path"_q, path },
 						}).toBool();

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/extera_badges.h"
 #include "extera/extera_plugin_trust.h"
 #include "extera/extera_plugins_ui.h"
+#include "extera/molten_profile_metadata.h"
 
 #include "data/data_changes.h"
 #include "data/data_emoji_statuses.h"
@@ -334,7 +335,9 @@ rpl::producer<Badge::Content> BadgeContentForPeer(not_null<PeerData*> peer) {
 		if (badge == BadgeType::Verified) {
 			badge = BadgeType::None;
 		}
-		if (statusOnlyForPremium && badge != BadgeType::Premium) {
+		if (statusOnlyForPremium
+			&& badge != BadgeType::Premium
+			&& !Extera::MoltenProfile::CustomEmojiStatusEnabled()) {
 			emojiStatusId = EmojiStatusId();
 		} else if (emojiStatusId && badge == BadgeType::None) {
 			badge = BadgeType::Premium;

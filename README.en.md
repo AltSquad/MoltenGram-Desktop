@@ -76,11 +76,20 @@
 <details>
 <summary><b>🛠️ Build from Source &amp; Quick Install</b></summary>
 
-### Quick Install (Linux / macOS)
+### Quick Install (All OSes)
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/MoltenSt4r/MoltenGram-Desktop/main/install.sh | sh
-```
+- **Arch Linux / EndeavourOS / CachyOS / Manjaro (AUR):**
+  ```bash
+  yay -S moltengram-desktop-bin
+  # or build from git: packaging/aur/moltengram-desktop-git
+  ```
+- **Linux / macOS (Universal Installer):**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/MoltenSt4r/MoltenGram-Desktop/main/install.sh | sh
+  ```
+- **Windows (Winget):** `winget install MoltenSt4r.MoltenGramDesktop` (manifests in [`packaging/winget/`](packaging/winget/))
+- **macOS (Homebrew Cask):** `brew install --cask packaging/homebrew/Casks/moltengram-desktop.rb`
+- **AppImage / Flatpak / `.deb` / `.rpm`:** see the full guide in [`packaging/README.md`](packaging/README.md) and Android → Desktop parity in [`PARITY_MATRIX.md`](PARITY_MATRIX.md).
 
 ### Build from Source (C++20 / Qt 6)
 

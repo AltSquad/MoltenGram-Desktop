@@ -20,6 +20,7 @@
 #include "boxes/translate_box.h"
 #include "boxes/download_path_box.h"
 #include "extera/extera_config.h"
+#include "extera/extera_full_player.h"
 #include "extera/extera_plugin_trust.h"
 #include "extera/extera_badges.h"
 #include "data/data_channel.h"
@@ -29,7 +30,7 @@
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "history/history.h"
-#include "info/profile/info_profile_emoji_status_panel.h"
+#include "lang/lang_instance.h"
 #include "extera/extera_menu.h"
 #include "history/view/media/history_view_sticker.h"
 #include "ui/filter_icons.h"
@@ -128,11 +129,17 @@ void AddToggle(
 		rpl::producer<QString> subtitle = nullptr,
 		bool longSubtitle = false,
 		const style::icon *icon = nullptr) {
+	(void)longSubtitle;
 	const auto withSubtitle = bool(subtitle);
 	const auto &subtitleSt = st::exteraButtonWithSubtitle;
+	const auto &baseSt = withSubtitle
+		? subtitleSt
+		: icon
+		? st::settingsButton
+		: st::settingsButtonNoIcon;
 	const auto button = builder.addButton({
 		.id = u"extera/"_q + key,
-		.title = std::move(title),
+		.title = rpl::duplicate(title),
 		.st = (withSubtitle
 			? &subtitleSt
 			: icon
@@ -142,29 +149,59 @@ void AddToggle(
 		.toggled = rpl::single(Extera::Bool(key)),
 		.keywords = std::move(keywords),
 	});
+	if (button) {
+		button->setAllowTextLines();
+	}
 	if (button && withSubtitle) {
 		const auto label = Ui::CreateChild<Ui::FlatLabel>(
 			button,
 			std::move(subtitle),
 			st::exteraSubtitle);
 		label->setAttribute(Qt::WA_TransparentForMouseEvents);
-		const auto &st = subtitleSt;
-		button->widthValue(
-		) | rpl::on_next([=, &st](int width) {
-			label->resizeToWidth(width
-				- st.padding.left()
-				- st.padding.right()
-				- st.toggleSkip
-				- st.toggle.diameter * 2);
+		const auto titleText = button->lifetime().make_state<QString>();
+		const auto &st = baseSt;
+		const auto leftPad = icon
+			? st::settingsButton.padding.left()
+			: st.padding.left();
+		const auto relayout = [=, &st](int width) {
+			if (width <= 0) {
+				return;
+			}
+			const auto avail = std::max(
+				style::ConvertScale(40),
+				width
+					- leftPad
+					- st.padding.right()
+					- st.toggleSkip
+					- st.toggle.diameter * 2);
+			label->resizeToWidth(avail);
+			const auto titleH = titleText->isEmpty()
+				? st.style.font->height
+				: std::max(
+					st.style.font->height,
+					QFontMetrics(st.style.font->f).boundingRect(
+						QRect(0, 0, avail, 10000),
+						Qt::TextWordWrap,
+						*titleText).height());
 			label->moveToLeft(
-				st.padding.left(),
-				st.padding.top() + st.height + st::exteraSubtitleSkip);
-			const auto extra = std::max(
-				label->height() - st::exteraSubtitle.style.font->height,
-				0);
+				leftPad,
+				st.padding.top() + titleH + st::exteraSubtitleSkip);
 			auto padding = st.padding;
-			padding.setBottom(padding.bottom() + extra);
+			padding.setLeft(leftPad);
+			padding.setBottom(
+				st::settingsButtonNoIcon.padding.bottom()
+				+ st::exteraSubtitleSkip
+				+ label->height()
+				+ style::ConvertScale(4));
 			button->setPaddingOverride(padding);
+		};
+		std::move(title) | rpl::on_next([=](const QString &t) {
+			*titleText = t;
+			relayout(button->width());
+		}, label->lifetime());
+		button->widthValue(
+		) | rpl::on_next([=](int width) {
+			relayout(width);
 		}, label->lifetime());
 	}
 	if (button) {

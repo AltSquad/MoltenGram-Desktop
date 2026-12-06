@@ -9,5 +9,6 @@ class SessionController;
 namespace Extera::FullPlayer {
 
 void Show(not_null<Window::SessionController*> controller);
+void ShowSettingsBox(not_null<Window::SessionController*> controller);
 
 } // namespace Extera::FullPlayer

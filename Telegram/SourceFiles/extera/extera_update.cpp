@@ -81,9 +81,66 @@ State &Instance() {
 	return result;
 }
 
+[[nodiscard]] bool IsSystemManagedLinux() {
+#ifdef Q_OS_LINUX
+	const auto dir = QCoreApplication::applicationDirPath();
+	return dir.startsWith(u"/usr/"_q)
+		|| dir.startsWith(u"/opt/"_q)
+		|| dir.startsWith(u"/app/"_q)
+		|| !qEnvironmentVariableIsEmpty("FLATPAK_ID");
+#else
+	return false;
+#endif
+}
+
 [[nodiscard]] bool Installed() {
+#if defined(Q_OS_WIN)
 	return QFile::exists(
 		QCoreApplication::applicationDirPath() + u"/unins000.exe"_q);
+#elif defined(Q_OS_MAC)
+	return true;
+#elif defined(Q_OS_LINUX)
+	return !IsSystemManagedLinux() && !qEnvironmentVariableIsEmpty("APPIMAGE");
+#else
+	return false;
+#endif
+}
+
+[[nodiscard]] bool MatchesPlatformAsset(const QString &name) {
+#if defined(Q_OS_WIN)
+	return name.startsWith(u"MoltenGram-Desktop-setup-x64"_q)
+		&& name.endsWith(u".exe"_q);
+#elif defined(Q_OS_MAC)
+#if defined(Q_PROCESSOR_ARM_64)
+	return name.startsWith(u"MoltenGram-Desktop-macos-arm64"_q)
+		&& name.endsWith(u".dmg"_q);
+#else
+	return name.startsWith(u"MoltenGram-Desktop-macos-x64"_q)
+		&& name.endsWith(u".dmg"_q);
+#endif
+#elif defined(Q_OS_LINUX)
+	if (!qEnvironmentVariableIsEmpty("APPIMAGE")) {
+		return name.startsWith(u"MoltenGram-Desktop"_q)
+			&& name.endsWith(u".AppImage"_q);
+	}
+	return name.startsWith(u"MoltenGram-Desktop-linux-x64"_q)
+		&& name.endsWith(u".tar.gz"_q);
+#else
+	Q_UNUSED(name);
+	return false;
+#endif
+}
+
+[[nodiscard]] bool IsAllowedReleaseUrl(const QString &url) {
+	return url.startsWith(u"https://github.com/MoltenSt4r/MoltenGram-Desktop/"_q)
+		|| url.startsWith(u"https://github.com/AltSquad/MoltenGram-Desktop/"_q);
+}
+
+[[nodiscard]] bool IsAllowedDownloadUrl(const QString &url) {
+	return url.startsWith(
+		u"https://github.com/MoltenSt4r/MoltenGram-Desktop/releases/download/"_q)
+		|| url.startsWith(
+			u"https://github.com/AltSquad/MoltenGram-Desktop/releases/download/"_q);
 }
 
 [[nodiscard]] QString FileDigest(const QString &path) {
@@ -105,6 +162,7 @@ void RunInstaller(const QString &path) {
 		Instance().downloaded = QString();
 		return;
 	}
+#if defined(Q_OS_WIN)
 	const auto started = QProcess::startDetached(path, {
 		u"/SILENT"_q,
 		u"/SUPPRESSMSGBOXES"_q,
@@ -115,6 +173,36 @@ void RunInstaller(const QString &path) {
 	if (started) {
 		Core::Quit();
 	}
+#elif defined(Q_OS_MAC)
+	QProcess::startDetached(u"open"_q, { path });
+#elif defined(Q_OS_LINUX)
+	const auto appImage = QString::fromLocal8Bit(qgetenv("APPIMAGE"));
+	if (!appImage.isEmpty() && path.endsWith(u".AppImage"_q)) {
+		QFile::setPermissions(
+			path,
+			QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner
+				| QFile::ReadGroup | QFile::ExeGroup
+				| QFile::ReadOther | QFile::ExeOther);
+		const auto backup = appImage + u".old"_q;
+		QFile::remove(backup);
+		if (QFile::rename(appImage, backup)) {
+			if (QFile::copy(path, appImage)) {
+				QFile::setPermissions(appImage, QFile::permissions(path));
+				QFile::remove(backup);
+				QFile::remove(path);
+				if (QProcess::startDetached(appImage, {})) {
+					Core::Quit();
+					return;
+				}
+			} else {
+				QFile::rename(backup, appImage);
+			}
+		}
+	}
+	OpenRelease();
+#else
+	OpenRelease();
+#endif
 }
 
 void Download(bool install) {
@@ -213,10 +301,7 @@ void Apply(const QJsonObject &object, Fn<void(CheckResult)> done) {
 		Qt::ISODate).toLocalTime();
 	state.prerelease = object.value(u"prerelease"_q).toBool();
 	const auto page = object.value(u"html_url"_q).toString();
-	state.url = page.startsWith(
-		u"https://github.com/MoltenSt4r/MoltenGram-Desktop/"_q)
-		? page
-		: QString();
+	state.url = IsAllowedReleaseUrl(page) ? page : QString();
 	state.assetUrl = QString();
 	state.assetName = QString();
 	state.assetDigest = QString();
@@ -225,12 +310,10 @@ void Apply(const QJsonObject &object, Fn<void(CheckResult)> done) {
 		const auto name = info.value(u"name"_q).toString();
 		const auto url = info.value(u"browser_download_url"_q).toString();
 		const auto digest = info.value(u"digest"_q).toString();
-		if (name.startsWith(u"MoltenGram-Desktop-setup-x64"_q)
-			&& name.endsWith(u".exe"_q)
+		if (MatchesPlatformAsset(name)
 			&& !name.contains('/')
 			&& !name.contains('\\')
-			&& url.startsWith(
-				u"https://github.com/MoltenSt4r/MoltenGram-Desktop/releases/download/"_q)
+			&& IsAllowedDownloadUrl(url)
 			&& digest.startsWith(u"sha256:"_q)) {
 			state.assetName = name;
 			state.assetUrl = url;

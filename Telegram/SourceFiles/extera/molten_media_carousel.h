@@ -22,6 +22,7 @@ struct CardLayout {
 	int index = 0;
 	QRect rect;
 	bool focused = false;
+	float64 focusWeight = 0.;
 	float64 dimOpacity = 0.;
 };
 
@@ -29,9 +30,12 @@ struct Layout {
 	QSize size;
 	std::vector<CardLayout> cards;
 	QRect prevButtonRect;
+	QRect prevHitRect;
 	QRect nextButtonRect;
+	QRect nextHitRect;
 	QRect counterPillRect;
 	int cornerRadius = 20;
+	int heroWidth = 0;
 };
 
 struct State {
@@ -48,6 +52,12 @@ struct State {
 	int itemCount,
 	int activeIndex);
 
+[[nodiscard]] Layout ComputeLayout(
+	int width,
+	int height,
+	int itemCount,
+	float64 scrollPosition);
+
 void PaintCardOverlay(
 	QPainter &p,
 	const CardLayout &card,
@@ -60,6 +70,8 @@ void PaintChrome(
 	int activeIndex,
 	int itemCount,
 	bool dark,
-	bool hovered);
+	bool hovered,
+	bool prevHovered = false,
+	bool nextHovered = false);
 
 } // namespace Extera::MediaCarousel

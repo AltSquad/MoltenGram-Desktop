@@ -667,6 +667,7 @@ void SetupSettings(
 			container,
 			rpl::single(u"Now Playing & Last.fm Broadcast"_q),
 			st::settingsButtonNoIcon));
+	button->setAllowTextLines();
 
 	button->setClickedCallback([=] {
 		ShowSettingsBox(controller);
@@ -677,7 +678,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	Service::Instance().init(&controller->session());
 
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(st::boxWideWidth);
+		box->setWidth(std::max(st::boxWideWidth, style::ConvertScale(500)));
 		box->setTitle(rpl::single(u"Now Playing & Music Status"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 

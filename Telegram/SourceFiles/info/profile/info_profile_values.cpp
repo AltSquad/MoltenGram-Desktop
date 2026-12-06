@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_values.h"
 #include "extera/extera_config.h"
 #include "extera/extera_streamer.h"
+#include "extera/molten_profile_metadata.h"
 
 #include "api/api_chat_participants.h"
 #include "apiwrap.h"
@@ -51,7 +52,7 @@ auto PlainAboutValue(not_null<PeerData*> peer) {
 		peer,
 		UpdateFlag::About
 	) | rpl::map([=] {
-		return peer->about();
+		return Extera::MoltenProfile::CleanBioDisplay(peer->about());
 	});
 }
 

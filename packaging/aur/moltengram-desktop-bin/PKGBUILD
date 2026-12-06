@@ -1,0 +1,68 @@
+# Maintainer: MoltenGram Team <https://github.com/MoltenSt4r/MoltenGram-Desktop>
+pkgname=moltengram-desktop-bin
+pkgver=7.4.4
+pkgrel=1
+pkgdesc="Material 3 Expressive Telegram Desktop client with plugins, badges, and audio tools (precompiled binary)"
+arch=('x86_64')
+url="https://github.com/MoltenSt4r/MoltenGram-Desktop"
+license=('GPL-3.0-or-later')
+depends=(
+    'glibc'
+    'glib2'
+    'dbus'
+    'fontconfig'
+    'freetype2'
+    'hicolor-icon-theme'
+    'libx11'
+    'libxcb'
+    'libxkbcommon'
+    'libxkbcommon-x11'
+    'wayland'
+    'xdg-utils'
+)
+optdepends=(
+    'gtk3: GTK platform theme and file dialogs'
+    'libappindicator-gtk3: system tray icon support'
+    'pipewire-pulse: audio playback and voice calls via PipeWire'
+    'pulseaudio: audio playback and voice calls via PulseAudio'
+    'webkit2gtk-4.1: plugin WebView support'
+    'xdg-desktop-portal: Wayland file dialogs and screen sharing'
+)
+provides=('moltengram-desktop')
+conflicts=('moltengram-desktop' 'moltengram-desktop-git')
+options=('!strip' '!debug')
+source_x86_64=(
+    "MoltenGram-Desktop-linux-x64.${pkgver}.tar.gz::${url}/releases/download/v${pkgver}/MoltenGram-Desktop-linux-x64.${pkgver}.tar.gz"
+)
+# Updated automatically by .github/workflows/update-aur.yml on release
+sha256sums_x86_64=('SKIP')
+
+package() {
+    install -d "${pkgdir}/opt/moltengram-desktop"
+    cp -a "${srcdir}/MoltenGram-Desktop/." "${pkgdir}/opt/moltengram-desktop/"
+
+    chmod 0755 \
+        "${pkgdir}/opt/moltengram-desktop/MoltenGram-Desktop" \
+        "${pkgdir}/opt/moltengram-desktop/MoltenGram-Desktop-bin"
+
+    install -d "${pkgdir}/usr/bin"
+    ln -sf "/opt/moltengram-desktop/MoltenGram-Desktop" \
+        "${pkgdir}/usr/bin/moltengram-desktop"
+
+    install -Dm644 "${pkgdir}/opt/moltengram-desktop/moltengram-desktop.desktop" \
+        "${pkgdir}/usr/share/applications/moltengram-desktop.desktop"
+
+    install -Dm644 "${pkgdir}/opt/moltengram-desktop/MoltenGram-Desktop.png" \
+        "${pkgdir}/usr/share/icons/hicolor/256x256/apps/moltengram-desktop.png"
+
+    install -d "${pkgdir}/usr/share/mime/packages"
+    cat > "${pkgdir}/usr/share/mime/packages/moltengram-plugin.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-moltengram-plugin">
+    <comment>MoltenGram Desktop plugin</comment>
+    <glob pattern="*.plugin"/>
+  </mime-type>
+</mime-info>
+EOF
+}

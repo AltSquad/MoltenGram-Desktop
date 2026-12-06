@@ -1,0 +1,138 @@
+# Maintainer: MoltenGram Team <https://github.com/MoltenSt4r/MoltenGram-Desktop>
+pkgname=moltengram-desktop-git
+pkgver=7.4.4.r0.g13a6340
+pkgrel=1
+pkgdesc="Material 3 Expressive Telegram Desktop client with plugins, badges, and audio tools (git version)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/MoltenSt4r/MoltenGram-Desktop"
+license=('GPL-3.0-or-later')
+depends=(
+    'abseil-cpp'
+    'ada'
+    'ffmpeg'
+    'glib2'
+    'hicolor-icon-theme'
+    'hunspell'
+    'kcoreaddons'
+    'libdispatch'
+    'libheif'
+    'libjxl'
+    'libpipewire'
+    'libvpx'
+    'libxcomposite'
+    'libxdamage'
+    'libxrandr'
+    'libxtst'
+    'lz4'
+    'minizip'
+    'openal'
+    'openh264'
+    'openssl'
+    'protobuf'
+    'python'
+    'qt6-base'
+    'qt6-imageformats'
+    'qt6-svg'
+    'qt6-wayland'
+    'rnnoise'
+    'xxhash'
+)
+makedepends=(
+    'boost'
+    'cmake'
+    'extra-cmake-modules'
+    'fmt'
+    'git'
+    'gobject-introspection'
+    'microsoft-gsl'
+    'mm-common'
+    'ninja'
+    'perl-xml-parser'
+    'pkgconf'
+    'plasma-wayland-protocols'
+    'python-packaging'
+    'range-v3'
+    'tl-expected'
+    'wayland-protocols'
+)
+optdepends=(
+    'gtk3: GTK platform theme and file dialogs'
+    'webkit2gtk-4.1: plugin WebView support'
+    'xdg-desktop-portal: Wayland file dialogs and screen sharing'
+)
+provides=('moltengram-desktop')
+conflicts=('moltengram-desktop' 'moltengram-desktop-bin')
+source=("moltengram-desktop::git+${url}.git")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "${srcdir}/moltengram-desktop"
+    local base
+    base=$(sed -n 's/^AppVersionStr[[:space:]]\+//p' Telegram/build/version | tr -d '\r')
+    printf "%s.r%s.g%s" \
+        "${base:-7.4.4}" \
+        "$(git rev-list --count HEAD)" \
+        "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+    cd "${srcdir}/moltengram-desktop"
+    git submodule update --init --recursive --depth 1
+}
+
+build() {
+    cd "${srcdir}/moltengram-desktop"
+    local api_args=()
+    if [[ -n "${TDESKTOP_API_ID:-}" && -n "${TDESKTOP_API_HASH:-}" ]]; then
+        api_args=(
+            "-DTDESKTOP_API_ID=${TDESKTOP_API_ID}"
+            "-DTDESKTOP_API_HASH=${TDESKTOP_API_HASH}"
+        )
+    else
+        api_args=("-DTDESKTOP_API_TEST=ON")
+    fi
+
+    cmake -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+        -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
+        "${api_args[@]}"
+    cmake --build build
+}
+
+package() {
+    cd "${srcdir}/moltengram-desktop"
+    DESTDIR="${pkgdir}" cmake --install build
+
+    install -Dm755 build/bin/Telegram "${pkgdir}/usr/bin/moltengram-desktop"
+    install -Dm644 Telegram/Resources/art/icon256.png \
+        "${pkgdir}/usr/share/icons/hicolor/256x256/apps/moltengram-desktop.png"
+    install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+
+    install -d "${pkgdir}/usr/share/applications" "${pkgdir}/usr/share/mime/packages"
+    cat > "${pkgdir}/usr/share/applications/moltengram-desktop.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=MoltenGram Desktop
+Comment=MoltenGram Desktop messaging client
+TryExec=moltengram-desktop
+Exec=moltengram-desktop -- %u
+Icon=moltengram-desktop
+Terminal=false
+Categories=Network;InstantMessaging;Chat;Qt;
+MimeType=x-scheme-handler/tg;x-scheme-handler/tonsite;x-scheme-handler/ton;application/x-moltengram-plugin;
+StartupWMClass=TelegramDesktop
+SingleMainWindow=true
+EOF
+
+    cat > "${pkgdir}/usr/share/mime/packages/moltengram-plugin.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-moltengram-plugin">
+    <comment>MoltenGram Desktop plugin</comment>
+    <glob pattern="*.plugin"/>
+  </mime-type>
+</mime-info>
+EOF
+}

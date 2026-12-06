@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/unread_badge.h"
 
-#include "extera/extera_badges.h"
 #include "extera/extera_plugin_trust.h"
 #include "extera/extera_plugins_ui.h"
+#include "extera/molten_profile_metadata.h"
 
 #include "data/data_emoji_statuses.h"
 #include "data/data_peer.h"
@@ -257,26 +257,12 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 	const auto allowed = (descriptor.premium && descriptor.premiumFg);
 	const auto trusted = allowed
 		&& Extera::PluginTrust::IsTrustedChannel(descriptor.peer);
-	const auto extera = (allowed && !trusted)
-		? Extera::BadgeEmoji(descriptor.peer)
-		: DocumentId();
-	if (!extera && !trusted) {
-		if (_exteraStatus) {
-			_exteraStatus->painted = false;
-		}
+	if (!trusted) {
 		return drawGetWidthInner(p, std::move(descriptor));
 	}
 	auto copy = descriptor;
 	const auto size = Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
-	const auto own = (trusted && !Extera::PluginTrust::TrustedEmoji())
-		? size
-		: (descriptor.premium->width() - 2 * (st::emojiSize - size));
-	const auto second = (extera && !trusted)
-		? Extera::BadgeSecondEmoji(descriptor.peer)
-		: DocumentId();
-	const auto secondGap = style::ConvertScale(2);
-	const auto reserve = own
-		+ (second ? (own + secondGap) : 0)
+	const auto reserve = size
 		+ style::ConvertScale(4)
 		+ st::normalFont->spacew;
 	const auto innerWidth = std::max(
@@ -289,36 +275,7 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 	copy.nameWidth = std::min(copy.nameWidth, innerWidth - result)
 		+ result
 		+ gap;
-	if (trusted) {
-		if (const auto emoji = Extera::PluginTrust::TrustedEmoji()) {
-			return result + gap + drawEmojiStatus(
-				p,
-				copy,
-				_exteraStatus,
-				EmojiStatusId{ .documentId = emoji });
-		}
-		if (_exteraStatus) {
-			_exteraStatus->painted = false;
-		}
-		return result + gap + drawTrustedPuzzle(p, copy);
-	}
-	const auto first = drawEmojiStatus(
-		p,
-		copy,
-		_exteraStatus,
-		EmojiStatusId{ .documentId = extera });
-	if (!second) {
-		if (_exteraStatus2) {
-			_exteraStatus2->painted = false;
-		}
-		return result + gap + first;
-	}
-	copy.nameWidth += first + secondGap;
-	return result + gap + first + secondGap + drawEmojiStatus(
-		p,
-		copy,
-		_exteraStatus2,
-		EmojiStatusId{ .documentId = second });
+	return result + gap + drawTrustedPuzzle(p, copy);
 }
 
 int PeerBadge::drawGetWidthInner(Painter &p, Descriptor &&descriptor) {
@@ -336,7 +293,9 @@ int PeerBadge::drawGetWidthInner(Painter &p, Descriptor &&descriptor) {
 		&& peer->session().premiumBadgesShown();
 	const auto emojiStatus = premiumMark
 		&& peer->emojiStatusId()
-		&& (peer->isPremium() || peer->isChannel())
+		&& (peer->isPremium()
+			|| peer->isChannel()
+			|| Extera::MoltenProfile::CustomEmojiStatusEnabled())
 		&& !peer->hideEmojiStatus();
 	const auto premiumStar = premiumMark
 		&& !emojiStatus
@@ -476,11 +435,7 @@ int PeerBadge::drawEmojiStatus(
 		.position = slot->lastPosition,
 		.paused = descriptor.paused || On(PowerSaving::kEmojiStatus),
 	};
-	if (&slot == &_exteraStatus || &slot == &_exteraStatus2) {
-		Extera::PaintBadgeEmoji(p, slot->emoji.get(), context);
-	} else {
-		slot->emoji->paint(p, context);
-	}
+	slot->emoji->paint(p, context);
 	return iconw - 4 * slot->skip;
 }
 
@@ -517,38 +472,10 @@ QRect PeerBadge::emojiStatusRect() const {
 		Size(st::emojiSize - 2 * _emojiStatus->skip));
 }
 
-QRect PeerBadge::exteraStatusRect() const {
-	if (!_exteraStatus || !_exteraStatus->emoji || !_exteraStatus->painted) {
-		return QRect();
-	}
-	return QRect(
-		_exteraStatus->lastPosition,
-		Size(st::emojiSize - 2 * _exteraStatus->skip));
-}
-
-void PeerBadge::paintExteraStatusFrame(
-		QPainter &p,
-		crl::time now,
-		bool paused,
-		QPoint position) {
-	if (!_exteraStatus || !_exteraStatus->emoji || !_exteraStatus->painted) {
-		return;
-	}
-	_exteraStatus->emoji->paint(p, {
-		.textColor = _exteraStatus->lastColor,
-		.now = now,
-		.position = position,
-		.paused = paused || On(PowerSaving::kEmojiStatus),
-	});
-}
-
 void PeerBadge::paintEmojiStatusFrame(
 		QPainter &p,
 		crl::time now,
 		bool paused) {
-	if (_exteraStatus && _exteraStatus->painted) {
-		paintExteraStatusFrame(p, now, paused, _exteraStatus->lastPosition);
-	}
 	if (!_emojiStatus || !_emojiStatus->emoji || !_emojiStatus->painted) {
 		return;
 	}
@@ -573,7 +500,6 @@ void PeerBadge::paintEmojiStatusFrame(
 
 void PeerBadge::unload() {
 	_emojiStatus = nullptr;
-	_exteraStatus = nullptr;
 }
 
 bool PeerBadge::ready(const BotVerifyDetails *details) const {

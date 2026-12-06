@@ -46,6 +46,5 @@ void PaintBadgeEmoji(
 [[nodiscard]] DocumentId BadgeTypeEmoji(const QString &type);
 [[nodiscard]] bool IsBadgeEmoji(DocumentId id);
 [[nodiscard]] std::optional<std::vector<TrustedSource>> TrustedSources();
-[[nodiscard]] bool IsTrustedHash(const QString &sha256);
 
 } // namespace Extera

@@ -15,7 +15,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/extera_plugins.h"
 #include "extera/extera_config.h"
 #include "extera/extera_streamer.h"
-#include "extera/extera_badges.h"
 #include "info/stories/info_stories_widget.h"
 #include "settings.h"
 #include <QtCore/QDir>
@@ -1949,17 +1948,6 @@ bool ShowExteraAiChat(
 	return true;
 }
 
-bool ShowExteraSupport(
-		Window::SessionController *controller,
-		const Match &match,
-		const QVariant &context) {
-	if (!controller) {
-		return false;
-	}
-	::Settings::ShowExteraSupportBox(controller);
-	return true;
-}
-
 bool ShowExdUpdate(
 		Window::SessionController *controller,
 		const Match &match,
@@ -1994,29 +1982,6 @@ bool ShowExdTestBox(
 	} else {
 		Extera::Plugins::ShowInstallBox(controller, path, true);
 	}
-	return true;
-}
-
-bool ShowExdBadge(
-		Window::SessionController *controller,
-		const Match &match,
-		const QVariant &context) {
-	if (!controller) {
-		return false;
-	}
-	const auto id = match->captured(1).toULongLong();
-	const auto session = &controller->session();
-	const auto loaded = id
-		? session->data().peerLoaded(peerFromUser(UserId(id)))
-		: nullptr;
-	const auto peer = loaded
-		? not_null<PeerData*>(loaded)
-		: not_null<PeerData*>(session->user());
-	::Settings::ShowExteraBadgeBox(
-		controller,
-		peer,
-		Extera::BadgeCustomText(peer),
-		false);
 	return true;
 }
 
@@ -2109,16 +2074,8 @@ const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
 			ShowExteraWelcome
 		},
 		{
-			u"^(donate|support)/?(\\?.*)?$"_q,
-			ShowExteraSupport
-		},
-		{
 			u"^exd_toggle/?\\?mode=(streamer|ghost)(&|$)"_q,
 			ToggleExdMode
-		},
-		{
-			u"^exd_badge/?\\?id=([0-9]+)(&|$)"_q,
-			ShowExdBadge
 		},
 		{
 			u"^exd_test_box/?\\?kind=(install|port|profile)(&|$)"_q,

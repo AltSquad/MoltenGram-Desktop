@@ -2,10 +2,12 @@
 
 #include "base/basic_types.h"
 
+#include <QtCore/QRect>
 #include <QtCore/QRectF>
 #include <QtCore/QString>
 #include <QtGui/QBrush>
 #include <QtGui/QColor>
+#include <QtGui/QImage>
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
 
@@ -43,6 +45,70 @@ void SetMonetColor(const QString &hex);
 void ShowSettingsBox(not_null<Window::SessionController*> controller);
 void ShowMonetColorBox(not_null<Window::SessionController*> controller);
 void ShowIconPacksBox(not_null<Window::SessionController*> controller);
+void ShowLiquidGlassBox(not_null<Window::SessionController*> controller);
+
+enum class MonetPaletteStyle {
+	FollowTheme = -1,
+	TonalSpot = 0,
+	Neutral = 1,
+	Vibrant = 2,
+	Expressive = 3,
+	Rainbow = 4,
+	FruitSalad = 5,
+	Monochrome = 6,
+	Fidelity = 7,
+	Content = 8,
+};
+
+struct MonetPaletteColors {
+	QColor primary;
+	QColor onPrimary;
+	QColor primaryContainer;
+	QColor onPrimaryContainer;
+	QColor secondary;
+	QColor tertiary;
+	QColor surface;
+	QColor surfaceContainer;
+	QColor surfaceContainerHigh;
+	QColor outline;
+};
+
+[[nodiscard]] int MonetPalette();
+void SetMonetPalette(int style);
+[[nodiscard]] std::vector<int> MonetPaletteStyles();
+[[nodiscard]] QString MonetPaletteName(int style, bool isRu = false);
+[[nodiscard]] MonetPaletteColors ComputeMonetPalette(
+	QColor seed,
+	int style,
+	bool dark);
+
+struct LiquidGlassStyle {
+	bool enabled = false;
+	int opacity = 65;
+	int blur = 16;
+	int refraction = 35;
+	int index = 15;
+	int dispersion = 25;
+	int rim = 45;
+	int highlight = 40;
+	int shadow = 30;
+	int vibrancy = 50;
+	QColor tint;
+	int tintAmount = 15;
+};
+
+[[nodiscard]] LiquidGlassStyle CurrentLiquidGlassStyle();
+[[nodiscard]] QImage BlurBackdrop(
+	const QImage &source,
+	int blurRadius,
+	int vibrancyPct = 50);
+void PaintLiquidGlass(
+	QPainter &p,
+	const QRectF &rect,
+	float64 radius,
+	const LiquidGlassStyle &style,
+	const QImage *backdrop = nullptr,
+	QRect backdropRegion = {});
 [[nodiscard]] bool ShowIntroIfNeeded(
 	not_null<Window::SessionController*> controller);
 
