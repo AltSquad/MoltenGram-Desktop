@@ -121,6 +121,11 @@ void PaintLogo(
 // Configuration helpers
 [[nodiscard]] DotStyle CurrentDotStyle();
 void SetCurrentDotStyle(DotStyle style);
+[[nodiscard]] bool Md3CardEnabled();
+void SetMd3CardEnabled(bool enabled);
+[[nodiscard]] bool MoltenLogoEnabled();
+void SetMoltenLogoEnabled(bool enabled);
+[[nodiscard]] RenderOptions DefaultOptions();
 [[nodiscard]] QString DotStyleName(DotStyle style);
 [[nodiscard]] const std::vector<DotStyle> &AvailableDotStyles();
 

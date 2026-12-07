@@ -198,11 +198,29 @@ bool Enabled() {
 	return Extera::Bool(u"custom_commands_enabled"_q);
 }
 
-QStringList Prefixes() {
-	auto raw = Extera::String(u"custom_command_prefixes"_q).trimmed();
-	if (raw.isEmpty()) {
-		raw = u".,!,$,?"_q;
+QString RawPrefixes() {
+	const auto raw = Extera::String(u"custom_command_prefixes"_q).trimmed();
+	return raw.isEmpty() ? u".,!,$,?"_q : raw;
+}
+
+void SetPrefixes(const QString &rawPrefixes) {
+	auto cleaned = QStringList();
+	for (const auto &part : rawPrefixes.split(',', Qt::SkipEmptyParts)) {
+		const auto trimmed = part.trimmed();
+		if (!trimmed.isEmpty()) {
+			const auto ch = trimmed.left(1);
+			if (!cleaned.contains(ch)) {
+				cleaned.push_back(ch);
+			}
+		}
 	}
+	Extera::Config::Instance().setString(
+		u"custom_command_prefixes"_q,
+		cleaned.isEmpty() ? u".,!,$,?"_q : cleaned.join(','));
+}
+
+QStringList Prefixes() {
+	const auto raw = RawPrefixes();
 	auto result = QStringList();
 	for (const auto &part : raw.split(',', Qt::SkipEmptyParts)) {
 		const auto trimmed = part.trimmed();
@@ -317,7 +335,48 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		box->setTitle(rpl::single(u"Custom Autocomplete Commands"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
-		const auto listWrap = box->verticalLayout()->add(
+		const auto content = box->verticalLayout();
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		Ui::AddSubsectionTitle(
+			content,
+			rpl::single(isRu
+				? u"\u041F\u0440\u0435\u0444\u0438\u043A\u0441\u044B \u043A\u043E\u043C\u0430\u043D\u0434"_q
+				: u"Command Prefixes"_q));
+		const auto prefixesField = content->add(
+			object_ptr<Ui::InputField>(
+				content,
+				st::defaultInputField,
+				rpl::single(isRu
+					? u"\u041F\u0440\u0435\u0444\u0438\u043A\u0441\u044B \u0447\u0435\u0440\u0435\u0437 \u0437\u0430\u043F\u044F\u0442\u0443\u044E (.,!,$,?)"_q
+					: u"Prefixes separated by commas (.,!,$,?)"_q),
+				RawPrefixes()),
+			st::boxRowPadding);
+		prefixesField->setMaxLength(64);
+		prefixesField->changes(
+		) | rpl::on_next([=] {
+			const auto text = prefixesField->getLastText().trimmed();
+			if (!text.isEmpty()) {
+				SetPrefixes(text);
+			}
+		}, prefixesField->lifetime());
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				rpl::single(isRu
+					? u"\u041E\u0434\u043D\u043E\u0441\u0438\u043C\u0432\u043E\u043B\u044C\u043D\u044B\u0435 \u043F\u0440\u0435\u0444\u0438\u043A\u0441\u044B \u0447\u0435\u0440\u0435\u0437 \u0437\u0430\u043F\u044F\u0442\u0443\u044E (\u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E: .,!,$,?)."_q
+					: u"Single-character prefixes separated by commas (default: .,!,$,?)."_q),
+				st::boxDividerLabel),
+			st::boxRowPadding);
+		Ui::AddSkip(content, 8);
+		Ui::AddDivider(content);
+		Ui::AddSkip(content, 8);
+		Ui::AddSubsectionTitle(
+			content,
+			rpl::single(isRu
+				? u"\u041A\u043E\u043C\u0430\u043D\u0434\u044B"_q
+				: u"Commands"_q));
+
+		const auto listWrap = content->add(
 			object_ptr<Ui::VerticalLayout>(box));
 
 		const auto weakBox = base::make_weak(box.get());

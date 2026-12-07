@@ -718,7 +718,11 @@ void Reply::updateName(
 	_maxWidth = std::max(nameMaxWidth, optimalTextSize.width());
 	if (!data->displaying()) {
 		const auto unavailable = data->unavailable();
-		if (!Extera::ChatExtras::ResolveDeletedReplyState(fields.externalPeerId ? fields.externalPeerId : history->peer->id, fields.messageId, _stateText)) {
+		if (!Extera::ChatExtras::ResolveDeletedReplyState(
+				fields.externalPeerId ? fields.externalPeerId : history->peer->id,
+				fields.messageId,
+				_stateText,
+				history->session().userId().bare)) {
 			_stateText = ((fields.messageId || fields.storyId) && !unavailable)
 				? tr::lng_profile_loading(tr::now)
 				: fields.storyId

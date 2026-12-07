@@ -23,10 +23,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
+#include "ui/widgets/popup_menu.h"
 #include "styles/style_basic.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
+#include "styles/style_widgets.h"
 
 #include <QtCore/QDateTime>
 #include <QtCore/QElapsedTimer>
@@ -40,18 +43,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
+#include <QtCore/QUrlQuery>
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
 #include <QtGui/QPen>
 #include <QtGui/QBrush>
 #include <QtGui/QColor>
+#include <QtGui/QHideEvent>
 #include <QtGui/QLinearGradient>
 #include <QtGui/QMouseEvent>
+#include <QtGui/QShowEvent>
 #include <QtGui/QWheelEvent>
 #include <QtGui/QContextMenuEvent>
 #include <QtWidgets/QApplication>
-#include <QtWidgets/QMenu>
 #include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkProxy>
 #include <QtNetwork/QNetworkRequest>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QTcpSocket>
@@ -126,8 +132,41 @@ void SetConfigString(const QString &key, const QString &value) {
 	Config::Instance().setString(key, value);
 }
 
+[[nodiscard]] qint64 BackoffDelayMs(int errorCount) {
+	if (errorCount <= 1) {
+		return 30'000;
+	} else if (errorCount == 2) {
+		return 60'000;
+	}
+	return 300'000;
+}
+
+void ApplyConfiguredProxy(QNetworkAccessManager &manager) {
+	if (!Core::IsAppLaunched() || Core::Quitting()) {
+		return;
+	}
+	const auto &proxySettings = Core::App().settings().proxy();
+	if (proxySettings.isEnabled()) {
+		const auto selected = proxySettings.selected();
+		if (selected.type == MTP::ProxyData::Type::Socks5
+			|| selected.type == MTP::ProxyData::Type::Http) {
+			manager.setProxy(MTP::ToNetworkProxy(selected));
+		} else {
+			manager.setProxy(QNetworkProxy::NoProxy);
+		}
+	} else if (proxySettings.isSystem()) {
+		manager.setProxy(QNetworkProxy::DefaultProxy);
+	} else {
+		manager.setProxy(QNetworkProxy::NoProxy);
+	}
+}
+
 [[nodiscard]] QNetworkAccessManager *NetworkManager() {
+	if (!QCoreApplication::instance()) {
+		return nullptr;
+	}
 	static const auto manager = new QNetworkAccessManager(QCoreApplication::instance());
+	ApplyConfiguredProxy(*manager);
 	return manager;
 }
 
@@ -136,7 +175,7 @@ void SetConfigString(const QString &key, const QString &value) {
 // ---------------------------------------------------------------------------
 
 struct DcPingState {
-	int pingMs = 38;
+	int pingMs = -1;
 	int dcId = 2;
 	qint64 lastProbeTime = 0;
 	bool inFlight = false;
@@ -168,6 +207,7 @@ struct NetSpeedState {
 	qint64 lastTimestamp = 0;
 	int64 speedRx = 0;
 	int64 speedTx = 0;
+	bool hasSample = false;
 	NetSpeedDisplayMode mode = NetSpeedDisplayMode::Dominant;
 };
 
@@ -216,6 +256,7 @@ void SampleNetworkTraffic() {
 		if (dt > 0 && totalRx >= state.lastRx && totalTx >= state.lastTx) {
 			state.speedRx = int64((totalRx - state.lastRx) * 1000 / dt);
 			state.speedTx = int64((totalTx - state.lastTx) * 1000 / dt);
+			state.hasSample = true;
 		}
 	}
 
@@ -233,8 +274,8 @@ void SampleNetworkTraffic() {
 // ---------------------------------------------------------------------------
 
 struct RamState {
-	int systemPercent = 42;
-	int processRssMb = 180;
+	int systemPercent = -1;
+	int processRssMb = -1;
 	RamDisplayMode mode = RamDisplayMode::SystemPercent;
 };
 
@@ -320,8 +361,11 @@ void SampleMemoryUsage() {
 
 struct WeatherState {
 	qint64 lastFetch = 0;
-	double temperature = 21.0;
-	int weatherCode = 0;
+	qint64 nextRetryAt = 0;
+	int consecutiveErrors = 0;
+	double temperature = 0.0;
+	int weatherCode = -1;
+	bool hasData = false;
 	bool isFahrenheit = false;
 	bool inFlight = false;
 };
@@ -332,16 +376,16 @@ struct WeatherState {
 }
 
 [[nodiscard]] QString WeatherCodeToEmoji(int code) {
-	if (code == 0) return QString::fromUtf8("☀️");
-	if (code <= 3) return QString::fromUtf8("⛅");
-	if (code == 45 || code == 48) return QString::fromUtf8("🌫️");
-	if (code >= 51 && code <= 57) return QString::fromUtf8("🌧️");
-	if (code >= 61 && code <= 67) return QString::fromUtf8("🌧️");
-	if (code >= 71 && code <= 77) return QString::fromUtf8("❄️");
-	if (code >= 80 && code <= 82) return QString::fromUtf8("🌦️");
-	if (code >= 85 && code <= 86) return QString::fromUtf8("🌨️");
-	if (code >= 95) return QString::fromUtf8("⛈️");
-	return QString::fromUtf8("☀️");
+	if (code == 0) return u"\u2600\uFE0F"_q;
+	if (code > 0 && code <= 3) return u"\u26C5"_q;
+	if (code == 45 || code == 48) return u"\U0001F32B\uFE0F"_q;
+	if (code >= 51 && code <= 57) return u"\U0001F327\uFE0F"_q;
+	if (code >= 61 && code <= 67) return u"\U0001F327\uFE0F"_q;
+	if (code >= 71 && code <= 77) return u"\u2744\uFE0F"_q;
+	if (code >= 80 && code <= 82) return u"\U0001F326\uFE0F"_q;
+	if (code >= 85 && code <= 86) return u"\U0001F328\uFE0F"_q;
+	if (code >= 95) return u"\u26C8\uFE0F"_q;
+	return u"\u2600\uFE0F"_q;
 }
 
 // ---------------------------------------------------------------------------
@@ -349,18 +393,26 @@ struct WeatherState {
 // ---------------------------------------------------------------------------
 
 struct RatesState {
-	qint64 lastFetch = 0;
-	double btcUsd = 94250.0;
-	double tonUsd = 5.45;
-	double ethUsd = 3150.0;
-	double solUsd = 185.0;
-	double dogeUsd = 0.38;
-	double notUsd = 0.0072;
-	double usdRub = 98.5;
-	double eurRub = 104.2;
-	double eurUsd = 1.08;
+	qint64 lastCryptoFetch = 0;
+	qint64 nextCryptoRetryAt = 0;
+	int cryptoErrors = 0;
+	bool cryptoInFlight = false;
+
+	qint64 lastFiatFetch = 0;
+	qint64 nextFiatRetryAt = 0;
+	int fiatErrors = 0;
+	bool fiatInFlight = false;
+
+	double btcUsd = -1.0;
+	double tonUsd = -1.0;
+	double ethUsd = -1.0;
+	double solUsd = -1.0;
+	double dogeUsd = -1.0;
+	double notUsd = -1.0;
+	double usdRub = -1.0;
+	double eurRub = -1.0;
+	double eurUsd = -1.0;
 	int activePairIndex = 0;
-	bool inFlight = false;
 };
 
 [[nodiscard]] RatesState &GetRatesState() {
@@ -368,32 +420,58 @@ struct RatesState {
 	return state;
 }
 
+[[nodiscard]] bool IsCryptoTicker(const QString &rawTicker) {
+	const auto t = rawTicker.trimmed().toUpper();
+	return (t == u"BTC"_q || t == u"BTC/USD"_q || t == u"BITCOIN"_q
+		|| t == u"TON"_q || t == u"TON/USD"_q || t == u"TONCOIN"_q
+		|| t == u"ETH"_q || t == u"ETH/USD"_q || t == u"ETHEREUM"_q
+		|| t == u"SOL"_q || t == u"SOL/USD"_q || t == u"SOLANA"_q
+		|| t == u"DOGE"_q || t == u"DOGE/USD"_q || t == u"DOGECOIN"_q
+		|| t == u"NOT"_q || t == u"NOT/USD"_q || t == u"NOTCOIN"_q);
+}
+
+[[nodiscard]] bool IsFiatTicker(const QString &rawTicker) {
+	const auto t = rawTicker.trimmed().toUpper();
+	return (t == u"USD/RUB"_q || t == u"USDRUB"_q
+		|| t == u"EUR/RUB"_q || t == u"EURRUB"_q
+		|| t == u"EUR/USD"_q || t == u"EURUSD"_q);
+}
+
 [[nodiscard]] QString FormatTickerValue(const QString &rawTicker, const RatesState &state) {
 	const auto ticker = rawTicker.trimmed().toUpper();
 	if (ticker == u"BTC"_q || ticker == u"BTC/USD"_q || ticker == u"BITCOIN"_q) {
+		if (state.btcUsd < 0.0) return u"\u20BF --"_q;
 		return (state.btcUsd >= 1000.0)
-			? QString("₿ $%1k").arg(state.btcUsd / 1000.0, 0, 'f', 1)
-			: QString("₿ $%1").arg(qRound(state.btcUsd));
+			? u"\u20BF $%1k"_q.arg(state.btcUsd / 1000.0, 0, 'f', 1)
+			: u"\u20BF $%1"_q.arg(qRound(state.btcUsd));
 	} else if (ticker == u"TON"_q || ticker == u"TON/USD"_q || ticker == u"TONCOIN"_q) {
-		return QString("💎 $%1").arg(state.tonUsd, 0, 'f', 2);
+		if (state.tonUsd < 0.0) return u"\U0001F48E --"_q;
+		return u"\U0001F48E $%1"_q.arg(state.tonUsd, 0, 'f', 2);
 	} else if (ticker == u"ETH"_q || ticker == u"ETH/USD"_q || ticker == u"ETHEREUM"_q) {
+		if (state.ethUsd < 0.0) return u"\u039E --"_q;
 		return (state.ethUsd >= 1000.0)
-			? QString("Ξ $%1k").arg(state.ethUsd / 1000.0, 0, 'f', 1)
-			: QString("Ξ $%1").arg(qRound(state.ethUsd));
+			? u"\u039E $%1k"_q.arg(state.ethUsd / 1000.0, 0, 'f', 1)
+			: u"\u039E $%1"_q.arg(qRound(state.ethUsd));
 	} else if (ticker == u"SOL"_q || ticker == u"SOL/USD"_q || ticker == u"SOLANA"_q) {
-		return QString("◎ $%1").arg(state.solUsd, 0, 'f', 1);
+		if (state.solUsd < 0.0) return u"\u25CE --"_q;
+		return u"\u25CE $%1"_q.arg(state.solUsd, 0, 'f', 1);
 	} else if (ticker == u"DOGE"_q || ticker == u"DOGE/USD"_q || ticker == u"DOGECOIN"_q) {
-		return QString("🐶 $%1").arg(state.dogeUsd, 0, 'f', 3);
+		if (state.dogeUsd < 0.0) return u"\U0001F436 --"_q;
+		return u"\U0001F436 $%1"_q.arg(state.dogeUsd, 0, 'f', 3);
 	} else if (ticker == u"NOT"_q || ticker == u"NOT/USD"_q || ticker == u"NOTCOIN"_q) {
-		return QString("🦔 $%1").arg(state.notUsd, 0, 'f', 4);
+		if (state.notUsd < 0.0) return u"\U0001F994 --"_q;
+		return u"\U0001F994 $%1"_q.arg(state.notUsd, 0, 'f', 4);
 	} else if (ticker == u"USD/RUB"_q || ticker == u"USDRUB"_q) {
-		return QString("$ %1₽").arg(state.usdRub, 0, 'f', 1);
+		if (state.usdRub < 0.0) return u"$ --"_q;
+		return u"$ %1\u20BD"_q.arg(state.usdRub, 0, 'f', 1);
 	} else if (ticker == u"EUR/RUB"_q || ticker == u"EURRUB"_q) {
-		return QString("€ %1₽").arg(state.eurRub, 0, 'f', 1);
+		if (state.eurRub < 0.0) return u"\u20AC --"_q;
+		return u"\u20AC %1\u20BD"_q.arg(state.eurRub, 0, 'f', 1);
 	} else if (ticker == u"EUR/USD"_q || ticker == u"EURUSD"_q) {
-		return QString("€ $%1").arg(state.eurUsd, 0, 'f', 2);
+		if (state.eurUsd < 0.0) return u"\u20AC --"_q;
+		return u"\u20AC $%1"_q.arg(state.eurUsd, 0, 'f', 2);
 	}
-	return QString("%1: $%2").arg(ticker).arg(state.tonUsd, 0, 'f', 2);
+	return ticker.isEmpty() ? u"--"_q : u"%1: --"_q.arg(ticker);
 }
 
 // ---------------------------------------------------------------------------
@@ -477,8 +555,11 @@ void PaintPillIcon(QPainter &p, PillType type, const QRect &r, const QColor &fg)
 		break;
 	}
 	case PillType::Weather: {
-		p.setPen(QPen(QColor(255, 185, 45), 1.2));
-		p.setBrush(QColor(255, 185, 45, 140));
+		const auto sunColor = (fg.lightness() < 128)
+			? QColor(200, 125, 0)
+			: QColor(255, 185, 45);
+		p.setPen(QPen(sunColor, 1.2));
+		p.setBrush(QColor(sunColor.red(), sunColor.green(), sunColor.blue(), 140));
 		p.drawEllipse(QPointF(cx, cy), 3.2, 3.2);
 		for (int i = 0; i < 8; ++i) {
 			const double angle = i * (kPi / 4.0);
@@ -491,11 +572,14 @@ void PaintPillIcon(QPainter &p, PillType type, const QRect &r, const QColor &fg)
 		break;
 	}
 	case PillType::Rates: {
-		p.setPen(QPen(QColor(247, 147, 26), 1.2));
-		p.setBrush(QColor(247, 147, 26, 60));
+		const auto coinColor = (fg.lightness() < 128)
+			? QColor(196, 108, 0)
+			: QColor(247, 147, 26);
+		p.setPen(QPen(coinColor, 1.2));
+		p.setBrush(QColor(coinColor.red(), coinColor.green(), coinColor.blue(), 60));
 		p.drawEllipse(QPointF(cx, cy), 4.8, 4.8);
 		p.setFont(QFont(u"Arial"_q, 7, QFont::Bold));
-		p.setPen(QColor(247, 147, 26));
+		p.setPen(coinColor);
 		p.drawText(QRectF(cx - 4, cy - 4, 8, 8), Qt::AlignCenter, u"$"_q);
 		break;
 	}
@@ -623,53 +707,70 @@ int CurrentDcPingMs() {
 
 QString CurrentNetSpeedText() {
 	const auto &state = GetNetSpeedState();
+	if (!state.hasSample) {
+		return u"--"_q;
+	}
 	switch (state.mode) {
 	case NetSpeedDisplayMode::Dominant:
 		return (state.speedRx >= state.speedTx)
-			? (u"↓"_q + FormatSpeed(state.speedRx))
-			: (u"↑"_q + FormatSpeed(state.speedTx));
+			? (u"\u2193"_q + FormatSpeed(state.speedRx))
+			: (u"\u2191"_q + FormatSpeed(state.speedTx));
 	case NetSpeedDisplayMode::Download:
-		return u"↓"_q + FormatSpeed(state.speedRx);
+		return u"\u2193"_q + FormatSpeed(state.speedRx);
 	case NetSpeedDisplayMode::Upload:
-		return u"↑"_q + FormatSpeed(state.speedTx);
+		return u"\u2191"_q + FormatSpeed(state.speedTx);
 	case NetSpeedDisplayMode::Combined:
-		return u"↓"_q + FormatSpeed(state.speedRx) + u" ↑"_q + FormatSpeed(state.speedTx);
+		return u"\u2193"_q + FormatSpeed(state.speedRx)
+			+ u" \u2191"_q + FormatSpeed(state.speedTx);
 	}
-	return u"↓0 B/s"_q;
+	return u"--"_q;
 }
 
 QString CurrentRamText() {
 	const auto &state = GetRamState();
 	if (state.mode == RamDisplayMode::AppRss) {
-		return QString::number(state.processRssMb) + u" MB"_q;
+		return (state.processRssMb >= 0)
+			? (QString::number(state.processRssMb) + u" MB"_q)
+			: u"--"_q;
 	}
-	return QString::number(state.systemPercent) + u"% RAM"_q;
+	return (state.systemPercent >= 0)
+		? (QString::number(state.systemPercent) + u"% RAM"_q)
+		: u"--"_q;
 }
 
 QString CurrentWeatherText() {
 	const auto &state = GetWeatherState();
+	if (!state.hasData) {
+		return u"--"_q;
+	}
 	const auto emoji = WeatherCodeToEmoji(state.weatherCode);
 	if (state.isFahrenheit) {
 		const auto f = state.temperature * 9.0 / 5.0 + 32.0;
-		return QString("%1 %2%3°F").arg(emoji).arg(f > 0 ? "+" : "").arg(qRound(f));
+		const auto rounded = qRound(f);
+		return u"%1 %2%3\u00B0F"_q
+			.arg(emoji)
+			.arg(rounded > 0 ? u"+"_q : QString())
+			.arg(rounded);
 	}
-	return QString("%1 %2%3°C").arg(emoji).arg(state.temperature > 0 ? "+" : "").arg(qRound(state.temperature));
+	const auto rounded = qRound(state.temperature);
+	return u"%1 %2%3\u00B0C"_q
+		.arg(emoji)
+		.arg(rounded > 0 ? u"+"_q : QString())
+		.arg(rounded);
 }
 
 QString CurrentRatesText() {
 	const auto &state = GetRatesState();
 	const auto tickers = CurrentRatesTickers().split(',', Qt::SkipEmptyParts);
 	if (tickers.isEmpty()) {
-		return (state.btcUsd >= 1000.0)
-			? QString("₿ $%1k").arg(state.btcUsd / 1000.0, 0, 'f', 1)
-			: QString("₿ $%1").arg(qRound(state.btcUsd));
+		return FormatTickerValue(u"BTC"_q, state);
 	}
 	const auto idx = std::abs(state.activePairIndex) % tickers.size();
 	return FormatTickerValue(tickers[idx], state);
 }
 
 void TriggerDcPingProbe(Window::SessionController *controller) {
-	if (!QCoreApplication::instance() || Core::Quitting()) {
+	if (!QCoreApplication::instance() || Core::Quitting() || !Core::IsAppLaunched()) {
 		return;
 	}
 	auto &state = GetDcPingState();
@@ -684,10 +785,28 @@ void TriggerDcPingProbe(Window::SessionController *controller) {
 		}
 	}
 
+	// Honor Telegram proxy settings: never bypass an active proxy with a raw direct socket.
+	auto socketProxy = QNetworkProxy(QNetworkProxy::NoProxy);
+	const auto &proxySettings = Core::App().settings().proxy();
+	if (proxySettings.isEnabled()) {
+		const auto selected = proxySettings.selected();
+		if (selected.type == MTP::ProxyData::Type::Socks5
+			|| selected.type == MTP::ProxyData::Type::Http) {
+			socketProxy = MTP::ToNetworkProxy(selected);
+		} else {
+			// MTProto / Web proxies cannot tunnel raw TCP ping; skip to avoid IP leak.
+			state.pingMs = -1;
+			return;
+		}
+	} else if (proxySettings.isSystem()) {
+		socketProxy = QNetworkProxy(QNetworkProxy::DefaultProxy);
+	}
+
 	state.inFlight = true;
 	const auto host = GetDcHost(state.dcId);
 
 	auto socket = new QTcpSocket(qApp);
+	socket->setProxy(socketProxy);
 	auto timer = std::make_shared<QElapsedTimer>();
 	auto finished = std::make_shared<bool>(false);
 	const auto guardSocket = QPointer<QTcpSocket>(socket);
@@ -701,6 +820,8 @@ void TriggerDcPingProbe(Window::SessionController *controller) {
 		if (connected) {
 			state.pingMs = int(t->elapsed());
 			state.lastProbeTime = QDateTime::currentMSecsSinceEpoch();
+		} else if (state.lastProbeTime == 0) {
+			state.pingMs = -1;
 		}
 		state.inFlight = false;
 		if (guardSocket) {
@@ -729,43 +850,77 @@ void RefreshWeather(bool force) {
 	if (!QCoreApplication::instance() || Core::Quitting()) {
 		return;
 	}
+	if (!force && (!Enabled() || !PillEnabled(PillType::Weather))) {
+		return;
+	}
 	auto &state = GetWeatherState();
 	const auto now = QDateTime::currentMSecsSinceEpoch();
-	if (!force && state.lastFetch > 0 && (now - state.lastFetch < 15 * 60 * 1000)) {
-		return;
+	if (!force) {
+		if (state.hasData && state.lastFetch > 0 && (now - state.lastFetch < 15 * 60 * 1000)) {
+			return;
+		}
+		if (state.nextRetryAt > 0 && now < state.nextRetryAt) {
+			return;
+		}
 	}
 	if (state.inFlight) {
 		return;
 	}
+	const auto manager = NetworkManager();
+	if (!manager) {
+		return;
+	}
 	state.inFlight = true;
 
-	const auto latStr = ConfigString(kWeatherLatKey, u"52.5200"_q);
-	const auto lonStr = ConfigString(kWeatherLonKey, u"13.4050"_q);
+	const auto latStr = ConfigString(kWeatherLatKey, u"52.5200"_q).trimmed();
+	const auto lonStr = ConfigString(kWeatherLonKey, u"13.4050"_q).trimmed();
+	auto latOk = false;
+	auto lonOk = false;
+	auto lat = latStr.toDouble(&latOk);
+	auto lon = lonStr.toDouble(&lonOk);
+	if (!latOk || !std::isfinite(lat) || lat < -90.0 || lat > 90.0) {
+		lat = 52.5200;
+	}
+	if (!lonOk || !std::isfinite(lon) || lon < -180.0 || lon > 180.0) {
+		lon = 13.4050;
+	}
 
-	const auto urlStr = QString(
-		"https://api.open-meteo.com/v1/forecast?latitude=%1&longitude=%2&current=temperature_2m,weather_code"
-	).arg(latStr, lonStr);
+	QUrl url(u"https://api.open-meteo.com/v1/forecast"_q);
+	QUrlQuery query;
+	query.addQueryItem(u"latitude"_q, QString::number(lat, 'f', 4));
+	query.addQueryItem(u"longitude"_q, QString::number(lon, 'f', 4));
+	query.addQueryItem(u"current"_q, u"temperature_2m,weather_code"_q);
+	url.setQuery(query);
 
-	auto req = QNetworkRequest(QUrl(urlStr));
+	auto req = QNetworkRequest(url);
 	req.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram/2.0"_q);
 	req.setTransferTimeout(15000);
 
-	const auto reply = NetworkManager()->get(req);
-	QObject::connect(reply, &QNetworkReply::finished, reply, [=, &state] {
+	const auto reply = manager->get(req);
+	QObject::connect(reply, &QNetworkReply::finished, reply, [reply, &state] {
 		reply->deleteLater();
 		state.inFlight = false;
 		if (Core::Quitting()) {
 			return;
 		}
+		const auto doneAt = QDateTime::currentMSecsSinceEpoch();
+		auto ok = false;
 		if (reply->error() == QNetworkReply::NoError) {
 			const auto doc = QJsonDocument::fromJson(reply->readAll());
-			const auto obj = doc.object();
-			const auto current = obj.value(u"current"_q).toObject();
-			if (!current.isEmpty()) {
+			const auto current = doc.object().value(u"current"_q).toObject();
+			if (!current.isEmpty() && current.contains(u"temperature_2m"_q)) {
 				state.temperature = current.value(u"temperature_2m"_q).toDouble(state.temperature);
-				state.weatherCode = current.value(u"weather_code"_q).toInt(state.weatherCode);
-				state.lastFetch = QDateTime::currentMSecsSinceEpoch();
+				state.weatherCode = current.value(u"weather_code"_q).toInt(0);
+				state.hasData = true;
+				state.lastFetch = doneAt;
+				state.consecutiveErrors = 0;
+				state.nextRetryAt = 0;
+				ok = true;
 			}
+		}
+		if (!ok) {
+			++state.consecutiveErrors;
+			state.nextRetryAt = doneAt + BackoffDelayMs(state.consecutiveErrors);
 		}
 	});
 }
@@ -774,102 +929,135 @@ void RefreshRates(bool force) {
 	if (!QCoreApplication::instance() || Core::Quitting()) {
 		return;
 	}
+	if (!force && (!Enabled() || !PillEnabled(PillType::Rates))) {
+		return;
+	}
 	auto &state = GetRatesState();
 	const auto now = QDateTime::currentMSecsSinceEpoch();
-	if (!force && state.lastFetch > 0 && (now - state.lastFetch < 10 * 60 * 1000)) {
-		return;
-	}
-	if (state.inFlight) {
-		return;
-	}
-	state.inFlight = true;
-	const auto pending = std::make_shared<int>(2);
-	const auto finishOne = [pending, &state] {
-		if (--(*pending) <= 0) {
-			state.inFlight = false;
+	const auto tickers = CurrentRatesTickers().split(',', Qt::SkipEmptyParts);
+	auto needsCrypto = tickers.isEmpty();
+	auto needsFiat = false;
+	for (const auto &ticker : tickers) {
+		if (IsCryptoTicker(ticker)) {
+			needsCrypto = true;
 		}
-	};
+		if (IsFiatTicker(ticker)) {
+			needsFiat = true;
+		}
+	}
+
+	const auto manager = NetworkManager();
+	if (!manager) {
+		return;
+	}
 
 	// 1. CoinGecko API for BTC, TON, ETH, SOL, DOGE, NOT
-	const auto cgUrl = QUrl(u"https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,the-open-network,ethereum,solana,dogecoin,notcoin&vs_currencies=usd,eur,rub"_q);
-	auto cgReq = QNetworkRequest(cgUrl);
-	cgReq.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram/2.0"_q);
-	cgReq.setTransferTimeout(15000);
+	const auto shouldFetchCrypto = needsCrypto
+		&& !state.cryptoInFlight
+		&& (force
+			|| ((state.lastCryptoFetch == 0 || (now - state.lastCryptoFetch >= 10 * 60 * 1000))
+				&& (state.nextCryptoRetryAt == 0 || now >= state.nextCryptoRetryAt)));
+	if (shouldFetchCrypto) {
+		state.cryptoInFlight = true;
+		const auto cgUrl = QUrl(u"https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,the-open-network,ethereum,solana,dogecoin,notcoin&vs_currencies=usd,eur,rub"_q);
+		auto cgReq = QNetworkRequest(cgUrl);
+		cgReq.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram/2.0"_q);
+		cgReq.setTransferTimeout(15000);
 
-	const auto cgReply = NetworkManager()->get(cgReq);
-	QObject::connect(cgReply, &QNetworkReply::finished, cgReply, [=, &state] {
-		cgReply->deleteLater();
-		finishOne();
-		if (Core::Quitting()) {
-			return;
-		}
-		if (cgReply->error() == QNetworkReply::NoError) {
-			const auto doc = QJsonDocument::fromJson(cgReply->readAll());
-			const auto obj = doc.object();
-
-			const auto btc = obj.value(u"bitcoin"_q).toObject();
-			if (!btc.isEmpty()) {
-				state.btcUsd = btc.value(u"usd"_q).toDouble(state.btcUsd);
+		const auto cgReply = manager->get(cgReq);
+		QObject::connect(cgReply, &QNetworkReply::finished, cgReply, [cgReply, &state] {
+			cgReply->deleteLater();
+			state.cryptoInFlight = false;
+			if (Core::Quitting()) {
+				return;
 			}
-
-			const auto ton = obj.value(u"the-open-network"_q).toObject();
-			if (!ton.isEmpty()) {
-				state.tonUsd = ton.value(u"usd"_q).toDouble(state.tonUsd);
+			const auto doneAt = QDateTime::currentMSecsSinceEpoch();
+			auto anyUpdated = false;
+			if (cgReply->error() == QNetworkReply::NoError) {
+				const auto obj = QJsonDocument::fromJson(cgReply->readAll()).object();
+				const auto readUsd = [&](const QString &coinKey, double &dst) {
+					const auto coin = obj.value(coinKey).toObject();
+					if (coin.contains(u"usd"_q)) {
+						const auto v = coin.value(u"usd"_q).toDouble(-1.0);
+						if (std::isfinite(v) && v >= 0.0) {
+							dst = v;
+							anyUpdated = true;
+						}
+					}
+				};
+				readUsd(u"bitcoin"_q, state.btcUsd);
+				readUsd(u"the-open-network"_q, state.tonUsd);
+				readUsd(u"ethereum"_q, state.ethUsd);
+				readUsd(u"solana"_q, state.solUsd);
+				readUsd(u"dogecoin"_q, state.dogeUsd);
+				readUsd(u"notcoin"_q, state.notUsd);
 			}
-
-			const auto eth = obj.value(u"ethereum"_q).toObject();
-			if (!eth.isEmpty()) {
-				state.ethUsd = eth.value(u"usd"_q).toDouble(state.ethUsd);
+			if (anyUpdated) {
+				state.lastCryptoFetch = doneAt;
+				state.cryptoErrors = 0;
+				state.nextCryptoRetryAt = 0;
+			} else {
+				++state.cryptoErrors;
+				state.nextCryptoRetryAt = doneAt + BackoffDelayMs(state.cryptoErrors);
 			}
-
-			const auto sol = obj.value(u"solana"_q).toObject();
-			if (!sol.isEmpty()) {
-				state.solUsd = sol.value(u"usd"_q).toDouble(state.solUsd);
-			}
-
-			const auto doge = obj.value(u"dogecoin"_q).toObject();
-			if (!doge.isEmpty()) {
-				state.dogeUsd = doge.value(u"usd"_q).toDouble(state.dogeUsd);
-			}
-
-			const auto notc = obj.value(u"notcoin"_q).toObject();
-			if (!notc.isEmpty()) {
-				state.notUsd = notc.value(u"usd"_q).toDouble(state.notUsd);
-			}
-
-			state.lastFetch = QDateTime::currentMSecsSinceEpoch();
-		}
-	});
+		});
+	}
 
 	// 2. CBR API for USD/RUB and EUR/RUB
-	const auto cbrUrl = QUrl(u"https://www.cbr-xml-daily.ru/daily_json.js"_q);
-	auto cbrReq = QNetworkRequest(cbrUrl);
-	cbrReq.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram/2.0"_q);
-	cbrReq.setTransferTimeout(15000);
+	const auto shouldFetchFiat = needsFiat
+		&& !state.fiatInFlight
+		&& (force
+			|| ((state.lastFiatFetch == 0 || (now - state.lastFiatFetch >= 10 * 60 * 1000))
+				&& (state.nextFiatRetryAt == 0 || now >= state.nextFiatRetryAt)));
+	if (shouldFetchFiat) {
+		state.fiatInFlight = true;
+		const auto cbrUrl = QUrl(u"https://www.cbr-xml-daily.ru/daily_json.js"_q);
+		auto cbrReq = QNetworkRequest(cbrUrl);
+		cbrReq.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram/2.0"_q);
+		cbrReq.setTransferTimeout(15000);
 
-	const auto cbrReply = NetworkManager()->get(cbrReq);
-	QObject::connect(cbrReply, &QNetworkReply::finished, cbrReply, [=, &state] {
-		cbrReply->deleteLater();
-		finishOne();
-		if (Core::Quitting()) {
-			return;
-		}
-		if (cbrReply->error() == QNetworkReply::NoError) {
-			const auto doc = QJsonDocument::fromJson(cbrReply->readAll());
-			const auto valute = doc.object().value(u"Valute"_q).toObject();
-			const auto usd = valute.value(u"USD"_q).toObject();
-			const auto eur = valute.value(u"EUR"_q).toObject();
-			if (!usd.isEmpty()) {
-				state.usdRub = usd.value(u"Value"_q).toDouble(state.usdRub);
+		const auto cbrReply = manager->get(cbrReq);
+		QObject::connect(cbrReply, &QNetworkReply::finished, cbrReply, [cbrReply, &state] {
+			cbrReply->deleteLater();
+			state.fiatInFlight = false;
+			if (Core::Quitting()) {
+				return;
 			}
-			if (!eur.isEmpty()) {
-				state.eurRub = eur.value(u"Value"_q).toDouble(state.eurRub);
+			const auto doneAt = QDateTime::currentMSecsSinceEpoch();
+			auto anyUpdated = false;
+			if (cbrReply->error() == QNetworkReply::NoError) {
+				const auto doc = QJsonDocument::fromJson(cbrReply->readAll());
+				const auto valute = doc.object().value(u"Valute"_q).toObject();
+				const auto usd = valute.value(u"USD"_q).toObject();
+				const auto eur = valute.value(u"EUR"_q).toObject();
+				if (usd.contains(u"Value"_q)) {
+					const auto v = usd.value(u"Value"_q).toDouble(-1.0);
+					if (std::isfinite(v) && v > 0.0) {
+						state.usdRub = v;
+						anyUpdated = true;
+					}
+				}
+				if (eur.contains(u"Value"_q)) {
+					const auto v = eur.value(u"Value"_q).toDouble(-1.0);
+					if (std::isfinite(v) && v > 0.0) {
+						state.eurRub = v;
+						anyUpdated = true;
+					}
+				}
+				if (state.usdRub > 0.0 && state.eurRub > 0.0) {
+					state.eurUsd = state.eurRub / state.usdRub;
+				}
 			}
-			if (state.usdRub > 0 && state.eurRub > 0) {
-				state.eurUsd = state.eurRub / state.usdRub;
+			if (anyUpdated) {
+				state.lastFiatFetch = doneAt;
+				state.fiatErrors = 0;
+				state.nextFiatRetryAt = 0;
+			} else {
+				++state.fiatErrors;
+				state.nextFiatRetryAt = doneAt + BackoffDelayMs(state.fiatErrors);
 			}
-		}
-	});
+		});
+	}
 }
 
 void CycleRatesPair() {
@@ -937,10 +1125,18 @@ void PaintPills(
 			border = QColor(52, 180, 90, 150);
 		} else if (pill.type == PillType::DcPing) {
 			const auto ping = CurrentDcPingMs();
-			if (ping > 0 && ping < 70) {
+			if (ping < 0) {
+				if (isDark) {
+					fill = QColor(255, 255, 255, hovered ? 32 : (pressed ? 46 : 20));
+					border = QColor(255, 255, 255, 34);
+				} else {
+					fill = QColor(0, 0, 0, hovered ? 26 : (pressed ? 40 : 15));
+					border = QColor(0, 0, 0, 24);
+				}
+			} else if (ping < 70) {
 				fill = isDark ? QColor(76, 175, 80, hovered ? 55 : 38) : QColor(76, 175, 80, hovered ? 45 : 30);
 				border = QColor(76, 175, 80, 110);
-			} else if (ping >= 70 && ping < 150) {
+			} else if (ping < 150) {
 				fill = isDark ? QColor(255, 193, 7, hovered ? 55 : 38) : QColor(255, 193, 7, hovered ? 45 : 30);
 				border = QColor(255, 193, 7, 110);
 			} else {
@@ -958,7 +1154,7 @@ void PaintPills(
 		}
 
 		p.fillPath(path, fill);
-		p.setPen(QPen(border, style::ConvertScale(1.)));
+		p.setPen(QPen(border, style::ConvertScale(1)));
 		p.drawPath(path);
 
 		// Icon
@@ -971,9 +1167,9 @@ void PaintPills(
 			iconSize);
 
 		const auto iconColor = (pill.type == PillType::Ghost && Extera::GhostActive())
-			? QColor(200, 160, 255)
+			? (isDark ? QColor(200, 160, 255) : QColor(103, 58, 183))
 			: (pill.type == PillType::Proxy && Core::App().settings().proxy().isEnabled())
-			? QColor(100, 220, 130)
+			? (isDark ? QColor(100, 220, 130) : QColor(27, 132, 62))
 			: st::windowFg->c;
 
 		PaintPillIcon(p, pill.type, iconRect, iconColor);
@@ -1008,26 +1204,98 @@ Widget::Widget(QWidget *parent, Window::SessionController *controller)
 	GetRatesState().activePairIndex = ConfigInt(kRatePairKey, 0);
 	GetWeatherState().isFahrenheit = (ConfigInt(kWeatherUnitKey, 0) == 1);
 
-	updateData();
-	_refreshTimer.callEach(2000);
+	Config::Instance().changes(
+	) | rpl::filter([](const QString &key) {
+		return key.startsWith(u"pillstack_"_q);
+	}) | rpl::on_next([=](const QString &key) {
+		if (key == kPillStackEnabledKey) {
+			const auto shouldShow = Enabled() && !_suppressedByHeader;
+			setVisible(shouldShow);
+			syncTimerState();
+			if (shouldShow && isVisible()) {
+				updateData();
+			}
+		} else if (Enabled() && !_suppressedByHeader && isVisible()) {
+			updateData();
+		} else {
+			rebuildPills();
+		}
+	}, lifetime());
+
+	if (!Enabled()) {
+		hide();
+	}
+	rebuildPills();
+	syncTimerState();
 }
 
 Widget::~Widget() = default;
 
-void Widget::updateData() {
-	if (!Enabled()) {
-		if (isVisible()) hide();
+void Widget::setSuppressedByHeader(bool suppressed) {
+	_suppressedByHeader = suppressed;
+	const auto shouldShow = Enabled() && !_suppressedByHeader;
+	setVisible(shouldShow);
+	syncTimerState();
+}
+
+bool Widget::isSuppressedByHeader() const {
+	return _suppressedByHeader;
+}
+
+void Widget::syncTimerState() {
+	if (Enabled() && !_suppressedByHeader && isVisible()) {
+		if (!_refreshTimer.isActive()) {
+			_refreshTimer.callEach(2000);
+		}
+	} else {
+		_refreshTimer.cancel();
+	}
+}
+
+void Widget::showEvent(QShowEvent *e) {
+	Ui::RpWidget::showEvent(e);
+	if (!Enabled() || _suppressedByHeader) {
+		_refreshTimer.cancel();
+		hide();
 		return;
-	} else if (!isVisible()) {
-		show();
+	}
+	syncTimerState();
+	updateData();
+}
+
+void Widget::hideEvent(QHideEvent *e) {
+	_refreshTimer.cancel();
+	Ui::RpWidget::hideEvent(e);
+}
+
+void Widget::updateData() {
+	if (!Enabled() || _suppressedByHeader) {
+		_refreshTimer.cancel();
+		if (isVisible()) {
+			hide();
+		}
+		return;
+	}
+	// Never force show() here: respect external hiding (narrow sidebar, slide animation, headers).
+	if (!isVisible()) {
+		_refreshTimer.cancel();
+		return;
 	}
 
-	SampleNetworkTraffic();
-	SampleMemoryUsage();
+	if (PillEnabled(PillType::NetSpeed)) {
+		SampleNetworkTraffic();
+	}
+	if (PillEnabled(PillType::Ram)) {
+		SampleMemoryUsage();
+	}
 
-	// Periodically trigger weather and rates fetch
-	RefreshWeather(false);
-	RefreshRates(false);
+	// Only fetch weather/rates when their corresponding pills are actually enabled.
+	if (PillEnabled(PillType::Weather)) {
+		RefreshWeather(false);
+	}
+	if (PillEnabled(PillType::Rates)) {
+		RefreshRates(false);
+	}
 
 	rebuildPills();
 	update();
@@ -1049,10 +1317,14 @@ void Widget::rebuildPills() {
 		}
 	};
 
+	const auto pingMs = CurrentDcPingMs();
+	const auto pingText = (pingMs >= 0)
+		? u"DC%1: %2ms"_q.arg(GetDcPingState().dcId).arg(pingMs)
+		: u"DC%1: --"_q.arg(GetDcPingState().dcId);
 	addPill(
 		PillType::DcPing,
 		u"dc_ping"_q,
-		QString("DC%1: %2ms").arg(GetDcPingState().dcId).arg(CurrentDcPingMs()),
+		pingText,
 		u"Telegram Data Center RTT (Click to re-ping socket)"_q,
 		QColor(76, 175, 80));
 
@@ -1089,7 +1361,7 @@ void Widget::rebuildPills() {
 		PillType::Weather,
 		u"weather"_q,
 		CurrentWeatherText(),
-		QString("Weather in %1 (Click to toggle °C / °F)").arg(cityName),
+		u"Weather in %1 (Click to toggle \u00B0C / \u00B0F)"_q.arg(cityName),
 		QColor(255, 152, 0));
 
 	const auto tickers = CurrentRatesTickers().split(',', Qt::SkipEmptyParts);
@@ -1100,7 +1372,7 @@ void Widget::rebuildPills() {
 		PillType::Rates,
 		u"rates"_q,
 		CurrentRatesText(),
-		QString("Exchange Rates (%1 - Click to cycle tickers)").arg(activeTicker),
+		u"Exchange Rates (%1 - Click to cycle tickers)"_q.arg(activeTicker),
 		QColor(247, 147, 26));
 
 	// Compute geometries adhering to MD3 8dp spatial grid
@@ -1238,42 +1510,49 @@ void Widget::mouseReleaseEvent(QMouseEvent *e) {
 
 void Widget::contextMenuEvent(QContextMenuEvent *e) {
 	const auto idx = pillAt(e->pos());
-	auto *menu = new QMenu(this);
-	menu->setAttribute(Qt::WA_DeleteOnClose);
+	_menu = base::make_unique_q<Ui::PopupMenu>(
+		this,
+		st::popupMenuWithIcons);
 
 	const auto weakWidget = QPointer<Widget>(this);
 	const auto weakController = _controller;
 
-	if (const auto controller = weakController.get()) {
-		menu->addAction(u"PillStack Settings..."_q, [=] {
+	if (weakController.get()) {
+		_menu->addAction(u"PillStack Settings..."_q, [=] {
 			if (const auto strong = weakController.get()) {
 				ShowSettingsBox(strong);
 			}
-		});
-		menu->addSeparator();
+		}, &st::menuIconSettings);
+		_menu->addSeparator();
 	}
 
-	menu->addAction(u"Refresh All Telemetry"_q, [=] {
-		TriggerDcPingProbe(weakController.get());
-		RefreshWeather(true);
-		RefreshRates(true);
+	_menu->addAction(u"Refresh All Telemetry"_q, [=] {
+		if (PillEnabled(PillType::DcPing)) {
+			TriggerDcPingProbe(weakController.get());
+		}
+		if (PillEnabled(PillType::Weather)) {
+			RefreshWeather(true);
+		}
+		if (PillEnabled(PillType::Rates)) {
+			RefreshRates(true);
+		}
 		if (weakWidget) {
 			weakWidget->updateData();
 		}
-	});
+	}, &st::menuIconRestore);
 
 	if (idx >= 0 && idx < int(_pills.size())) {
 		const auto pill = _pills[idx];
-		menu->addSeparator();
-		menu->addAction(QString("Hide '%1' Badge").arg(pill.id), [=] {
+		_menu->addSeparator();
+		_menu->addAction(u"Hide '%1' Badge"_q.arg(pill.id), [=] {
 			SetPillEnabled(pill.type, false);
 			if (weakWidget) {
 				weakWidget->updateData();
 			}
-		});
+		}, &st::menuIconRemove);
 	}
 
-	menu->popup(e->globalPos());
+	_menu->popup(e->globalPos());
 }
 
 void Widget::onPillClicked(int index) {
@@ -1306,6 +1585,22 @@ void Widget::onPillClicked(int index) {
 		if (settings.isEnabled()) {
 			settings.setSettings(MTP::ProxyData::Settings::Disabled);
 		} else {
+			auto selected = settings.selected();
+			if (!selected.valid()) {
+				for (const auto &entry : settings.list()) {
+					if (entry.valid()) {
+						selected = entry;
+						settings.setSelected(selected);
+						break;
+					}
+				}
+			}
+			if (!selected.valid()) {
+				if (const auto controller = _controller.get()) {
+					controller->showToast(u"No proxy server configured."_q);
+				}
+				return;
+			}
 			settings.setSettings(MTP::ProxyData::Settings::Enabled);
 		}
 		settings.connectionTypeChangesNotify();
@@ -1367,10 +1662,16 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		}, pingToggle->lifetime());
 
 		Ui::AddSkip(container, 4);
+		const auto currentPing = CurrentDcPingMs();
+		const auto pingLabel = (currentPing >= 0)
+			? u"%1ms"_q.arg(currentPing)
+			: u"--"_q;
 		const auto pingBtn = container->add(
 			object_ptr<Ui::SettingsButton>(
 				container,
-				rpl::single(QString("Probe Active Data Center Now (DC%1: %2ms)").arg(GetDcPingState().dcId).arg(CurrentDcPingMs())),
+				rpl::single(u"Probe Active Data Center Now (DC%1: %2)"_q
+					.arg(GetDcPingState().dcId)
+					.arg(pingLabel)),
 				st::settingsButtonNoIcon));
 		pingBtn->setClickedCallback([=] {
 			TriggerDcPingProbe(controller);
@@ -1461,7 +1762,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		const auto unitToggle = container->add(
 			object_ptr<Ui::SettingsButton>(
 				container,
-				rpl::single(u"Use Fahrenheit (°F) instead of Celsius (°C)"_q),
+				rpl::single(u"Use Fahrenheit (\u00B0F) instead of Celsius (\u00B0C)"_q),
 				st::settingsButtonNoIcon));
 		unitToggle->toggleOn(rpl::single(GetWeatherState().isFahrenheit));
 		unitToggle->toggledChanges() | rpl::on_next([](bool val) {

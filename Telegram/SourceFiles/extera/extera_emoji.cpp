@@ -13,6 +13,7 @@
 #include "ui/emoji_config.h"
 
 #include <QtCore/QRegularExpression>
+#include <QtCore/QStringList>
 
 namespace Extera {
 namespace {
@@ -131,6 +132,9 @@ void ReapplyLocalPremiumEmoji(not_null<HistoryItem*> item) {
 
 } // namespace Extera
 
+// Note: NotoEmoji URL helpers are kept for header/API compatibility,
+// but no animated Noto emoji renderer/downloader is currently wired in Desktop.
+// Phase 2B should hide/remove the dead `noto_animated_emoji` toggle in settings_extera.cpp.
 namespace Extera::NotoEmoji {
 
 bool Enabled() {

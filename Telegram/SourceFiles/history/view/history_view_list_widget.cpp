@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_list_widget.h"
 
 #include "extera/molten_chat_extras.h"
+#include "ui/effects/thanos_effect.h"
 
 #include "history/view/history_view_about_view.h"
 #include "base/unixtime.h"
@@ -4366,9 +4367,26 @@ void ListWidget::mouseDoubleClickEvent(QMouseEvent *e) {
 			|| CanReplyToEphemeral(_overElement->data()))) {
 		mouseActionCancel();
 		if (Extera::ChatExtras::DoubleTapEnabled()) {
-			if (Extera::ChatExtras::HandleDoubleTap(controller(), _overElement->data(), _overElement)) {
-				return;
+			if (const auto window = controllerOrNull()) {
+				const auto item = _overElement->data();
+				const auto fullId = item->fullId();
+				const auto view = _overElement;
+				Extera::ChatExtras::HandleDoubleTap(
+					window,
+					item,
+					view,
+					Extera::ChatExtras::DoubleTapCallbacks{
+						.reply = [=] { replyToMessageRequestNotify({ fullId }); },
+						.edit = [=] { editMessageRequestNotify(fullId); },
+						.forward = [=] {
+							Window::ShowForwardMessagesBox(
+								window,
+								MessageIdsList{ fullId });
+						},
+						.favoriteReaction = [=] { toggleFavoriteReaction(view); },
+					});
 			}
+			return;
 		}
 		switch (CurrentQuickAction()) {
 		case DoubleClickQuickAction::Reply: {
@@ -6093,6 +6111,10 @@ void ListWidget::setupThanosEffect() {
 	if (!_delegate->listThanosEffectEnabled()) {
 		return;
 	}
+	_session->data().itemsAboutToBeDestroyed(
+	) | rpl::on_next([](const std::vector<not_null<HistoryItem*>> &items) {
+		Extera::ChatExtras::NoteDeleteBatch(int(items.size()));
+	}, lifetime());
 	const auto scroll = _delegate->listScrollArea();
 	if (!scroll) {
 		return;
@@ -6397,6 +6419,69 @@ void ListWidget::itemRemoved(not_null<const HistoryItem*> item) {
 
 	if (_thanosController) {
 		_thanosController->captureOnRemoval(item);
+	}
+	if (_delegate->listThanosEffectEnabled()
+		&& !Ui::ThanosEffect::Supported()
+		&& Extera::ChatExtras::CanShowDeleteAnimation()
+		&& isVisible()) {
+		const auto scroll = _delegate->listScrollArea();
+		const auto topLevel = window();
+		const auto view = i->second.get();
+		if (scroll
+			&& scroll->isVisible()
+			&& topLevel
+			&& !topLevel->isHidden()
+			&& !topLevel->isMinimized()
+			&& (item->isRegular() || item->isEphemeral())
+			&& !item->isService()) {
+			const auto viewTop = itemTop(view);
+			const auto viewWidth = width();
+			const auto viewHeight = view->height();
+			const auto visibleHeight = _visibleBottom - _visibleTop;
+			const auto screenTop = viewTop - _visibleTop;
+			if (viewTop >= 0
+				&& viewWidth > 0
+				&& viewWidth <= 4096
+				&& viewHeight > 0
+				&& visibleHeight > 0
+				&& screenTop + viewHeight > 0
+				&& screenTop < visibleHeight) {
+				const auto captureTop = std::clamp(-screenTop, 0, viewHeight);
+				const auto captureBottom = std::clamp(
+					visibleHeight - screenTop,
+					0,
+					viewHeight);
+				const auto captureHeight = captureBottom - captureTop;
+				if (captureHeight > 0 && captureHeight <= 2048) {
+					const auto dpr = style::DevicePixelRatio();
+					auto image = QImage(
+						QSize(viewWidth, captureHeight) * dpr,
+						QImage::Format_ARGB32_Premultiplied);
+					if (!image.isNull()) {
+						image.setDevicePixelRatio(dpr);
+						image.fill(Qt::transparent);
+						{
+							Painter p(&image);
+							p.translate(0, -captureTop);
+							const auto clip = QRect(0, captureTop, viewWidth, captureHeight);
+							auto context = preparePaintContext(clip);
+							context.translate(0, -viewTop);
+							context.clip = clip;
+							context.skipSelectionCheck = true;
+							context.outbg = view->hasOutLayout();
+							view->draw(p, context);
+						}
+						const auto posInScroll = mapTo(
+							scroll,
+							QPoint(0, viewTop + captureTop));
+						Extera::ChatExtras::ShowDeleteAnimation(
+							scroll,
+							QPixmap::fromImage(std::move(image)),
+							QRect(posInScroll, QSize(viewWidth, captureHeight)));
+					}
+				}
+			}
+		}
 	}
 
 	saveScrollState();

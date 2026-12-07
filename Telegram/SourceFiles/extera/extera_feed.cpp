@@ -52,6 +52,7 @@
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
 
+#include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -59,20 +60,57 @@
 #include "styles/style_settings.h"
 #include "styles/style_window.h"
 
+#include <cmath>
+#include <deque>
+#include <unordered_set>
+
 namespace Extera {
 namespace {
 
 constexpr auto kMaxPosts = 150;
 constexpr auto kMaxChannels = 30;
 constexpr auto kPerChannel = 10;
+constexpr auto kMaxFetchedPerAccount = kMaxChannels * kPerChannel * 2;
+
+[[nodiscard]] bool IsRuLocale() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+}
+
+[[nodiscard]] QString FeedSubscriptionsOnlyText() {
+	return IsRuLocale()
+		? u"\u0422\u043E\u043B\u044C\u043A\u043E \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0438"_q
+		: u"Subscriptions Only"_q;
+}
+
+[[nodiscard]] QString FeedHideAvatarsText() {
+	return IsRuLocale()
+		? u"\u0421\u043A\u0440\u044B\u0432\u0430\u0442\u044C \u0430\u0432\u0430\u0442\u0430\u0440\u044B \u043A\u0430\u043D\u0430\u043B\u043E\u0432"_q
+		: u"Hide Channel Avatars"_q;
+}
 
 [[nodiscard]] base::flat_set<const void*> &FeedLists() {
 	static auto result = base::flat_set<const void*>();
 	return result;
 }
 
-std::vector<FullMsgId> &Fetched() {
-	static auto result = std::vector<FullMsgId>();
+struct AccountFetchedCache {
+	std::unordered_set<FullMsgId> ids;
+	std::deque<FullMsgId> order;
+
+	void insert(FullMsgId id) {
+		if (!id.msg || !ids.insert(id).second) {
+			return;
+		}
+		order.push_back(id);
+		while (int(order.size()) > kMaxFetchedPerAccount) {
+			ids.erase(order.front());
+			order.pop_front();
+		}
+	}
+};
+
+[[nodiscard]] QHash<uint64, AccountFetchedCache> &FetchedByAccount() {
+	static auto result = QHash<uint64, AccountFetchedCache>();
 	return result;
 }
 
@@ -107,9 +145,17 @@ struct Category {
 };
 
 [[nodiscard]] std::vector<Category> Categories() {
-	auto result = std::vector<Category>();
-	const auto list = QJsonDocument::fromJson(
-		String(u"feed_categories"_q).toUtf8()).array();
+	static auto initialized = false;
+	static auto cachedRaw = QString();
+	static auto cachedList = std::vector<Category>();
+	const auto raw = String(u"feed_categories"_q);
+	if (initialized && raw == cachedRaw) {
+		return cachedList;
+	}
+	initialized = true;
+	cachedRaw = raw;
+	cachedList.clear();
+	const auto list = QJsonDocument::fromJson(raw.toUtf8()).array();
 	for (const auto &value : list) {
 		const auto object = value.toObject();
 		auto category = Category{
@@ -117,15 +163,15 @@ struct Category {
 			.emoji = object.value(u"emoji"_q).toString(),
 		};
 		for (const auto &id : object.value(u"channels"_q).toArray()) {
-			if (const auto value = id.toString().toULongLong()) {
-				category.channels.push_back(value);
+			if (const auto parsed = id.toString().toULongLong()) {
+				category.channels.push_back(parsed);
 			}
 		}
 		if (!category.name.isEmpty()) {
-			result.push_back(std::move(category));
+			cachedList.push_back(std::move(category));
 		}
 	}
-	return result;
+	return cachedList;
 }
 
 void SaveCategories(const std::vector<Category> &list) {
@@ -209,11 +255,21 @@ void CollectChannels(
 	const auto hidden = HiddenChannels();
 	const auto categories = Categories();
 	const auto category = CurrentCategory(categories);
+	const auto subscriptionsOnly = FeedSubscriptionsOnly();
 	auto result = AllChannels(owner);
 	result.erase(ranges::remove_if(result, [&](not_null<History*> history) {
 		const auto id = history->peer->id.value;
-		return hidden.contains(id)
-			|| (category && !ranges::contains(category->channels, id));
+		if (hidden.contains(id)
+			|| (category && !ranges::contains(category->channels, id))) {
+			return true;
+		}
+		if (subscriptionsOnly) {
+			const auto channel = history->peer->asBroadcast();
+			if (!channel || !channel->amIn()) {
+				return true;
+			}
+		}
+		return false;
 	}), end(result));
 	return result;
 }
@@ -224,9 +280,9 @@ void CollectChannels(
 
 [[nodiscard]] std::vector<FullMsgId> Gather(not_null<Data::Session*> owner) {
 	const auto channels = FeedChannels(owner);
-	const auto allowed = [&](not_null<History*> history) {
-		return ranges::contains(channels, history);
-	};
+	const auto allowedSet = base::flat_set<not_null<History*>>(
+		begin(channels),
+		end(channels));
 	auto items = std::vector<not_null<HistoryItem*>>();
 	for (const auto history : channels) {
 		auto added = false;
@@ -246,10 +302,14 @@ void CollectChannels(
 			}
 		}
 	}
-	for (const auto &id : Fetched()) {
-		if (const auto item = owner->message(id)) {
-			if (allowed(item->history())) {
-				items.push_back(item);
+	const auto accountId = owner->session().userId().bare;
+	const auto fetchedIt = FetchedByAccount().constFind(accountId);
+	if (fetchedIt != FetchedByAccount().constEnd()) {
+		for (const auto &id : fetchedIt->order) {
+			if (const auto item = owner->message(id)) {
+				if (allowedSet.contains(item->history()) && GoodPost(item)) {
+					items.push_back(item);
+				}
 			}
 		}
 	}
@@ -291,6 +351,8 @@ void Request(
 			done();
 		}
 	};
+	const auto accountId = session->userId().bare;
+	const auto weakSession = base::make_weak(session);
 	for (auto i = 0; i != count; ++i) {
 		const auto history = channels[i];
 		session->api().request(MTPmessages_GetHistory(
@@ -303,7 +365,13 @@ void Request(
 			MTP_int(0),
 			MTP_long(0)
 		)).done([=](const MTPmessages_Messages &result) {
-			const auto owner = &session->data();
+			const auto strongSession = weakSession.get();
+			if (!strongSession) {
+				finish();
+				return;
+			}
+			const auto owner = &strongSession->data();
+			auto &cache = FetchedByAccount()[accountId];
 			result.match([](const MTPDmessages_messagesNotModified &) {
 			}, [&](const auto &data) {
 				owner->processUsers(data.vusers());
@@ -317,11 +385,8 @@ void Request(
 						message,
 						MessageFlags(),
 						NewMessageType::Existing);
-					if (item
-						&& item->isRegular()
-						&& !item->isService()
-						&& !ranges::contains(Fetched(), item->fullId())) {
-						Fetched().push_back(item->fullId());
+					if (item && GoodPost(item)) {
+						cache.insert(item->fullId());
 					}
 				}
 			});
@@ -534,6 +599,9 @@ private:
 	object_ptr<Ui::RpWidget> _topBar;
 	object_ptr<Ui::PlainShadow> _topBarShadow;
 	object_ptr<Ui::RpWidget> _tabs;
+	std::vector<Category> _cachedCategories;
+	int _cachedCategoryIndex = 0;
+	bool _hasActiveCategory = false;
 	std::vector<QRect> _tabRects;
 	std::vector<Ui::Text::String> _tabTexts;
 	Ui::Text::String _titleText;
@@ -630,6 +698,19 @@ FeedWidget::FeedWidget(
 		refresh();
 	}, lifetime());
 
+	Config::Instance().changes(
+	) | rpl::on_next([=](const QString &key) {
+		if (key == u"feed_hide_avatars"_q) {
+			_owner->exteraRefreshAllViews();
+			refresh();
+		} else if (key == u"feed_subscriptions_only"_q
+			|| key == u"feed_include_archived"_q
+			|| key == u"feed_hidden"_q) {
+			refresh();
+			exdCountUnread();
+		}
+	}, lifetime());
+
 	const auto weak = base::make_weak(this);
 	Request(&controller->session(), FeedChannels(_owner), [=] {
 		if (weak) {
@@ -658,15 +739,13 @@ void FeedWidget::setupTopBar() {
 		p.setFont(st::semiboldFont);
 		const auto left = st::historyTopBarBack.width
 			+ (md3 ? st::exdTopBarPlaqueMargins.left() : 0);
-		const auto categories = Categories();
-		const auto category = CurrentCategory(categories);
+		const auto available = std::max(0, _topBar->width() - left * 2);
 		if (md3) {
 			const auto nameTop = st::topBarArrowPadding.top();
 			const auto statusTop = _topBar->height()
 				- st::topBarArrowPadding.bottom()
 				- st::dialogsTextFont->height;
-			const auto available = _topBar->width() - left * 2;
-			if (category && !_titleText.isEmpty()) {
+			if (_hasActiveCategory && !_titleText.isEmpty()) {
 				_titleText.draw(p, {
 					.position = QPoint(left, nameTop),
 					.availableWidth = available,
@@ -677,7 +756,9 @@ void FeedWidget::setupTopBar() {
 				p.drawText(
 					left,
 					nameTop + st::semiboldFont->ascent,
-					tr::lng_extera_feed(tr::now));
+					st::semiboldFont->elided(
+						tr::lng_extera_feed(tr::now),
+						available));
 			}
 			p.setPen(st::historyStatusFg);
 			p.setFont(st::dialogsTextFont);
@@ -692,12 +773,12 @@ void FeedWidget::setupTopBar() {
 					available));
 			return;
 		}
-		if (category && !_titleText.isEmpty()) {
+		if (_hasActiveCategory && !_titleText.isEmpty()) {
 			_titleText.draw(p, {
 				.position = QPoint(
 					left,
 					(_topBar->height() - st::semiboldFont->height) / 2),
-				.availableWidth = _topBar->width() - left * 2,
+				.availableWidth = available,
 				.now = crl::now(),
 				.elisionLines = 1,
 			});
@@ -706,7 +787,9 @@ void FeedWidget::setupTopBar() {
 				left,
 				(_topBar->height() - st::semiboldFont->height) / 2
 					+ st::semiboldFont->ascent,
-				tr::lng_extera_feed(tr::now));
+				st::semiboldFont->elided(
+					tr::lng_extera_feed(tr::now),
+					available));
 		}
 	}, _topBar->lifetime());
 	const auto back = Ui::CreateChild<Ui::IconButton>(
@@ -746,12 +829,13 @@ void FeedWidget::rebuildTexts() {
 			.repaint = std::move(repaint),
 		});
 	};
-	const auto categories = Categories();
+	_cachedCategories = Categories();
+	_cachedCategoryIndex = Int(u"feed_category"_q);
 	_tabTexts.clear();
 	_tabTexts.emplace_back(
 		st::semiboldTextStyle,
 		tr::lng_exd_feed_all(tr::now));
-	for (const auto &category : categories) {
+	for (const auto &category : _cachedCategories) {
 		auto text = Ui::Text::String();
 		text.setMarkedText(
 			st::semiboldTextStyle,
@@ -761,17 +845,20 @@ void FeedWidget::rebuildTexts() {
 		_tabTexts.push_back(std::move(text));
 	}
 	_titleText = Ui::Text::String();
-	if (const auto category = CurrentCategory(categories)) {
+	if (const auto category = CurrentCategory(_cachedCategories)) {
+		_hasActiveCategory = true;
 		_titleText.setMarkedText(
 			st::semiboldTextStyle,
 			CategoryMarked(*category),
 			kMarkupTextOptions,
 			context([=] { _topBar->update(); }));
+	} else {
+		_hasActiveCategory = false;
 	}
 }
 
 int FeedWidget::tabsHeight() const {
-	return Categories().empty()
+	return _cachedCategories.empty()
 		? 0
 		: style::Md3Enabled()
 		? st::exdFeedSegmentBar
@@ -782,7 +869,7 @@ void FeedWidget::setupTabs() {
 	_tabs->paintRequest() | rpl::on_next([=](QRect clip) {
 		auto p = QPainter(_tabs.data());
 		auto hq = PainterHighQualityEnabler(p);
-		const auto current = Int(u"feed_category"_q);
+		const auto current = _cachedCategoryIndex;
 		if (style::Md3Enabled()) {
 			const auto &font = st::semiboldFont;
 			const auto pad = st::exdFeedSegmentPadding;
@@ -795,17 +882,31 @@ void FeedWidget::setupTabs() {
 			}
 			widthTotal += 2 * pad
 				+ std::max(int(_tabTexts.size()) - 1, 0) * st::lineWidth * 2;
+			const auto maxOuterWidth = std::max(
+				0,
+				_tabs->width() - 2 * st::exdTopBarPlaqueMargins.left());
 			const auto outer = QRect(
 				st::exdTopBarPlaqueMargins.left(),
 				outerTop,
-				std::min(
-					widthTotal,
-					_tabs->width() - 2 * st::exdTopBarPlaqueMargins.left()),
+				std::min(widthTotal, maxOuterWidth),
 				itemHeight + 2 * pad);
 			p.setPen(Qt::NoPen);
 			p.setBrush(st::topBarBg);
 			p.drawRoundedRect(outer, outer.height() / 2., outer.height() / 2.);
 			p.setClipRect(outer);
+			const auto activeBg = st::windowBgActive->c;
+			auto activeFg = st::activeButtonFg->c;
+			const auto bgLuma = 0.2126 * activeBg.redF()
+				+ 0.7152 * activeBg.greenF()
+				+ 0.0722 * activeBg.blueF();
+			const auto fgLuma = 0.2126 * activeFg.redF()
+				+ 0.7152 * activeFg.greenF()
+				+ 0.0722 * activeFg.blueF();
+			if (std::abs(bgLuma - fgLuma) < 0.35) {
+				activeFg = (bgLuma > 0.5)
+					? QColor(0x1B, 0x1B, 0x1F)
+					: QColor(0xFF, 0xFF, 0xFF);
+			}
 			auto left = outer.x() + pad;
 			_tabRects.clear();
 			for (auto i = 0; i != int(_tabTexts.size()); ++i) {
@@ -819,7 +920,7 @@ void FeedWidget::setupTabs() {
 					p.setBrush(st::windowBgActive);
 					p.drawRoundedRect(rect, itemHeight / 2., itemHeight / 2.);
 				}
-				p.setPen(active ? st::windowBg : st::windowFg);
+				p.setPen(active ? activeFg : st::windowFg->c);
 				text.draw(p, {
 					.position = QPoint(
 						rect.x() + itemPadding,
@@ -945,6 +1046,23 @@ void FeedWidget::showMenu() {
 			.confirmText = tr::lng_extera_feed_mark_read(),
 		}));
 	}, &st::menuIconMarkRead);
+	_menu->addAction(
+		FeedSubscriptionsOnlyText(),
+		[=] {
+			Config::Instance().setBool(
+				u"feed_subscriptions_only"_q,
+				!FeedSubscriptionsOnly());
+		},
+		FeedSubscriptionsOnly() ? &st::menuIconSelect : nullptr);
+	_menu->addAction(
+		FeedHideAvatarsText(),
+		[=] {
+			Config::Instance().setBool(
+				u"feed_hide_avatars"_q,
+				!FeedHideAvatars());
+		},
+		FeedHideAvatars() ? &st::menuIconSelect : nullptr);
+	_menu->addSeparator();
 	_menu->addAction(tr::lng_extera_feed_settings(tr::now), [=] {
 		ShowFeedSettings(window);
 	}, &st::menuIconSettings);
@@ -1427,8 +1545,16 @@ void ShowChannelFeed(not_null<Window::SessionController*> controller) {
 	controller->showSection(std::make_shared<FeedMemento>());
 }
 
+bool FeedSubscriptionsOnly() {
+	return Bool(u"feed_subscriptions_only"_q);
+}
+
+bool FeedHideAvatars() {
+	return Bool(u"feed_hide_avatars"_q);
+}
+
 bool IsFeedList(const void *delegate) {
-	return FeedLists().contains(delegate);
+	return !FeedHideAvatars() && FeedLists().contains(delegate);
 }
 
 int FeedUnreadCount(not_null<Main::Session*> session) {
@@ -1457,6 +1583,14 @@ void ShowFeedSettings(not_null<Window::SessionController*> controller) {
 			content,
 			u"feed_include_archived"_q,
 			tr::lng_extera_feed_archived());
+		AddSettingsToggle(
+			content,
+			u"feed_subscriptions_only"_q,
+			rpl::single(FeedSubscriptionsOnlyText()));
+		AddSettingsToggle(
+			content,
+			u"feed_hide_avatars"_q,
+			rpl::single(FeedHideAvatarsText()));
 		Ui::AddDividerText(content, tr::lng_extera_feed_archived_about());
 		Ui::AddSubsectionTitle(content, tr::lng_exd_feed_categories());
 		const auto weakBox = base::make_weak(box.get());

@@ -49,18 +49,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Extera::NowPlaying {
 namespace {
 
-constexpr auto kConfigNowPlayingEnabled = "nowplaying_enabled";
-constexpr auto kConfigBroadcastToBio = "nowplaying_to_bio";
-constexpr auto kConfigBroadcastToEmoji = "nowplaying_to_emoji_status";
-constexpr auto kConfigZeroWidthHidden = "nowplaying_zero_width_hidden";
-constexpr auto kConfigLastFmUser = "nowplaying_lastfm_user";
-constexpr auto kConfigLastFmSessionKey = "nowplaying_lastfm_session_key";
-constexpr auto kConfigLastFmApiKey = "nowplaying_lastfm_api_key";
-constexpr auto kConfigLastFmApiSecret = "nowplaying_lastfm_api_secret";
-
-// Default Last.fm API Key for MoltenGram (can be overridden by user)
-constexpr auto kDefaultLastFmApiKey = "b25b959554ed76058ac220b7b2e0a026";
-constexpr auto kDefaultLastFmSecret = "425b0f4a86470f7e904bd25e15bf9429";
+const auto kConfigNowPlayingEnabled = u"nowplaying_enabled"_q;
+const auto kConfigBroadcastToBio = u"nowplaying_to_bio"_q;
+const auto kConfigBroadcastToEmoji = u"nowplaying_to_emoji_status"_q;
+const auto kConfigZeroWidthHidden = u"nowplaying_zero_width_hidden"_q;
+const auto kConfigLastFmUser = u"nowplaying_lastfm_user"_q;
+const auto kConfigLastFmSessionKey = u"nowplaying_lastfm_session_key"_q;
+const auto kConfigLastFmApiKey = u"nowplaying_lastfm_api_key"_q;
+const auto kConfigLastFmApiSecret = u"nowplaying_lastfm_api_secret"_q;
 
 // Default standard animated music note emoji document ID
 constexpr auto kDefaultMusicNoteDocId = DocumentId(5334751416972093240ULL);
@@ -252,12 +248,23 @@ void SetLastFmSessionKey(const QString &key) {
 }
 
 QString LastFmApiKey() {
-	const auto key = Config::Instance().stringValue(kConfigLastFmApiKey);
-	return key.isEmpty() ? QString::fromUtf8(kDefaultLastFmApiKey) : key;
+	return Config::Instance().stringValue(kConfigLastFmApiKey).trimmed();
 }
 
 void SetLastFmApiKey(const QString &key) {
-	Config::Instance().setString(kConfigLastFmApiKey, key);
+	Config::Instance().setString(kConfigLastFmApiKey, key.trimmed());
+}
+
+QString LastFmApiSecret() {
+	return Config::Instance().stringValue(kConfigLastFmApiSecret).trimmed();
+}
+
+void SetLastFmApiSecret(const QString &secret) {
+	Config::Instance().setString(kConfigLastFmApiSecret, secret.trimmed());
+}
+
+bool HasLastFmApiCredentials() {
+	return !LastFmApiKey().isEmpty() && !LastFmApiSecret().isEmpty();
 }
 
 // Service Implementation
@@ -383,8 +390,8 @@ void Service::onTrackStarted(const TrackInfo &track) {
 		applyToEmojiStatus(track);
 	}
 
-	// Last.fm Now Playing scrobble
-	if (!LastFmSessionKey().isEmpty()) {
+	// Last.fm Now Playing scrobble (requires user-configured API key & secret)
+	if (HasLastFmApiCredentials() && !LastFmSessionKey().trimmed().isEmpty()) {
 		updateLastFmNowPlaying(track);
 	}
 }
@@ -402,8 +409,10 @@ void Service::onTrackStopped() {
 		restoreEmojiStatus();
 	}
 
-	// Scrobble on finish if session exists
-	if (!LastFmSessionKey().isEmpty() && !_currentTrack.empty()) {
+	// Scrobble on finish if session and user API credentials exist
+	if (HasLastFmApiCredentials()
+		&& !LastFmSessionKey().trimmed().isEmpty()
+		&& !_currentTrack.empty()) {
 		scrobbleLastFm(_currentTrack);
 	}
 
@@ -505,8 +514,9 @@ void Service::restoreEmojiStatus() {
 
 void Service::updateLastFmNowPlaying(const TrackInfo &track) {
 	const auto key = LastFmApiKey();
-	const auto session = LastFmSessionKey();
-	if (key.isEmpty() || session.isEmpty() || track.title.isEmpty()) {
+	const auto secret = LastFmApiSecret();
+	const auto session = LastFmSessionKey().trimmed();
+	if (key.isEmpty() || secret.isEmpty() || session.isEmpty() || track.title.isEmpty()) {
 		return;
 	}
 
@@ -529,7 +539,7 @@ void Service::updateLastFmNowPlaying(const TrackInfo &track) {
 	for (const auto &[k, v] : params) {
 		sigSource += k + v;
 	}
-	sigSource += QString::fromUtf8(kDefaultLastFmSecret);
+	sigSource += secret;
 	const auto apiSig = QString::fromUtf8(
 		QCryptographicHash::hash(sigSource.toUtf8(), QCryptographicHash::Md5).toHex());
 
@@ -543,14 +553,17 @@ void Service::updateLastFmNowPlaying(const TrackInfo &track) {
 	auto request = QNetworkRequest(QUrl(u"https://ws.audioscrobbler.com/2.0/"_q));
 	request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_q);
 	if (const auto nam = NetworkManager()) {
-		nam->post(request, query.query(QUrl::FullyEncoded).toUtf8());
+		if (auto *reply = nam->post(request, query.query(QUrl::FullyEncoded).toUtf8())) {
+			QObject::connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+		}
 	}
 }
 
 void Service::scrobbleLastFm(const TrackInfo &track) {
 	const auto key = LastFmApiKey();
-	const auto session = LastFmSessionKey();
-	if (key.isEmpty() || session.isEmpty() || track.title.isEmpty()) {
+	const auto secret = LastFmApiSecret();
+	const auto session = LastFmSessionKey().trimmed();
+	if (key.isEmpty() || secret.isEmpty() || session.isEmpty() || track.title.isEmpty()) {
 		return;
 	}
 
@@ -572,7 +585,7 @@ void Service::scrobbleLastFm(const TrackInfo &track) {
 	for (const auto &[k, v] : params) {
 		sigSource += k + v;
 	}
-	sigSource += QString::fromUtf8(kDefaultLastFmSecret);
+	sigSource += secret;
 	const auto apiSig = QString::fromUtf8(
 		QCryptographicHash::hash(sigSource.toUtf8(), QCryptographicHash::Md5).toHex());
 
@@ -586,7 +599,9 @@ void Service::scrobbleLastFm(const TrackInfo &track) {
 	auto request = QNetworkRequest(QUrl(u"https://ws.audioscrobbler.com/2.0/"_q));
 	request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_q);
 	if (const auto nam = NetworkManager()) {
-		nam->post(request, query.query(QUrl::FullyEncoded).toUtf8());
+		if (auto *reply = nam->post(request, query.query(QUrl::FullyEncoded).toUtf8())) {
+			QObject::connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+		}
 	}
 }
 
@@ -760,10 +775,18 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		Ui::AddSubsectionTitle(container, rpl::single(u"Last.fm Scrobbler Integration"_q));
 		Ui::AddSkip(container, 8);
 
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		const auto credsNotice = HasLastFmApiCredentials()
+			? (isRu
+				? u"\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u044E\u0442\u0441\u044F \u0432\u0430\u0448\u0438 API-\u043A\u043B\u044E\u0447 \u0438 \u0441\u0435\u043A\u0440\u0435\u0442 Last.fm."_q
+				: u"Using your configured Last.fm API key and secret for scrobbling."_q)
+			: (isRu
+				? u"\u0414\u043B\u044F \u0441\u043A\u0440\u043E\u0431\u0431\u043B\u0438\u043D\u0433\u0430 \u0443\u043A\u0430\u0436\u0438\u0442\u0435 \u0441\u043E\u0431\u0441\u0442\u0432\u0435\u043D\u043D\u044B\u0435 API-\u043A\u043B\u044E\u0447 \u0438 \u0441\u0435\u043A\u0440\u0435\u0442 Last.fm (last.fm/api/account/create). \u041F\u043E\u043A\u0430 \u043E\u043D\u0438 \u043D\u0435 \u0437\u0430\u0434\u0430\u043D\u044B, \u0441\u043A\u0440\u043E\u0431\u0431\u043B\u0438\u043D\u0433 \u043E\u0442\u043A\u043B\u044E\u0447\u0451\u043D."_q
+				: u"Scrobbling requires your own Last.fm API key and secret (create one at last.fm/api/account/create). Scrobbling is disabled until both are configured."_q);
 		container->add(
 			object_ptr<Ui::FlatLabel>(
 				container,
-				rpl::single(u"Synchronize playback and scrobble tracks directly to your Last.fm account."_q),
+				rpl::single(credsNotice),
 				st::boxDividerLabel));
 
 		Ui::AddSkip(container, 8);
@@ -779,6 +802,34 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				st::defaultInputField,
 				rpl::single(u"Enter Last.fm username"_q),
 				LastFmUsername()));
+
+		Ui::AddSkip(container, 8);
+		container->add(
+			object_ptr<Ui::FlatLabel>(
+				container,
+				rpl::single(u"Last.fm API Key:"_q),
+				st::defaultFlatLabel));
+
+		const auto lastFmApiKeyField = container->add(
+			object_ptr<Ui::InputField>(
+				container,
+				st::defaultInputField,
+				rpl::single(u"Enter your Last.fm API key"_q),
+				LastFmApiKey()));
+
+		Ui::AddSkip(container, 8);
+		container->add(
+			object_ptr<Ui::FlatLabel>(
+				container,
+				rpl::single(u"Last.fm API Secret:"_q),
+				st::defaultFlatLabel));
+
+		const auto lastFmApiSecretField = container->add(
+			object_ptr<Ui::InputField>(
+				container,
+				st::defaultInputField,
+				rpl::single(u"Enter your Last.fm API secret"_q),
+				LastFmApiSecret()));
 
 		Ui::AddSkip(container, 8);
 		container->add(
@@ -810,13 +861,26 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				st::defaultFlatLabel));
 
 		// Action buttons
+		const auto weakController = base::make_weak(controller);
 		box->addButton(tr::lng_settings_save(), [=] {
 			SetEnabled(enabledCheckbox->checked());
 			SetBroadcastToBioEnabled(toBioCheckbox->checked());
 			SetZeroWidthHiddenEnabled(hiddenCheckbox->checked());
 			SetBroadcastToEmojiStatusEnabled(toEmojiCheckbox->checked());
 			SetLastFmUsername(lastFmUserField->getLastText().trimmed());
-			SetLastFmSessionKey(lastFmKeyField->getLastText().trimmed());
+			const auto apiKey = lastFmApiKeyField->getLastText().trimmed();
+			const auto apiSecret = lastFmApiSecretField->getLastText().trimmed();
+			const auto sessionKey = lastFmKeyField->getLastText().trimmed();
+			SetLastFmApiKey(apiKey);
+			SetLastFmApiSecret(apiSecret);
+			SetLastFmSessionKey(sessionKey);
+			if (!sessionKey.isEmpty() && (apiKey.isEmpty() || apiSecret.isEmpty())) {
+				if (const auto strong = weakController.get()) {
+					strong->showToast(isRu
+						? u"\u0423\u043A\u0430\u0436\u0438\u0442\u0435 API-\u043A\u043B\u044E\u0447 \u0438 \u0441\u0435\u043A\u0440\u0435\u0442 Last.fm \u0434\u043B\u044F \u0440\u0430\u0431\u043E\u0442\u044B \u0441\u043A\u0440\u043E\u0431\u0431\u043B\u0438\u043D\u0433\u0430."_q
+						: u"Last.fm scrobbling requires both an API key and API secret."_q);
+				}
+			}
 			box->closeBox();
 		});
 

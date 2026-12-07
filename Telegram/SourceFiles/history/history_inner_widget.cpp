@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/extera_menu.h"
 
 #include "extera/extera_config.h"
+#include "extera/molten_chat_extras.h"
+#include "ui/effects/thanos_effect.h"
 
 #include "api/api_polls.h"
 #include "chat_helpers/stickers_emoji_pack.h"
@@ -2808,9 +2810,30 @@ void HistoryInner::mouseDoubleClickEvent(QMouseEvent *e) {
 		if (const auto view = Element::Moused()) {
 			mouseActionCancel();
 			const auto item = view->data();
-			exteraDoubleAction(view, Extera::Int(item->out()
-				? u"double_click_outgoing"_q
-				: u"double_click_incoming"_q));
+			if (Extera::ChatExtras::DoubleTapEnabled()) {
+				Extera::ChatExtras::HandleDoubleTap(
+					_controller,
+					item,
+					view,
+					Extera::ChatExtras::DoubleTapCallbacks{
+						.reply = [=] { _widget->replyToMessage(item); },
+						.edit = [=] { _widget->editMessage(item, TextSelection()); },
+						.copy = [=] { copyContextText(item->fullId()); },
+						.forward = [=] { forwardItem(item->fullId()); },
+						.favoriteReaction = [=] { toggleFavoriteReaction(view); },
+					});
+			} else {
+				switch (HistoryView::CurrentQuickAction()) {
+				case HistoryView::DoubleClickQuickAction::Reply:
+					_widget->replyToMessage(item);
+					break;
+				case HistoryView::DoubleClickQuickAction::React:
+					toggleFavoriteReaction(view);
+					break;
+				default:
+					break;
+				}
+			}
 		}
 	}
 }
@@ -5080,10 +5103,80 @@ void HistoryInner::setupThanosEffect() {
 		},
 		lifetime());
 
+	session().data().itemsAboutToBeDestroyed(
+	) | rpl::on_next([](const std::vector<not_null<HistoryItem*>> &items) {
+		Extera::ChatExtras::NoteDeleteBatch(int(items.size()));
+	}, lifetime());
+
 	session().data().viewAboutToBeRemoved(
 	) | rpl::on_next([=](Data::ViewRemoval removal) {
 		if (removal.reason == Data::ViewRemovalReason::Removed) {
-			_thanosController->captureOnRemoval(removal.view->data());
+			if (_thanosController) {
+				_thanosController->captureOnRemoval(removal.view->data());
+			}
+			if (!Ui::ThanosEffect::Supported()
+				&& Extera::ChatExtras::CanShowDeleteAnimation()
+				&& isVisible()
+				&& _scroll->isVisible()) {
+				const auto view = removal.view;
+				const auto item = view->data();
+				const auto topLevel = window();
+				if (topLevel
+					&& !topLevel->isHidden()
+					&& !topLevel->isMinimized()
+					&& (item->history() == history
+						|| item->history() == migrated())
+					&& (item->isRegular() || item->isEphemeral())
+					&& !item->isService()) {
+					const auto viewTop = itemTop(view);
+					const auto viewWidth = width();
+					const auto viewHeight = view->height();
+					const auto visibleHeight = _visibleAreaBottom - _visibleAreaTop;
+					const auto screenTop = viewTop - _visibleAreaTop;
+					if (viewTop >= 0
+						&& viewWidth > 0
+						&& viewWidth <= 4096
+						&& viewHeight > 0
+						&& visibleHeight > 0
+						&& screenTop + viewHeight > 0
+						&& screenTop < visibleHeight) {
+						const auto captureTop = std::clamp(-screenTop, 0, viewHeight);
+						const auto captureBottom = std::clamp(
+							visibleHeight - screenTop,
+							0,
+							viewHeight);
+						const auto captureHeight = captureBottom - captureTop;
+						if (captureHeight > 0 && captureHeight <= 2048) {
+							const auto dpr = style::DevicePixelRatio();
+							auto image = QImage(
+								QSize(viewWidth, captureHeight) * dpr,
+								QImage::Format_ARGB32_Premultiplied);
+							if (!image.isNull()) {
+								image.setDevicePixelRatio(dpr);
+								image.fill(Qt::transparent);
+								{
+									Painter p(&image);
+									p.translate(0, -captureTop);
+									const auto clip = QRect(0, captureTop, viewWidth, captureHeight);
+									auto context = preparePaintContext(clip);
+									context.translate(0, -viewTop);
+									context.clip = clip;
+									context.skipSelectionCheck = true;
+									context.outbg = view->hasOutLayout();
+									view->draw(p, context);
+								}
+								const auto posInScroll = mapTo(
+									_scroll.get(),
+									QPoint(0, viewTop + captureTop));
+								Extera::ChatExtras::ShowDeleteAnimation(
+									_scroll.get(),
+									QPixmap::fromImage(std::move(image)),
+									QRect(posInScroll, QSize(viewWidth, captureHeight)));
+							}
+						}
+					}
+				}
+			}
 		}
 	}, lifetime());
 }

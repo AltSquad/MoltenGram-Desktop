@@ -29,6 +29,8 @@ struct ParsedQuery {
 };
 
 [[nodiscard]] bool Enabled();
+[[nodiscard]] QString RawPrefixes();
+void SetPrefixes(const QString &rawPrefixes);
 [[nodiscard]] QStringList Prefixes();
 [[nodiscard]] bool IsPrefix(const QString &ch);
 [[nodiscard]] std::vector<CustomCommand> List();

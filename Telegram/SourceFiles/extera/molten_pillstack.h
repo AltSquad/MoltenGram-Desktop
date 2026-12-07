@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/basic_types.h"
 #include "base/timer.h"
+#include "base/unique_qptr.h"
 #include "base/weak_ptr.h"
 #include "ui/rp_widget.h"
 
@@ -17,6 +18,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QColor>
 #include <QtGui/QWheelEvent>
 #include <vector>
+
+class QHideEvent;
+class QShowEvent;
+
+namespace Ui {
+class PopupMenu;
+} // namespace Ui
 
 namespace Window {
 class SessionController;
@@ -115,10 +123,14 @@ public:
 	~Widget();
 
 	[[nodiscard]] int naturalWidth() const;
+	void setSuppressedByHeader(bool suppressed);
+	[[nodiscard]] bool isSuppressedByHeader() const;
 	void updateData();
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
+	void showEvent(QShowEvent *e) override;
+	void hideEvent(QHideEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
 	void leaveEventHook(QEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
@@ -127,6 +139,7 @@ protected:
 	void contextMenuEvent(QContextMenuEvent *e) override;
 
 private:
+	void syncTimerState();
 	void rebuildPills();
 	void paintPill(QPainter &p, const PillInfo &pill, bool hovered, bool pressed);
 	[[nodiscard]] int pillAt(const QPoint &pos) const;
@@ -139,9 +152,11 @@ private:
 	int _scrollX = 0;
 	int _maxScrollX = 0;
 	bool _dragging = false;
+	bool _suppressedByHeader = false;
 	QPoint _dragStartPos;
 	int _dragStartScrollX = 0;
 	base::Timer _refreshTimer;
+	base::unique_qptr<Ui::PopupMenu> _menu;
 };
 
 // Settings Box

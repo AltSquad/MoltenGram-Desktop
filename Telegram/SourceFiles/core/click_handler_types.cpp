@@ -516,7 +516,8 @@ void HiddenUrlClickHandler::Open(QString url, QVariant context) {
 		return;
 	}
 
-	if (Extera::ColoredText::IsColorUrl(url)) {
+	if (Extera::ColoredText::Enabled()
+		&& Extera::ColoredText::IsColorUrl(url)) {
 		const auto my = context.value<ClickHandlerContext>();
 		Extera::ColoredText::HandleColorUrlClick(url, my.show);
 		return;

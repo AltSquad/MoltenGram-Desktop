@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_settings.h"
 #include "ui/rp_widget.h"
 #include "ui/layers/generic_box.h"
 #include "ui/painter.h"
@@ -687,6 +688,16 @@ public:
 		update();
 	}
 
+	void setDrawCard(bool enabled) {
+		_options.drawCard = enabled;
+		update();
+	}
+
+	void setDrawLogo(bool enabled) {
+		_options.drawLogo = enabled;
+		update();
+	}
+
 	[[nodiscard]] RenderOptions currentOptions() const {
 		return _options;
 	}
@@ -1045,7 +1056,21 @@ void PaintCard(
 	PainterHighQualityEnabler hq(p);
 
 	if (!options.drawCard) {
-		PaintQr(p, targetRect, matrix, options);
+		const int avail = std::max(0, std::min(targetRect.width(), targetRect.height()) - 32);
+		const int qrSide = (options.qrSize > 0) ? std::min(options.qrSize, avail) : avail;
+		if (qrSide <= 0) {
+			return;
+		}
+		const auto qrRect = QRect(
+			targetRect.x() + (targetRect.width() - qrSide) / 2,
+			targetRect.y() + (targetRect.height() - qrSide) / 2,
+			qrSide,
+			qrSide);
+		const auto pad = 12;
+		p.setPen(Qt::NoPen);
+		p.setBrush(options.cardColor);
+		p.drawRoundedRect(qrRect.adjusted(-pad, -pad, pad, pad), 12, 12);
+		PaintQr(p, qrRect, matrix, options);
 		return;
 	}
 
@@ -1139,6 +1164,32 @@ void SetCurrentDotStyle(DotStyle style) {
 	Extera::Config::Instance().saveNow();
 }
 
+bool Md3CardEnabled() {
+	const auto val = Extera::Config::Instance().valueOf(kConfigKeyMd3Card);
+	return (val.isUndefined() || val.isNull()) ? true : val.toBool(true);
+}
+
+void SetMd3CardEnabled(bool enabled) {
+	Extera::Config::Instance().setBool(kConfigKeyMd3Card, enabled);
+}
+
+bool MoltenLogoEnabled() {
+	const auto val = Extera::Config::Instance().valueOf(kConfigKeyMoltenLogo);
+	return (val.isUndefined() || val.isNull()) ? true : val.toBool(true);
+}
+
+void SetMoltenLogoEnabled(bool enabled) {
+	Extera::Config::Instance().setBool(kConfigKeyMoltenLogo, enabled);
+}
+
+RenderOptions DefaultOptions() {
+	auto options = RenderOptions();
+	options.dotStyle = CurrentDotStyle();
+	options.drawCard = Md3CardEnabled();
+	options.drawLogo = MoltenLogoEnabled();
+	return options;
+}
+
 QString DotStyleName(DotStyle style) {
 	switch (style) {
 	case DotStyle::Squircles: return u"Squircle"_q;
@@ -1180,21 +1231,53 @@ void ShowQrShareBox(
 			: title));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
-		auto options = RenderOptions();
+		auto options = DefaultOptions();
 		options.title = u"MoltenGram"_q;
 		options.subtitle = u"Scan to connect on MoltenGram"_q;
-		options.dotStyle = CurrentDotStyle();
 		options.cardWidth = 320;
 		options.cardHeight = 330;
 		options.qrSize = 210;
 
 		const auto cardWidget = box->addRow(
 			object_ptr<QrCardWidget>(box, effectiveLink, options),
-			QMargins(0, 8, 0, 16));
+			QMargins(0, 8, 0, 8));
+
+		const auto weakCard = QPointer<QrCardWidget>(cardWidget);
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		const auto cardToggle = box->verticalLayout()->add(
+			object_ptr<Ui::SettingsButton>(
+				box,
+				rpl::single(isRu
+					? u"\u041A\u0430\u0440\u0442\u043E\u0447\u043A\u0430 \u0432 \u0441\u0442\u0438\u043B\u0435 MD3"_q
+					: u"MD3 Styled QR Card"_q),
+				st::settingsButtonNoIcon));
+		cardToggle->toggleOn(rpl::single(options.drawCard));
+		cardToggle->toggledChanges(
+		) | rpl::on_next([weakCard](bool enabled) {
+			SetMd3CardEnabled(enabled);
+			if (weakCard) {
+				weakCard->setDrawCard(enabled);
+			}
+		}, cardToggle->lifetime());
+
+		const auto logoToggle = box->verticalLayout()->add(
+			object_ptr<Ui::SettingsButton>(
+				box,
+				rpl::single(isRu
+					? u"\u041B\u043E\u0433\u043E\u0442\u0438\u043F MoltenGram \u0432 \u0446\u0435\u043D\u0442\u0440\u0435"_q
+					: u"Molten Logo in Center"_q),
+				st::settingsButtonNoIcon));
+		logoToggle->toggleOn(rpl::single(options.drawLogo));
+		logoToggle->toggledChanges(
+		) | rpl::on_next([weakCard](bool enabled) {
+			SetMoltenLogoEnabled(enabled);
+			if (weakCard) {
+				weakCard->setDrawLogo(enabled);
+			}
+		}, logoToggle->lifetime());
 
 		// Dedicated footer with clean layout: 'PNG' on left, 'Copy Image' & 'Close' on right
 		const auto weakBox = base::make_weak(box.get());
-		const auto weakCard = QPointer<QrCardWidget>(cardWidget);
 		const auto weakController = base::make_weak(controller);
 		box->addLeftButton(rpl::single(u"PNG"_q), [=] {
 			if (!weakBox) {

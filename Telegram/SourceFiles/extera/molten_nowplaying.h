@@ -89,6 +89,9 @@ void SetLastFmUsername(const QString &user);
 void SetLastFmSessionKey(const QString &key);
 [[nodiscard]] QString LastFmApiKey();
 void SetLastFmApiKey(const QString &key);
+[[nodiscard]] QString LastFmApiSecret();
+void SetLastFmApiSecret(const QString &secret);
+[[nodiscard]] bool HasLastFmApiCredentials();
 
 // Controller Service
 class Service final {

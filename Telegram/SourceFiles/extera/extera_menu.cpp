@@ -96,7 +96,9 @@ DetailAction::DetailAction(
 	fitToMenuWidth();
 	enableMouseSelecting();
 	setActionTriggered([=] {
-		QGuiApplication::clipboard()->setText(_value);
+		if (const auto clipboard = QGuiApplication::clipboard()) {
+			clipboard->setText(_value);
+		}
 	});
 }
 
@@ -465,7 +467,8 @@ void AddMessageMenuActions(
 				FullReplyTo{ .messageId = itemId });
 		}, &st::menuIconReply);
 	}
-	if (!session->data().exdEditsFor(itemId).empty()) {
+	if (Bool(u"menu_history"_q)
+		&& !session->data().exdEditsFor(itemId).empty()) {
 		menu->addAction(tr::lng_exd_edit_history(tr::now), [=] {
 			const auto item = session->data().message(itemId);
 			if (!item) {

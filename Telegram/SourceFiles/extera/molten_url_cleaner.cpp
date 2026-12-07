@@ -254,6 +254,9 @@ TextWithEntities WrapColored(const QString &text, const QColor &color) {
 void HandleColorUrlClick(
 		const QString &url,
 		std::shared_ptr<Ui::Show> show) {
+	if (!Enabled()) {
+		return;
+	}
 	const auto color = ParseColor(url);
 	if (!color || !color->isValid()) {
 		return;

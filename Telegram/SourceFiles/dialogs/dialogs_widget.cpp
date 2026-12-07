@@ -1871,12 +1871,11 @@ void Widget::updateControlsVisibility(bool fast) {
 	_searchControls->setVisible(
 		!_openedFolder && !_openedForum && !_openedCommunity);
 	if (_pillStack) {
-		const auto showPills = Extera::PillStack::Enabled()
-			&& !_openedFolder
-			&& !_openedForum
-			&& !_openedCommunity
-			&& (_layout != Layout::Child);
-		_pillStack->setVisible(showPills);
+		const auto suppressed = _openedFolder
+			|| _openedForum
+			|| _openedCommunity
+			|| (_layout == Layout::Child);
+		_pillStack->setSuppressedByHeader(suppressed);
 	}
 	if (_moreChatsBar) {
 		_moreChatsBar->show();
