@@ -1053,12 +1053,17 @@ void Photo::drawGrouped(
 		}
 	}
 	if (ttlCovered && !mediaEditor) {
+		const auto inset = (sides == (RectPart::Left | RectPart::Right))
+			? style::ConvertScale(6)
+			: 0;
+		p.translate(geometry.topLeft());
 		PaintTtlLabel(
 			p,
-			geometry.topLeft(),
-			width(),
+			QPoint(inset, inset),
+			geometry.width(),
 			_realParent,
 			context);
+		p.translate(-geometry.topLeft());
 	}
 }
 

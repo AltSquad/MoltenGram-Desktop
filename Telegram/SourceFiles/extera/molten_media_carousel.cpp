@@ -32,6 +32,18 @@ struct FloatCard {
 	float64 dimOpacity = 0.;
 };
 
+[[nodiscard]] QRect MirrorRect(const QRect &rect, int outerWidth) {
+	if (rect.isEmpty()) {
+		return rect;
+	}
+	return style::rtlrect(
+		rect.x(),
+		rect.y(),
+		rect.width(),
+		rect.height(),
+		outerWidth);
+}
+
 [[nodiscard]] std::vector<FloatCard> ComputeAnchorCards(
 		int width,
 		int height,
@@ -43,7 +55,7 @@ struct FloatCard {
 	}
 
 	const auto active = std::clamp(activeIndex, 0, itemCount - 1);
-	const auto pad = float64(style::ConvertScale(4));
+	const auto pad = float64(OuterPadding());
 	const auto gap = float64(style::ConvertScale(8));
 	const auto innerW = std::max(1., float64(width) - pad * 2.);
 
@@ -160,15 +172,30 @@ struct FloatCard {
 }
 
 [[nodiscard]] QString CounterText(int activeIndex, int itemCount) {
-	return QString::number(activeIndex + 1)
+	const auto safeCount = std::max(1, itemCount);
+	const auto safeActive = std::clamp(activeIndex, 0, safeCount - 1);
+	return QString::number(safeActive + 1)
 		+ u" / "_q
-		+ QString::number(itemCount);
+		+ QString::number(safeCount);
 }
 
 } // namespace
 
 bool Enabled() {
 	return Config::Instance().boolValue(u"md3_media_carousel"_q);
+}
+
+int OuterPadding() {
+	return style::ConvertScale(4);
+}
+
+float64 ClampedCornerRadius(QSize rectSize, int cornerRadius) {
+	if (rectSize.width() <= 0 || rectSize.height() <= 0 || cornerRadius <= 0) {
+		return 0.;
+	}
+	return std::min(
+		float64(cornerRadius),
+		std::min(rectSize.width(), rectSize.height()) * 0.48);
 }
 
 int OptimalHeight(int width, int itemCount) {
@@ -183,24 +210,77 @@ int OptimalHeight(int width, int itemCount) {
 	return std::clamp(int(std::lround(width * ratio)), minH, maxH);
 }
 
-Layout ComputeLayout(int width, int height, int itemCount, int activeIndex) {
-	return ComputeLayout(
-		width,
-		height,
-		itemCount,
-		float64(std::clamp(activeIndex, 0, std::max(0, itemCount - 1))));
+int OptimalHeight(
+		int width,
+		int itemCount,
+		const std::vector<QSize> &itemSizes) {
+	if (width <= 0 || itemCount < 2) {
+		return 0;
+	}
+	std::vector<float64> ratios;
+	ratios.reserve(itemSizes.size());
+	for (const auto &sz : itemSizes) {
+		if (sz.width() > 0 && sz.height() > 0) {
+			const auto r = float64(sz.height()) / float64(sz.width());
+			if (std::isfinite(r) && r > 0.) {
+				ratios.push_back(std::clamp(r, 0.45, 1.85));
+			}
+		}
+	}
+	if (ratios.empty()) {
+		return OptimalHeight(width, itemCount);
+	}
+	std::sort(ratios.begin(), ratios.end());
+	const auto mid = ratios.size() / 2;
+	const auto medianAspect = (ratios.size() % 2 == 1)
+		? ratios[mid]
+		: (ratios[mid - 1] + ratios[mid]) * 0.5;
+
+	const auto pad = OuterPadding();
+	const auto innerW = std::max(1., float64(width) - pad * 2.);
+	const auto heroFraction = (itemCount == 2)
+		? 0.76
+		: (innerW >= style::ConvertScale(520) ? 0.62 : 0.68);
+	const auto approxHeroW = innerW * heroFraction;
+	const auto targetH = int(std::lround(approxHeroW * medianAspect)) + pad * 2;
+	const auto minH = style::ConvertScale(190);
+	const auto maxH = style::ConvertScale(420);
+	return std::clamp(targetH, minH, maxH);
 }
 
 Layout ComputeLayout(
 		int width,
 		int height,
 		int itemCount,
-		float64 scrollPosition) {
+		int activeIndex,
+		int cornerRadiusOverride) {
+	return ComputeLayout(
+		width,
+		height,
+		itemCount,
+		float64(std::clamp(activeIndex, 0, std::max(0, itemCount - 1))),
+		cornerRadiusOverride);
+}
+
+Layout ComputeLayout(
+		int width,
+		int height,
+		int itemCount,
+		float64 scrollPosition,
+		int cornerRadiusOverride) {
 	Layout result;
 	result.size = QSize(width, height);
-	result.cornerRadius = style::ConvertScale(20);
+	result.cornerRadius = (cornerRadiusOverride > 0)
+		? cornerRadiusOverride
+		: style::ConvertScale(18);
+	result.itemCount = itemCount;
+	result.scale = style::Scale();
+	result.rtl = style::RightToLeft();
 	if (width <= 0 || height <= 0 || itemCount <= 0) {
 		return result;
+	}
+	if (!std::isfinite(scrollPosition)) {
+		scrollPosition = 0.;
 	}
 
 	const auto clampedPos = std::clamp(
@@ -211,14 +291,17 @@ Layout ComputeLayout(
 		int(std::lround(clampedPos)),
 		0,
 		itemCount - 1);
-	const auto pad = style::ConvertScale(4);
+	const auto pad = OuterPadding();
 	const auto gap = float64(style::ConvertScale(8));
+	const auto innerW = std::max(1, width - pad * 2);
 	const auto innerH = std::max(1, height - pad * 2);
 	const auto top = pad;
+	const auto viewport = QRect(pad, top, innerW, innerH);
+	result.viewport = viewport;
 
 	const auto lo = std::clamp(int(std::floor(clampedPos)), 0, itemCount - 1);
 	const auto hi = std::clamp(lo + 1, 0, itemCount - 1);
-	const auto t = clampedPos - float64(lo);
+	const auto t = std::clamp(clampedPos - float64(lo), 0., 1.);
 
 	const auto loCards = ComputeAnchorCards(width, height, itemCount, lo);
 	const auto hiCards = (hi == lo)
@@ -228,6 +311,26 @@ Layout ComputeLayout(
 		return result;
 	}
 
+	// Keep heroWidth stable across the entire album width class so cards do not
+	// re-rasterize on every animation frame between edge and middle anchors.
+	const auto sampleEdge = ComputeAnchorCards(width, height, itemCount, 0);
+	for (const auto &card : sampleEdge) {
+		if (card.focusWeight >= 0.5) {
+			result.heroWidth = std::max(
+				result.heroWidth,
+				int(std::lround(card.width)));
+		}
+	}
+	if (itemCount >= 3) {
+		const auto sampleMid = ComputeAnchorCards(width, height, itemCount, 1);
+		for (const auto &card : sampleMid) {
+			if (card.focusWeight >= 0.5) {
+				result.heroWidth = std::max(
+					result.heroWidth,
+					int(std::lround(card.width)));
+			}
+		}
+	}
 	for (const auto &card : loCards) {
 		if (card.focusWeight >= 0.5) {
 			result.heroWidth = std::max(
@@ -289,12 +392,10 @@ Layout ComputeLayout(
 		});
 	}
 
-	if (itemCount < 2 || result.cards.empty()) {
+	if (result.cards.empty()) {
 		return result;
 	}
 
-	// Anchor navigation controls and counter pill inside the focused hero card
-	// so they never overlap or get clipped inside narrow adjacent peek strips.
 	auto heroRect = result.cards.front().rect;
 	auto bestWeight = -1.;
 	for (const auto &card : result.cards) {
@@ -305,34 +406,64 @@ Layout ComputeLayout(
 		}
 	}
 
-	const auto viewport = QRect(pad, top, std::max(1, width - pad * 2), innerH);
 	const auto anchoredHero = heroRect.intersected(viewport);
 	const auto chromeBounds = anchoredHero.isEmpty() ? viewport : anchoredHero;
+	result.heroRect = chromeBounds;
 
+	if (itemCount < 2) {
+		if (result.rtl) {
+			for (auto &card : result.cards) {
+				card.rect = MirrorRect(card.rect, width);
+			}
+			result.heroRect = MirrorRect(result.heroRect, width);
+		}
+		return result;
+	}
+
+	// Keep Prev / Next chevron X anchored relative to viewport edges so buttons
+	// sit consistently over side peek cards across slides 0..N-1 instead of
+	// jumping 41px away between edge and middle anchors on rapid clicks.
 	const auto btnSize = style::ConvertScale(30);
 	const auto btnMargin = style::ConvertScale(10);
 	const auto hitPad = style::ConvertScale(6);
-	const auto btnY = chromeBounds.y() + (chromeBounds.height() - btnSize) / 2;
-	if (active > 0 && chromeBounds.width() >= btnSize + btnMargin * 2) {
-		result.prevButtonRect = QRect(
-			chromeBounds.left() + btnMargin,
-			btnY,
-			btnSize,
-			btnSize);
-		result.prevHitRect = result.prevButtonRect
-			.marginsAdded(QMargins(hitPad, hitPad, hitPad, hitPad))
-			.intersected(QRect(0, 0, width, height));
-	}
-	if (active + 1 < itemCount
-		&& chromeBounds.width() >= btnSize + btnMargin * 2) {
-		result.nextButtonRect = QRect(
-			chromeBounds.right() + 1 - btnMargin - btnSize,
-			btnY,
-			btnSize,
-			btnSize);
-		result.nextHitRect = result.nextButtonRect
-			.marginsAdded(QMargins(hitPad, hitPad, hitPad, hitPad))
-			.intersected(QRect(0, 0, width, height));
+	const auto wantPrev = (active > 0);
+	const auto wantNext = (active + 1 < itemCount);
+	const auto minArrowW = (wantPrev && wantNext)
+		? (btnSize * 2 + btnMargin * 3 + hitPad * 2)
+		: (btnSize + btnMargin * 2);
+	const auto btnY = viewport.y() + (viewport.height() - btnSize) / 2;
+	const auto canPlaceArrows = (viewport.width() >= minArrowW)
+		&& (viewport.height() >= btnSize + btnMargin * 2);
+	if (canPlaceArrows) {
+		const auto fullBounds = QRect(0, 0, width, height);
+		if (wantPrev) {
+			result.prevButtonRect = QRect(
+				viewport.left() + btnMargin,
+				btnY,
+				btnSize,
+				btnSize);
+			result.prevHitRect = result.prevButtonRect
+				.marginsAdded(QMargins(hitPad, hitPad, hitPad, hitPad))
+				.intersected(fullBounds);
+		}
+		if (wantNext) {
+			result.nextButtonRect = QRect(
+				viewport.right() + 1 - btnMargin - btnSize,
+				btnY,
+				btnSize,
+				btnSize);
+			result.nextHitRect = result.nextButtonRect
+				.marginsAdded(QMargins(hitPad, hitPad, hitPad, hitPad))
+				.intersected(fullBounds);
+		}
+		if (!result.prevHitRect.isEmpty()
+			&& !result.nextHitRect.isEmpty()
+			&& result.prevHitRect.intersects(result.nextHitRect)) {
+			const auto midX = (result.prevButtonRect.right()
+				+ result.nextButtonRect.left()) / 2;
+			result.prevHitRect.setRight(midX);
+			result.nextHitRect.setLeft(midX + 1);
+		}
 	}
 
 	const auto text = CounterText(active, itemCount);
@@ -340,15 +471,28 @@ Layout ComputeLayout(
 		style::ConvertScale(40),
 		st::semiboldFont->width(text) + style::ConvertScale(16));
 	const auto pillH = style::ConvertScale(22);
-	const auto pillX = std::max(
-		chromeBounds.left() + btnMargin,
-		chromeBounds.right() + 1 - btnMargin - pillW);
-	if (pillX + pillW <= width - pad) {
-		result.counterPillRect = QRect(
-			pillX,
-			chromeBounds.top() + btnMargin,
-			std::min(pillW, std::max(1, chromeBounds.width() - btnMargin * 2)),
-			pillH);
+	if (chromeBounds.width() >= pillW + btnMargin * 2
+		&& chromeBounds.height() >= pillH + btnMargin * 2) {
+		const auto pillX = chromeBounds.right() + 1 - btnMargin - pillW;
+		if (pillX >= viewport.left() && pillX + pillW <= viewport.right() + 1) {
+			result.counterPillRect = QRect(
+				pillX,
+				chromeBounds.top() + btnMargin,
+				pillW,
+				pillH);
+		}
+	}
+
+	if (result.rtl) {
+		for (auto &card : result.cards) {
+			card.rect = MirrorRect(card.rect, width);
+		}
+		result.heroRect = MirrorRect(result.heroRect, width);
+		result.prevButtonRect = MirrorRect(result.prevButtonRect, width);
+		result.prevHitRect = MirrorRect(result.prevHitRect, width);
+		result.nextButtonRect = MirrorRect(result.nextButtonRect, width);
+		result.nextHitRect = MirrorRect(result.nextHitRect, width);
+		result.counterPillRect = MirrorRect(result.counterPillRect, width);
 	}
 
 	return result;
@@ -358,30 +502,43 @@ void PaintCardOverlay(
 		QPainter &p,
 		const CardLayout &card,
 		int cornerRadius,
-		bool dark) {
+		bool dark,
+		bool selected) {
 	if (card.rect.isEmpty()) {
 		return;
 	}
 	auto hq = PainterHighQualityEnabler(p);
-	const auto radius = std::min(
-		float64(cornerRadius),
-		std::min(card.rect.width(), card.rect.height()) * 0.48);
-	QPainterPath path;
-	path.addRoundedRect(QRectF(card.rect), radius, radius);
+	const auto radius = ClampedCornerRadius(card.rect.size(), cornerRadius);
 
-	if (card.dimOpacity > 0.005) {
+	// Reduce dark dim over selected peek cards so selection tint stays legible.
+	const auto effectiveDim = selected
+		? (card.dimOpacity * 0.25)
+		: card.dimOpacity;
+	if (effectiveDim > 0.005) {
+		QPainterPath fillPath;
+		fillPath.addRoundedRect(QRectF(card.rect), radius, radius);
 		auto dim = QColor(0, 0, 0);
-		dim.setAlphaF(std::clamp(card.dimOpacity, 0., 0.6));
-		p.fillPath(path, dim);
+		dim.setAlphaF(std::clamp(effectiveDim, 0., 0.6));
+		p.fillPath(fillPath, dim);
 	}
 
-	// Subtle MD3 card outline.
-	p.setBrush(Qt::NoBrush);
-	auto border = dark
-		? QColor(255, 255, 255, card.focused ? 48 : 26)
-		: QColor(0, 0, 0, card.focused ? 28 : 16);
-	p.setPen(QPen(border, style::ConvertScale(1.)));
-	p.drawPath(path);
+	// Crisp half-pixel inset MD3 card outline.
+	const auto strokeW = std::max(1., style::ConvertFloatScale(1.));
+	const auto half = strokeW * 0.5;
+	const auto strokeRect = QRectF(card.rect).adjusted(half, half, -half, -half);
+	if (strokeRect.width() > 0. && strokeRect.height() > 0.) {
+		const auto strokeRadius = std::max(0., radius - half);
+		QPainterPath strokePath;
+		strokePath.addRoundedRect(strokeRect, strokeRadius, strokeRadius);
+		p.setBrush(Qt::NoBrush);
+		const auto border = selected
+			? QColor(255, 255, 255, dark ? 150 : 185)
+			: dark
+			? QColor(255, 255, 255, card.focused ? 48 : 26)
+			: QColor(0, 0, 0, card.focused ? 28 : 16);
+		p.setPen(QPen(border, strokeW));
+		p.drawPath(strokePath);
+	}
 }
 
 void PaintChrome(
@@ -392,18 +549,22 @@ void PaintChrome(
 		bool dark,
 		bool hovered,
 		bool prevHovered,
-		bool nextHovered) {
+		bool nextHovered,
+		bool showArrows,
+		int selectedCount) {
 	if (itemCount < 2) {
 		return;
 	}
+	const auto clampedActive = std::clamp(activeIndex, 0, itemCount - 1);
 	auto hq = PainterHighQualityEnabler(p);
+	const auto strokeW = std::max(1., style::ConvertFloatScale(1.));
+	const auto half = strokeW * 0.5;
 
-	// Counter pill ("1 / 5") at top-right of focused hero card.
+	// Counter pill ("1 / 5") at top-right (top-left in RTL) of focused hero card.
 	if (!layout.counterPillRect.isEmpty()) {
-		const auto r = QRectF(layout.counterPillRect);
-		p.setPen(QPen(
-			QColor(255, 255, 255, 36),
-			style::ConvertScale(1.)));
+		const auto r = QRectF(layout.counterPillRect)
+			.adjusted(half, half, -half, -half);
+		p.setPen(QPen(QColor(255, 255, 255, 36), strokeW));
 		p.setBrush(QColor(0, 0, 0, dark ? 160 : 142));
 		p.drawRoundedRect(r, r.height() * 0.5, r.height() * 0.5);
 
@@ -412,27 +573,91 @@ void PaintChrome(
 		p.drawText(
 			layout.counterPillRect,
 			Qt::AlignCenter,
-			CounterText(activeIndex, itemCount));
+			CounterText(clampedActive, itemCount));
+
+		// Compact selected-items badge beside counter pill when items are selected
+		// (surfaces off-screen album selections without needing localized text).
+		if (selectedCount > 0) {
+			const auto selText = QString::number(
+				std::min(selectedCount, itemCount));
+			const auto checkSpace = style::ConvertScale(14);
+			const auto padX = style::ConvertScale(7);
+			const auto selW = checkSpace
+				+ st::semiboldFont->width(selText)
+				+ padX * 2;
+			const auto selH = layout.counterPillRect.height();
+			const auto gap = style::ConvertScale(6);
+			const auto selX = layout.rtl
+				? (layout.counterPillRect.right() + 1 + gap)
+				: (layout.counterPillRect.left() - gap - selW);
+			const auto selRect = QRect(
+				selX,
+				layout.counterPillRect.top(),
+				selW,
+				selH);
+			if (layout.heroRect.isEmpty()
+				|| (selRect.left() >= layout.heroRect.left() + style::ConvertScale(6)
+					&& selRect.right() <= layout.heroRect.right() - style::ConvertScale(6))) {
+				const auto sr = QRectF(selRect)
+					.adjusted(half, half, -half, -half);
+				p.setPen(QPen(QColor(255, 255, 255, 64), strokeW));
+				p.setBrush(QColor(38, 132, 255, dark ? 220 : 210));
+				p.drawRoundedRect(sr, sr.height() * 0.5, sr.height() * 0.5);
+
+				// Vector checkmark icon (avoids non-ASCII literal encoding issues).
+				const auto checkLeft = float64(selRect.left() + padX);
+				const auto checkCy = QRectF(selRect).center().y();
+				const auto unit = style::ConvertFloatScale(3.2);
+				QPainterPath check;
+				check.moveTo(checkLeft, checkCy);
+				check.lineTo(checkLeft + unit * 0.9, checkCy + unit * 0.9);
+				check.lineTo(checkLeft + unit * 2.6, checkCy - unit * 0.9);
+				p.setBrush(Qt::NoBrush);
+				p.setPen(QPen(
+					Qt::white,
+					std::max(1.2, style::ConvertFloatScale(1.6)),
+					Qt::SolidLine,
+					Qt::RoundCap,
+					Qt::RoundJoin));
+				p.drawPath(check);
+
+				p.setPen(Qt::white);
+				p.setFont(st::semiboldFont);
+				p.drawText(
+					QRect(
+						selRect.left() + padX + checkSpace - style::ConvertScale(2),
+						selRect.top(),
+						selRect.width() - padX * 2 - checkSpace + style::ConvertScale(2),
+						selRect.height()),
+					Qt::AlignCenter,
+					selText);
+			}
+		}
 	}
 
-	// Prev / Next chevron pills anchored inside hero card edges.
-	const auto drawChevron = [&](const QRect &rect, bool left, bool active) {
+	if (!showArrows) {
+		return;
+	}
+
+	// Prev / Next chevron pills anchored consistently at viewport edges.
+	const auto drawChevron = [&](const QRect &rect, bool pointLeft, bool active) {
 		if (rect.isEmpty()) {
 			return;
 		}
 		const auto alpha = active ? 218 : (hovered ? 168 : 118);
 		const auto borderAlpha = active ? 110 : (hovered ? 56 : 32);
-		p.setPen(QPen(
-			QColor(255, 255, 255, borderAlpha),
-			style::ConvertScale(1.)));
+		const auto ellipseRect = QRectF(rect)
+			.adjusted(half, half, -half, -half);
+		p.setPen(QPen(QColor(255, 255, 255, borderAlpha), strokeW));
 		p.setBrush(QColor(0, 0, 0, alpha));
-		p.drawEllipse(QRectF(rect));
+		p.drawEllipse(ellipseRect);
 
-		const auto cx = rect.center().x() + (left ? -0.5 : 0.5);
-		const auto cy = float64(rect.center().y());
-		const auto arm = style::ConvertScale(4.5);
+		const auto center = QRectF(rect).center();
+		const auto cx = center.x() + style::ConvertFloatScale(pointLeft ? -0.4 : 0.4);
+		const auto cy = center.y();
+		const auto arm = style::ConvertFloatScale(4.5);
 		QPainterPath chevron;
-		if (left) {
+		if (pointLeft) {
 			chevron.moveTo(cx + arm * 0.5, cy - arm);
 			chevron.lineTo(cx - arm * 0.6, cy);
 			chevron.lineTo(cx + arm * 0.5, cy + arm);
@@ -444,15 +669,15 @@ void PaintChrome(
 		p.setBrush(Qt::NoBrush);
 		p.setPen(QPen(
 			Qt::white,
-			style::ConvertScale(1.9),
+			std::max(1.2, style::ConvertFloatScale(1.9)),
 			Qt::SolidLine,
 			Qt::RoundCap,
 			Qt::RoundJoin));
 		p.drawPath(chevron);
 	};
 
-	drawChevron(layout.prevButtonRect, true, prevHovered);
-	drawChevron(layout.nextButtonRect, false, nextHovered);
+	drawChevron(layout.prevButtonRect, !layout.rtl, prevHovered);
+	drawChevron(layout.nextButtonRect, layout.rtl, nextHovered);
 }
 
 } // namespace Extera::MediaCarousel

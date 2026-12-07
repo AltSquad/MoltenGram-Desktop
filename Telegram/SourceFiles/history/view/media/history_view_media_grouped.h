@@ -7,10 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/timer.h"
 #include "extera/molten_media_carousel.h"
 #include "history/view/media/history_view_media.h"
 #include "data/data_document.h"
 #include "data/data_photo.h"
+#include "ui/effects/animations.h"
 
 namespace Data {
 class Media;
@@ -109,6 +111,14 @@ public:
 
 	void parentTextUpdated() override;
 
+	bool consumeHorizontalScrollPhase(
+		QPoint position,
+		int delta,
+		Qt::ScrollPhase phase) override;
+	bool canConsumeHorizontalScroll(
+		QPoint position,
+		int delta) const override;
+
 private:
 	enum class Mode : char {
 		Grid,
@@ -127,6 +137,7 @@ private:
 		QRect geometry;
 		mutable uint64 cacheKey = 0;
 		mutable QPixmap cache;
+		mutable ClickHandlerPtr carouselFocusLink;
 
 	};
 
@@ -155,14 +166,39 @@ private:
 
 	[[nodiscard]] Media *lookupSpoilerTagMedia() const;
 	[[nodiscard]] QImage generateSpoilerTagBackground(QRect full) const;
+	[[nodiscard]] bool computeUseCarousel() const;
 	[[nodiscard]] bool useCarousel() const;
-	[[nodiscard]] ClickHandlerPtr carouselStepHandler(int targetIndex) const;
+	[[nodiscard]] int carouselCornerRadius() const;
+	[[nodiscard]] float64 carouselScrollPosition() const;
+	void ensureCarouselLayout() const;
+	void ensureGridInitialLayout();
+	void restoreSavedCarouselIndex();
+	void stopUnfocusedCarouselAnimations() const;
+	void setCarouselActiveIndex(int targetIndex, bool animate) const;
+	void snapCarouselScroll() const;
+	[[nodiscard]] ClickHandlerPtr carouselPrevHandler() const;
+	[[nodiscard]] ClickHandlerPtr carouselNextHandler() const;
+	[[nodiscard]] ClickHandlerPtr carouselCardHandler(int index) const;
+	[[nodiscard]] QPoint carouselInfoAnchor() const;
+	[[nodiscard]] bool hasUnrevealedCarouselSpoilerTag(Media *tagged) const;
 
 	mutable std::optional<HistoryItem*> _captionItem;
 	mutable Extera::MediaCarousel::State _carouselState;
 	mutable Extera::MediaCarousel::Layout _carouselLayout;
+	mutable Ui::Animations::Simple _carouselScrollAnim;
+	mutable std::unique_ptr<base::Timer> _carouselSnapTimer;
+	mutable ClickHandlerPtr _carouselPrevLink;
+	mutable ClickHandlerPtr _carouselNextLink;
+	mutable float64 _carouselScrollPos = 0.;
+	mutable int _carouselDragStartIndex = 0;
+	mutable int _lastFocusedHighlightIndex = -1;
+	std::vector<QSize> _carouselItemSizes;
 	std::vector<Part> _parts;
 	Mode _mode = Mode::Grid;
+	mutable bool _carouselLayoutDirty : 1 = true;
+	mutable bool _carouselGestureActive : 1 = false;
+	bool _carouselMode : 1 = false;
+	bool _carouselIndexRestored : 1 = false;
 	bool _needBubble : 1 = false;
 	bool _purchasedPriceTag : 1 = false;
 

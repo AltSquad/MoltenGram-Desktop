@@ -360,7 +360,8 @@ QSize Gif::sizeForAspectRatio() const {
 QSize Gif::countThumbSize(int &inOutWidthMax) const {
 	const auto item = _parent->data();
 	const auto widePost = Extera::Bool((_parent->context() == Context::Pinned) ? u"feed_wide_posts"_q : u"wide_posts"_q)
-		&& _data->isVideoFile()
+		&& (_data->isVideoFile() || _data->isAnimation())
+		&& !_data->isVideoMessage()
 		&& item->isPost()
 		&& item->history()->peer->isBroadcast()
 		&& !_parent->hasOutLayout();
@@ -1988,7 +1989,7 @@ void Gif::drawGrouped(
 					streamedForWaiting->waitingState(),
 					rinner.topLeft(),
 					rinner.size(),
-					width(),
+					geometry.left() * 2 + geometry.width(),
 					sti->historyFileThumbRadialFg,
 					st::msgFileRadialLine);
 			} else if (!cornerDownload) {
@@ -2001,8 +2002,30 @@ void Gif::drawGrouped(
 		}
 		p.setOpacity(1.);
 	}
-	if (!_smallGroupPart && !mediaEditor) {
-		drawCornerStatus(p, context, geometry.topLeft());
+	if (!_smallGroupPart && !mediaEditor && needCornerStatusDisplay()) {
+		const auto own = activeOwnStreamed();
+		const auto download = downloadInCorner()
+			&& !dataLoaded()
+			&& !_data->loadedInMediaCache();
+		const auto inset = (sides == (RectPart::Left | RectPart::Right))
+			? style::ConvertScale(6)
+			: 0;
+		p.translate(geometry.topLeft());
+		PaintVideoCornerStatus(p, context, {
+			.text = ((own && !own->frozenStatusText.isEmpty())
+				? own->frozenStatusText
+				: _statusText),
+			.downloadSize = _downloadSize,
+			.position = QPoint(inset, inset),
+			.outerWidth = geometry.width(),
+			.radial = ((_animation && _animation->radial.animating())
+				? &_animation->radial
+				: nullptr),
+			.download = download,
+			.loading = _data->loading(),
+			.mute = (_streamed && _data->isVideoFile() && !download),
+		});
+		p.translate(-geometry.topLeft());
 	}
 }
 
@@ -2015,12 +2038,23 @@ TextState Gif::getStateGrouped(
 		return {};
 	}
 	const auto fullFeatured = fullFeaturedGrouped(sides);
-	if (fullFeatured) {
-		const auto state = cornerStatusTextState(
-			point,
-			request,
-			geometry.topLeft());
-		if (state.link) {
+	if (fullFeatured
+		&& needCornerStatusDisplay()
+		&& downloadInCorner()
+		&& !dataLoaded()) {
+		const auto inset = (sides == (RectPart::Left | RectPart::Right))
+			? style::ConvertScale(6)
+			: 0;
+		const auto baseRect = VideoCornerDownloadRect(QPoint(inset, inset));
+		const auto hitRect = style::rtlrect(
+			baseRect.x(),
+			baseRect.y(),
+			baseRect.width(),
+			baseRect.height(),
+			geometry.width());
+		if (hitRect.contains(point - geometry.topLeft())) {
+			auto state = TextState(_parent);
+			state.link = _data->loading() ? _cancell : _savel;
 			return state;
 		}
 	}

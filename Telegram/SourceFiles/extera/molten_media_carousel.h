@@ -28,14 +28,19 @@ struct CardLayout {
 
 struct Layout {
 	QSize size;
+	QRect viewport;
+	QRect heroRect;
 	std::vector<CardLayout> cards;
 	QRect prevButtonRect;
 	QRect prevHitRect;
 	QRect nextButtonRect;
 	QRect nextHitRect;
 	QRect counterPillRect;
-	int cornerRadius = 20;
+	int cornerRadius = 18;
 	int heroWidth = 0;
+	int itemCount = 0;
+	int scale = 0;
+	bool rtl = false;
 };
 
 struct State {
@@ -44,25 +49,37 @@ struct State {
 
 [[nodiscard]] bool Enabled();
 
+[[nodiscard]] int OuterPadding();
+
+[[nodiscard]] float64 ClampedCornerRadius(QSize rectSize, int cornerRadius);
+
 [[nodiscard]] int OptimalHeight(int width, int itemCount);
 
-[[nodiscard]] Layout ComputeLayout(
+[[nodiscard]] int OptimalHeight(
 	int width,
-	int height,
 	int itemCount,
-	int activeIndex);
+	const std::vector<QSize> &itemSizes);
 
 [[nodiscard]] Layout ComputeLayout(
 	int width,
 	int height,
 	int itemCount,
-	float64 scrollPosition);
+	int activeIndex,
+	int cornerRadiusOverride = 0);
+
+[[nodiscard]] Layout ComputeLayout(
+	int width,
+	int height,
+	int itemCount,
+	float64 scrollPosition,
+	int cornerRadiusOverride = 0);
 
 void PaintCardOverlay(
 	QPainter &p,
 	const CardLayout &card,
 	int cornerRadius,
-	bool dark);
+	bool dark,
+	bool selected = false);
 
 void PaintChrome(
 	QPainter &p,
@@ -72,6 +89,8 @@ void PaintChrome(
 	bool dark,
 	bool hovered,
 	bool prevHovered = false,
-	bool nextHovered = false);
+	bool nextHovered = false,
+	bool showArrows = true,
+	int selectedCount = 0);
 
 } // namespace Extera::MediaCarousel

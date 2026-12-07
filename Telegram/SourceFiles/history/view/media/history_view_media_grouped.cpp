@@ -10,22 +10,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/extera_config.h"
 #include "data/data_peer.h"
 #include "history/history.h"
-
 #include "history/history_item_components.h"
 #include "history/history_item.h"
-#include "history/history.h"
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_message.h"
 #include "data/data_document.h"
 #include "data/data_media_types.h"
 #include "data/data_session.h"
+#include "main/main_session.h"
 #include "storage/storage_shared_media.h"
 #include "lang/lang_keys.h"
 #include "media/streaming/media_streaming_utility.h"
 #include "ui/basic_click_handlers.h"
 #include "ui/grouped_layout.h"
 #include "ui/chat/chat_style.h"
+#include "ui/chat/chat_style_radius.h"
 #include "ui/chat/message_bubble.h"
 #include "ui/text/text_options.h"
 #include "ui/painter.h"
@@ -35,11 +35,69 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QPainterPath>
 
+#include <algorithm>
+#include <cmath>
+
 namespace HistoryView {
 namespace {
 
 [[nodiscard]] bool IsHostedInstantViewMedia(not_null<const Element*> parent) {
 	return parent->Get<InstantViewMediaRuntime>() != nullptr;
+}
+
+constexpr auto kCarouselSnapDuration = crl::time(220);
+constexpr auto kCarouselSnapIdleMs = crl::time(140);
+constexpr auto kCarouselDiscreteWheelThreshold = 60;
+constexpr auto kCarouselSwipeBiasThreshold = 0.22;
+constexpr auto kCarouselMaxSavedIndices = size_t(256);
+
+struct SavedCarouselEntry {
+	uint64 sessionId = 0;
+	FullMsgId itemId;
+	int activeIndex = 0;
+};
+
+[[nodiscard]] std::vector<SavedCarouselEntry> &SavedCarouselIndices() {
+	static auto entries = std::vector<SavedCarouselEntry>();
+	return entries;
+}
+
+[[nodiscard]] int LoadSavedCarouselIndex(uint64 sessionId, FullMsgId itemId) {
+	if (!sessionId || !itemId) {
+		return 0;
+	}
+	auto &entries = SavedCarouselIndices();
+	for (auto i = entries.begin(); i != entries.end(); ++i) {
+		if (i->sessionId == sessionId && i->itemId == itemId) {
+			const auto found = *i;
+			if (i + 1 != entries.end()) {
+				entries.erase(i);
+				entries.push_back(found);
+			}
+			return found.activeIndex;
+		}
+	}
+	return 0;
+}
+
+void SaveCarouselIndex(uint64 sessionId, FullMsgId itemId, int activeIndex) {
+	if (!sessionId || !itemId) {
+		return;
+	}
+	auto &entries = SavedCarouselIndices();
+	for (auto i = entries.begin(); i != entries.end(); ++i) {
+		if (i->sessionId == sessionId && i->itemId == itemId) {
+			entries.erase(i);
+			break;
+		}
+	}
+	if (activeIndex <= 0) {
+		return;
+	}
+	if (entries.size() >= kCarouselMaxSavedIndices) {
+		entries.erase(entries.begin());
+	}
+	entries.push_back({ sessionId, itemId, activeIndex });
 }
 
 std::vector<Ui::GroupMediaLayout> LayoutPlaylist(
@@ -104,6 +162,11 @@ GroupedMedia::GroupedMedia(
 }
 
 GroupedMedia::~GroupedMedia() {
+	_carouselScrollAnim.stop();
+	if (_carouselSnapTimer) {
+		_carouselSnapTimer->cancel();
+		_carouselSnapTimer = nullptr;
+	}
 	// Destroy all parts while the media object is still not destroyed.
 	base::take(_parts);
 }
@@ -146,50 +209,284 @@ GroupedMedia::Mode GroupedMedia::DetectMode(not_null<Data::Media*> media) {
 		: Mode::Grid;
 }
 
-bool GroupedMedia::useCarousel() const {
+bool GroupedMedia::computeUseCarousel() const {
 	return (_mode == Mode::Grid)
 		&& (_parts.size() >= 2)
+		&& (_parent->media() == this)
+		&& !IsHostedInstantViewMedia(_parent)
 		&& (_parent->context() != Context::MediaEditor)
 		&& Extera::MediaCarousel::Enabled();
 }
 
-ClickHandlerPtr GroupedMedia::carouselStepHandler(int targetIndex) const {
-	const auto weak = base::make_weak(const_cast<GroupedMedia*>(this));
-	return std::make_shared<LambdaClickHandler>([weak, targetIndex] {
-		if (const auto that = weak.get()) {
-			const auto count = int(that->_parts.size());
-			if (count <= 0) {
-				return;
-			}
-			that->_carouselState.activeIndex = std::clamp(
-				targetIndex,
-				0,
-				count - 1);
-			that->_carouselLayout = Extera::MediaCarousel::ComputeLayout(
-				that->width(),
-				that->height(),
-				count,
-				that->_carouselState.activeIndex);
-			that->history()->owner().requestItemRepaint(that->_parent->data());
+bool GroupedMedia::useCarousel() const {
+	return _carouselMode
+		&& (_mode == Mode::Grid)
+		&& (_parts.size() >= 2);
+}
+
+int GroupedMedia::carouselCornerRadius() const {
+	if (_parent->hasBubble()) {
+		const auto pad = Extera::MediaCarousel::OuterPadding();
+		return std::clamp(
+			Ui::BubbleRadiusLarge() - pad,
+			style::ConvertScale(10),
+			style::ConvertScale(16));
+	}
+	return style::ConvertScale(18);
+}
+
+float64 GroupedMedia::carouselScrollPosition() const {
+	const auto count = int(_parts.size());
+	if (count <= 1) {
+		return 0.;
+	}
+	const auto target = float64(std::clamp(_carouselState.activeIndex, 0, count - 1));
+	const auto raw = _carouselScrollAnim.animating()
+		? _carouselScrollAnim.value(target)
+		: _carouselScrollPos;
+	return std::isfinite(raw)
+		? std::clamp(raw, 0., float64(count - 1))
+		: target;
+}
+
+void GroupedMedia::ensureCarouselLayout() const {
+	const auto count = int(_parts.size());
+	const auto w = width();
+	const auto h = height();
+	const auto radius = carouselCornerRadius();
+	const auto scale = style::Scale();
+	const auto rtl = style::RightToLeft();
+	if (!_carouselLayoutDirty
+		&& !_carouselScrollAnim.animating()
+		&& _carouselLayout.size == QSize(w, h)
+		&& _carouselLayout.itemCount == count
+		&& _carouselLayout.cornerRadius == radius
+		&& _carouselLayout.scale == scale
+		&& _carouselLayout.rtl == rtl
+		&& (!_carouselLayout.cards.empty() || w <= 0 || h <= 0 || count <= 0)) {
+		return;
+	}
+	_carouselState.activeIndex = (count > 0)
+		? std::clamp(_carouselState.activeIndex, 0, count - 1)
+		: 0;
+	_carouselLayout = Extera::MediaCarousel::ComputeLayout(
+		w,
+		h,
+		count,
+		carouselScrollPosition(),
+		radius);
+	_carouselLayoutDirty = false;
+}
+
+void GroupedMedia::ensureGridInitialLayout() {
+	if (_mode != Mode::Grid || _parts.empty()) {
+		return;
+	}
+	auto hasGeometry = false;
+	for (const auto &part : _parts) {
+		if (!part.initialGeometry.isEmpty()) {
+			hasGeometry = true;
+			break;
 		}
-	});
+	}
+	if (hasGeometry) {
+		return;
+	}
+	std::vector<QSize> sizes;
+	sizes.reserve(_parts.size());
+	auto index = 0;
+	for (const auto &part : _parts) {
+		const auto last = (++index == _parts.size());
+		sizes.push_back(part.content->sizeForGroupingOptimal(0, last));
+	}
+	const auto layout = Ui::LayoutMediaGroup(
+		sizes,
+		st::historyGroupWidthMax,
+		st::historyGroupWidthMin,
+		st::historyGroupSkip);
+	Assert(layout.size() == _parts.size());
+	for (auto i = 0, count = int(layout.size()); i != count; ++i) {
+		_parts[i].initialGeometry = layout[i].geometry;
+		_parts[i].sides = layout[i].sides;
+	}
+}
+
+void GroupedMedia::restoreSavedCarouselIndex() {
+	if (_carouselIndexRestored || _parts.empty()) {
+		return;
+	}
+	_carouselIndexRestored = true;
+	const auto saved = LoadSavedCarouselIndex(
+		history()->session().uniqueId(),
+		_parent->data()->fullId());
+	const auto clamped = std::clamp(saved, 0, int(_parts.size()) - 1);
+	_carouselState.activeIndex = clamped;
+	_carouselScrollPos = float64(clamped);
+	_carouselLayoutDirty = true;
+}
+
+void GroupedMedia::stopUnfocusedCarouselAnimations() const {
+	const auto count = int(_parts.size());
+	const auto active = std::clamp(_carouselState.activeIndex, 0, std::max(0, count - 1));
+	for (auto i = 0; i != count; ++i) {
+		if (i != active) {
+			_parts[i].content->stopAnimation();
+		}
+	}
+}
+
+void GroupedMedia::setCarouselActiveIndex(int targetIndex, bool animate) const {
+	const auto count = int(_parts.size());
+	if (count <= 0) {
+		return;
+	}
+	const auto clamped = std::clamp(targetIndex, 0, count - 1);
+	const auto from = carouselScrollPosition();
+	const auto target = float64(clamped);
+	_carouselState.activeIndex = clamped;
+	_carouselGestureActive = false;
+	if (_carouselSnapTimer) {
+		_carouselSnapTimer->cancel();
+	}
+	SaveCarouselIndex(
+		history()->session().uniqueId(),
+		_parent->data()->fullId(),
+		clamped);
+	stopUnfocusedCarouselAnimations();
+	if (animate && std::abs(from - target) >= 0.001) {
+		_carouselScrollPos = target;
+		const auto weak = base::make_weak(const_cast<GroupedMedia*>(this));
+		_carouselScrollAnim.start(
+			[weak] {
+				if (const auto that = weak.get()) {
+					that->_carouselLayoutDirty = true;
+					that->repaint();
+				}
+			},
+			from,
+			target,
+			kCarouselSnapDuration,
+			anim::easeOutCubic);
+	} else {
+		_carouselScrollAnim.stop();
+		_carouselScrollPos = target;
+	}
+	_carouselLayoutDirty = true;
+	ensureCarouselLayout();
+	repaint();
+}
+
+void GroupedMedia::snapCarouselScroll() const {
+	const auto count = int(_parts.size());
+	if (count <= 0) {
+		_carouselGestureActive = false;
+		return;
+	}
+	const auto pos = carouselScrollPosition();
+	const auto delta = pos - float64(_carouselDragStartIndex);
+	auto target = int(std::lround(pos));
+	if (std::abs(delta) >= kCarouselSwipeBiasThreshold
+		&& std::abs(delta) < 0.5) {
+		target = _carouselDragStartIndex + ((delta > 0.) ? 1 : -1);
+	}
+	setCarouselActiveIndex(target, true);
+}
+
+ClickHandlerPtr GroupedMedia::carouselPrevHandler() const {
+	if (!_carouselPrevLink) {
+		const auto weak = base::make_weak(const_cast<GroupedMedia*>(this));
+		_carouselPrevLink = std::make_shared<LambdaClickHandler>([weak] {
+			if (const auto that = weak.get(); that && that->useCarousel()) {
+				that->setCarouselActiveIndex(
+					that->_carouselState.activeIndex - 1,
+					true);
+			}
+		});
+	}
+	return _carouselPrevLink;
+}
+
+ClickHandlerPtr GroupedMedia::carouselNextHandler() const {
+	if (!_carouselNextLink) {
+		const auto weak = base::make_weak(const_cast<GroupedMedia*>(this));
+		_carouselNextLink = std::make_shared<LambdaClickHandler>([weak] {
+			if (const auto that = weak.get(); that && that->useCarousel()) {
+				that->setCarouselActiveIndex(
+					that->_carouselState.activeIndex + 1,
+					true);
+			}
+		});
+	}
+	return _carouselNextLink;
+}
+
+ClickHandlerPtr GroupedMedia::carouselCardHandler(int index) const {
+	if (index < 0 || index >= int(_parts.size())) {
+		return nullptr;
+	}
+	auto &cached = _parts[index].carouselFocusLink;
+	if (!cached) {
+		const auto weak = base::make_weak(const_cast<GroupedMedia*>(this));
+		cached = std::make_shared<LambdaClickHandler>([weak, index] {
+			if (const auto that = weak.get(); that && that->useCarousel()) {
+				that->setCarouselActiveIndex(index, true);
+			}
+		});
+	}
+	return cached;
+}
+
+QPoint GroupedMedia::carouselInfoAnchor() const {
+	const auto hero = _carouselLayout.heroRect.isEmpty()
+		? QRect(0, 0, width(), height())
+		: _carouselLayout.heroRect;
+	const auto cornerInset = std::max(
+		0,
+		(_carouselLayout.cornerRadius / 3) - st::msgDateImgDelta);
+	const auto right = std::max(
+		hero.left() + 1,
+		hero.right() + 1 - cornerInset);
+	const auto bottom = std::max(
+		hero.top() + 1,
+		hero.bottom() + 1 - cornerInset);
+	return QPoint(right, bottom);
+}
+
+bool GroupedMedia::hasUnrevealedCarouselSpoilerTag(Media *tagged) const {
+	return tagged
+		&& (_parent->context() != Context::MediaEditor)
+		&& (tagged->spoilerTagLink() != nullptr);
 }
 
 QSize GroupedMedia::countOptimalSize() {
 	_purchasedPriceTag = hasPurchasedTag();
+	_carouselMode = computeUseCarousel();
 
 	if (useCarousel()) {
+		restoreSavedCarouselIndex();
+		_carouselItemSizes.clear();
+		_carouselItemSizes.reserve(_parts.size());
+		auto index = 0;
+		for (const auto &part : _parts) {
+			const auto last = (++index == _parts.size());
+			_carouselItemSizes.push_back(
+				part.content->sizeForGroupingOptimal(0, last));
+		}
 		const auto w = st::historyGroupWidthMax;
 		const auto h = Extera::MediaCarousel::OptimalHeight(
 			w,
-			int(_parts.size()));
+			int(_parts.size()),
+			_carouselItemSizes);
 		_carouselLayout = Extera::MediaCarousel::ComputeLayout(
 			w,
 			h,
 			int(_parts.size()),
-			_carouselState.activeIndex);
+			carouselScrollPosition(),
+			carouselCornerRadius());
+		_carouselLayoutDirty = false;
 		return { w, h };
 	}
+	_carouselItemSizes.clear();
 
 	std::vector<QSize> sizes;
 	const auto partsCount = _parts.size();
@@ -267,14 +564,22 @@ QSize GroupedMedia::countCurrentSize(int newWidth) {
 		accumulate_min(newWidth, maxWidth());
 	}
 	if (useCarousel()) {
+		if (newWidth < st::historyGroupWidthMin) {
+			_carouselLayout = {};
+			_carouselLayoutDirty = true;
+			return { newWidth, 0 };
+		}
 		const auto h = Extera::MediaCarousel::OptimalHeight(
 			newWidth,
-			int(_parts.size()));
+			int(_parts.size()),
+			_carouselItemSizes);
 		_carouselLayout = Extera::MediaCarousel::ComputeLayout(
 			newWidth,
 			h,
 			int(_parts.size()),
-			_carouselState.activeIndex);
+			carouselScrollPosition(),
+			carouselCornerRadius());
+		_carouselLayoutDirty = false;
 		return { newWidth, h };
 	}
 	auto newHeight = 0;
@@ -289,8 +594,10 @@ QSize GroupedMedia::countCurrentSize(int newWidth) {
 		}
 		newHeight = top;
 	} else {
+		ensureGridInitialLayout();
 		const auto initialSpacing = st::historyGroupSkip;
-		const auto factor = newWidth / float64(maxWidth());
+		const auto denom = std::max(1, maxWidth());
+		const auto factor = newWidth / float64(denom);
 		const auto scale = [&](int value) {
 			return int(base::SafeRound(value * factor));
 		};
@@ -386,9 +693,15 @@ QMargins GroupedMedia::groupedPadding() const {
 
 QRect GroupedMedia::groupItemRect(int index) const {
 	if (useCarousel()) {
+		ensureCarouselLayout();
 		for (const auto &card : _carouselLayout.cards) {
 			if (card.index == index) {
-				return card.rect;
+				const auto visible = _carouselLayout.viewport.isEmpty()
+					? card.rect
+					: card.rect.intersected(_carouselLayout.viewport);
+				if (!visible.isEmpty()) {
+					return visible;
+				}
 			}
 		}
 		return QRect(0, 0, width(), height());
@@ -417,23 +730,50 @@ Media *GroupedMedia::lookupSpoilerTagMedia() const {
 }
 
 QImage GroupedMedia::generateSpoilerTagBackground(QRect full) const {
+	if (full.isEmpty()) {
+		return {};
+	}
 	const auto ratio = style::DevicePixelRatio();
 	auto result = QImage(
 		full.size() * ratio,
 		QImage::Format_ARGB32_Premultiplied);
+	if (result.isNull()) {
+		return {};
+	}
 	result.setDevicePixelRatio(ratio);
+	result.fill(Qt::black);
 	auto p = QPainter(&result);
 	const auto shift = -full.topLeft();
-	const auto skip1 = st::historyGroupSkip / 2;
-	const auto skip2 = st::historyGroupSkip - skip1;
-	for (const auto &part : _parts) {
-		auto background = part.content->spoilerTagBackground();
-		const auto extended = part.geometry.translated(shift).marginsAdded(
-			{ skip1, skip1, skip2, skip2 });
-		if (background.isNull()) {
-			p.fillRect(extended, Qt::black);
-		} else {
-			p.drawImage(extended, background);
+	if (useCarousel()) {
+		ensureCarouselLayout();
+		const auto count = int(_parts.size());
+		for (const auto &card : _carouselLayout.cards) {
+			if (card.index < 0 || card.index >= count || card.rect.isEmpty()) {
+				continue;
+			}
+			const auto background = _parts[card.index].content->spoilerTagBackground();
+			const auto target = card.rect.translated(shift);
+			if (background.isNull()) {
+				p.fillRect(target, Qt::black);
+			} else {
+				p.drawImage(target, background);
+			}
+		}
+	} else {
+		const auto skip1 = st::historyGroupSkip / 2;
+		const auto skip2 = st::historyGroupSkip - skip1;
+		for (const auto &part : _parts) {
+			if (part.geometry.isEmpty()) {
+				continue;
+			}
+			auto background = part.content->spoilerTagBackground();
+			const auto extended = part.geometry.translated(shift).marginsAdded(
+				{ skip1, skip1, skip2, skip2 });
+			if (background.isNull()) {
+				p.fillRect(extended, Qt::black);
+			} else {
+				p.drawImage(extended, background);
+			}
 		}
 	}
 	p.end();
@@ -492,31 +832,63 @@ void GroupedMedia::drawHighlight(
 void GroupedMedia::draw(Painter &p, const PaintContext &context) const {
 	if (useCarousel()) {
 		const auto count = int(_parts.size());
-		if (_carouselLayout.size != QSize(width(), height())
-			|| _carouselLayout.cards.empty()) {
-			_carouselLayout = Extera::MediaCarousel::ComputeLayout(
-				width(),
-				height(),
-				count,
-				_carouselState.activeIndex);
+		const auto highlight = context.highlight.range;
+		if (context.highlight.opacity > 0. && IsSubGroupSelection(highlight)) {
+			const auto target = FirstGroupItemIndex(highlight);
+			if (target >= 0
+				&& target < count
+				&& target != _lastFocusedHighlightIndex) {
+				_lastFocusedHighlightIndex = target;
+				if (target != _carouselState.activeIndex) {
+					setCarouselActiveIndex(target, true);
+				}
+			}
+		} else if (context.highlight.opacity == 0.) {
+			_lastFocusedHighlightIndex = -1;
+		}
+		ensureCarouselLayout();
+		if (width() <= 0 || height() <= 0 || _carouselLayout.cards.empty()) {
+			return;
 		}
 		auto wasCache = false;
 		auto nowCache = false;
 		const auto fullSelection = context.selected();
 		const auto selection = context.selection;
-		const auto highlight = context.highlight.range;
+		auto selectedCount = 0;
+		if (fullSelection) {
+			selectedCount = (int(_carouselLayout.cards.size()) < count)
+				? count
+				: 0;
+		} else if (IsSubGroupSelection(selection)) {
+			for (auto i = 0; i != count; ++i) {
+				if (IsGroupItemSelection(selection, i)) {
+					++selectedCount;
+				}
+			}
+		}
 		const auto tagged = lookupSpoilerTagMedia();
+		const auto hideArrowsForSpoiler = hasUnrevealedCarouselSpoilerTag(tagged);
 		const auto fullRect = QRect(0, 0, width(), height());
+		const auto isAnimating = _carouselScrollAnim.animating()
+			|| _carouselGestureActive;
 		constexpr auto kNone = Ui::BubbleCornerRounding::None;
 		const auto flatRounding = Ui::BubbleRounding{ kNone, kNone, kNone, kNone };
+		const auto viewport = _carouselLayout.viewport.isEmpty()
+			? fullRect
+			: _carouselLayout.viewport;
+		p.save();
+		p.setClipRect(viewport, Qt::IntersectClip);
 		for (const auto &card : _carouselLayout.cards) {
-			if (card.index < 0 || card.index >= count) {
+			if (card.index < 0
+				|| card.index >= count
+				|| card.rect.isEmpty()
+				|| !card.rect.intersects(viewport)) {
 				continue;
 			}
 			const auto &part = _parts[card.index];
-			auto partContext = context.withSelection(fullSelection
-				? FullSelection
-				: IsGroupItemSelection(selection, card.index)
+			const auto partSelected = fullSelection
+				|| IsGroupItemSelection(selection, card.index);
+			auto partContext = context.withSelection(partSelected
 				? FullSelection
 				: TextSelection());
 			const auto highlighted = (highlight.empty() && !card.index)
@@ -530,22 +902,41 @@ void GroupedMedia::draw(Painter &p, const PaintContext &context) const {
 			if (!part.cache.isNull()) {
 				wasCache = true;
 			}
-			p.save();
-			QPainterPath clipPath;
-			clipPath.addRoundedRect(
-				QRectF(card.rect),
-				_carouselLayout.cornerRadius,
+			const auto cardRadius = Extera::MediaCarousel::ClampedCornerRadius(
+				card.rect.size(),
 				_carouselLayout.cornerRadius);
-			p.setClipPath(clipPath, Qt::IntersectClip);
-			part.content->drawGrouped(
-				p,
-				partContext,
-				card.rect,
-				RectPart::None,
-				flatRounding,
-				highlightOpacity,
-				&part.cacheKey,
-				&part.cache);
+			const auto stableW = std::max(
+				card.rect.width(),
+				_carouselLayout.heroWidth);
+			const auto drawRect = (card.focused && !isAnimating)
+				? card.rect
+				: QRect(
+					card.rect.x() + (card.rect.width() - stableW) / 2,
+					card.rect.y(),
+					stableW,
+					card.rect.height());
+			const auto cardSides = (card.focused && !isAnimating)
+				? (RectPart::Left | RectPart::Right)
+				: RectPart::None;
+			p.save();
+			{
+				PainterHighQualityEnabler hq(p);
+				QPainterPath clipPath;
+				clipPath.addRoundedRect(
+					QRectF(card.rect),
+					cardRadius,
+					cardRadius);
+				p.setClipPath(clipPath, Qt::IntersectClip);
+				part.content->drawGrouped(
+					p,
+					partContext,
+					drawRect,
+					cardSides,
+					flatRounding,
+					highlightOpacity,
+					&part.cacheKey,
+					&part.cache);
+			}
 			p.restore();
 			if (!part.cache.isNull()) {
 				nowCache = true;
@@ -554,8 +945,10 @@ void GroupedMedia::draw(Painter &p, const PaintContext &context) const {
 				p,
 				card,
 				_carouselLayout.cornerRadius,
-				context.st->dark());
+				context.st->dark(),
+				partSelected);
 		}
+		p.restore();
 		if (nowCache && !wasCache) {
 			history()->owner().registerHeavyViewPart(_parent);
 		}
@@ -564,7 +957,26 @@ void GroupedMedia::draw(Painter &p, const PaintContext &context) const {
 				return generateSpoilerTagBackground(fullRect);
 			});
 		} else if (_purchasedPriceTag) {
-			drawPurchasedTag(p, fullRect, context);
+			auto tagOuter = _carouselLayout.heroRect.isEmpty()
+				? fullRect
+				: _carouselLayout.heroRect;
+			if (!_carouselLayout.counterPillRect.isEmpty()) {
+				if (!_carouselLayout.rtl) {
+					const auto shiftedRight = _carouselLayout.counterPillRect.left()
+						- style::ConvertScale(2)
+						- 1;
+					if (shiftedRight > tagOuter.left() + style::ConvertScale(40)) {
+						tagOuter.setRight(shiftedRight);
+					}
+				}
+				const auto insetY = std::max(
+					0,
+					_carouselLayout.counterPillRect.top()
+						- tagOuter.top()
+						- st::msgDateImgDelta);
+				tagOuter.adjust(0, insetY, 0, 0);
+			}
+			drawPurchasedTag(p, tagOuter, context);
 		}
 		Extera::MediaCarousel::PaintChrome(
 			p,
@@ -572,20 +984,25 @@ void GroupedMedia::draw(Painter &p, const PaintContext &context) const {
 			_carouselState.activeIndex,
 			count,
 			context.st->dark(),
-			_parent->isUnderCursor());
+			_parent->isUnderCursor(),
+			ClickHandler::showAsActive(_carouselPrevLink),
+			ClickHandler::showAsActive(_carouselNextLink),
+			!hideArrowsForSpoiler,
+			selectedCount);
 		if (_parent->media() == this && (!_parent->hasBubble() || isBubbleBottom())) {
-			auto fullRight = width();
-			auto fullBottom = height();
+			const auto infoAnchor = carouselInfoAnchor();
 			if (needInfoDisplay()) {
 				_parent->drawInfo(
 					p,
 					context,
-					fullRight,
-					fullBottom,
+					infoAnchor.x(),
+					infoAnchor.y(),
 					width(),
 					InfoDisplayType::Image);
 			}
 			if (const auto size = _parent->hasBubble() ? std::nullopt : _parent->rightActionSize()) {
+				const auto fullRight = width();
+				const auto fullBottom = height();
 				auto fastShareLeft = _parent->hasRightLayout()
 					? (-size->width() - st::historyFastShareLeft)
 					: (fullRight + st::historyFastShareLeft);
@@ -637,6 +1054,9 @@ void GroupedMedia::draw(Painter &p, const PaintContext &context) const {
 		}
 		if (!part.cache.isNull()) {
 			wasCache = true;
+		}
+		if (part.geometry.isEmpty()) {
+			continue;
 		}
 		part.content->drawGrouped(
 			p,
@@ -694,46 +1114,71 @@ TextState GroupedMedia::getPartState(
 		StateRequest request) const {
 	if (useCarousel()) {
 		const auto count = int(_parts.size());
-		if (_carouselLayout.size != QSize(width(), height())
-			|| _carouselLayout.cards.empty()) {
-			_carouselLayout = Extera::MediaCarousel::ComputeLayout(
-				width(),
-				height(),
-				count,
-				_carouselState.activeIndex);
-		}
-		if (!_carouselLayout.prevButtonRect.isEmpty()
-			&& _carouselLayout.prevButtonRect.contains(point)) {
-			auto result = TextState(_parent->data());
-			result.link = carouselStepHandler(_carouselState.activeIndex - 1);
-			return result;
-		}
-		if (!_carouselLayout.nextButtonRect.isEmpty()
-			&& _carouselLayout.nextButtonRect.contains(point)) {
-			auto result = TextState(_parent->data());
-			result.link = carouselStepHandler(_carouselState.activeIndex + 1);
-			return result;
-		}
-		for (const auto &card : _carouselLayout.cards) {
-			if (card.rect.contains(point)
-				&& card.index >= 0
-				&& card.index < count) {
-				if (!card.focused) {
-					auto result = TextState(_parts[card.index].item);
-					result.link = carouselStepHandler(card.index);
-					return result;
-				}
-				const auto &part = _parts[card.index];
-				auto result = part.content->getStateGrouped(
-					card.rect,
-					RectPart::None,
-					point,
-					request);
-				result.itemId = part.item->fullId();
+		ensureCarouselLayout();
+		const auto inBounds = QRect(0, 0, width(), height()).contains(point);
+		const auto activeIdx = std::clamp(
+			_carouselState.activeIndex,
+			0,
+			std::max(0, count - 1));
+		const auto activeItem = (count > 0)
+			? _parts[activeIdx].item
+			: _parent->data();
+		const auto hideArrows = hasUnrevealedCarouselSpoilerTag(
+			lookupSpoilerTagMedia());
+		if (!hideArrows) {
+			const auto prevRect = _carouselLayout.prevHitRect.isEmpty()
+				? _carouselLayout.prevButtonRect
+				: _carouselLayout.prevHitRect;
+			if (!prevRect.isEmpty() && prevRect.contains(point)) {
+				auto result = TextState(activeItem);
+				result.link = carouselPrevHandler();
+				result.horizontalScroll = true;
+				return result;
+			}
+			const auto nextRect = _carouselLayout.nextHitRect.isEmpty()
+				? _carouselLayout.nextButtonRect
+				: _carouselLayout.nextHitRect;
+			if (!nextRect.isEmpty() && nextRect.contains(point)) {
+				auto result = TextState(activeItem);
+				result.link = carouselNextHandler();
+				result.horizontalScroll = true;
 				return result;
 			}
 		}
-		return TextState(_parent->data());
+		const auto viewport = _carouselLayout.viewport.isEmpty()
+			? QRect(0, 0, width(), height())
+			: _carouselLayout.viewport;
+		const auto isAnimating = _carouselScrollAnim.animating()
+			|| _carouselGestureActive;
+		for (const auto &card : _carouselLayout.cards) {
+			if (card.index < 0 || card.index >= count) {
+				continue;
+			}
+			const auto visible = card.rect.intersected(viewport);
+			if (visible.contains(point)) {
+				if (!card.focused) {
+					auto result = TextState(_parts[card.index].item);
+					result.link = carouselCardHandler(card.index);
+					result.horizontalScroll = true;
+					return result;
+				}
+				const auto &part = _parts[card.index];
+				const auto cardSides = isAnimating
+					? RectPart::None
+					: (RectPart::Left | RectPart::Right);
+				auto result = part.content->getStateGrouped(
+					card.rect,
+					cardSides,
+					point,
+					request);
+				result.itemId = part.item->fullId();
+				result.horizontalScroll = true;
+				return result;
+			}
+		}
+		auto result = TextState(_parent->data());
+		result.horizontalScroll = inBounds;
+		return result;
 	}
 	auto shift = 0;
 	for (const auto &part : _parts) {
@@ -757,8 +1202,12 @@ PointState GroupedMedia::pointState(QPoint point) const {
 		return PointState::Outside;
 	}
 	if (useCarousel()) {
+		ensureCarouselLayout();
+		const auto viewport = _carouselLayout.viewport.isEmpty()
+			? QRect(0, 0, width(), height())
+			: _carouselLayout.viewport;
 		for (const auto &card : _carouselLayout.cards) {
-			if (card.rect.contains(point)) {
+			if (card.rect.intersected(viewport).contains(point)) {
 				return PointState::GroupPart;
 			}
 		}
@@ -787,9 +1236,12 @@ TextState GroupedMedia::textState(QPoint point, StateRequest request) const {
 	if (_parent->media() == this && (!_parent->hasBubble() || isBubbleBottom())) {
 		auto fullRight = width();
 		auto fullBottom = height();
+		const auto infoAnchor = useCarousel()
+			? (ensureCarouselLayout(), carouselInfoAnchor())
+			: QPoint(fullRight, fullBottom);
 		const auto bottomInfoResult = _parent->bottomInfoTextState(
-			fullRight,
-			fullBottom,
+			infoAnchor.x(),
+			infoAnchor.y(),
 			point,
 			InfoDisplayType::Image);
 		if (bottomInfoResult.link
@@ -984,6 +1436,9 @@ auto GroupedMedia::getBubbleSelectionIntervals(
 void GroupedMedia::clickHandlerActiveChanged(
 		const ClickHandlerPtr &p,
 		bool active) {
+	if (p && (p == _carouselPrevLink || p == _carouselNextLink)) {
+		repaint();
+	}
 	for (const auto &part : _parts) {
 		part.content->clickHandlerActiveChanged(p, active);
 	}
@@ -1080,6 +1535,18 @@ void GroupedMedia::updateNeedBubbleState() {
 }
 
 void GroupedMedia::stopAnimation() {
+	if (_carouselScrollAnim.animating() || _carouselGestureActive) {
+		_carouselScrollAnim.stop();
+		_carouselGestureActive = false;
+		if (_carouselSnapTimer) {
+			_carouselSnapTimer->cancel();
+		}
+		_carouselScrollPos = float64(std::clamp(
+			_carouselState.activeIndex,
+			0,
+			std::max(0, int(_parts.size()) - 1)));
+		_carouselLayoutDirty = true;
+	}
 	for (const auto &part : _parts) {
 		part.content->stopAnimation();
 	}
@@ -1124,9 +1591,126 @@ bool GroupedMedia::needsBubble() const {
 	return _needBubble;
 }
 
+bool GroupedMedia::canConsumeHorizontalScroll(
+		QPoint position,
+		int delta) const {
+	if (!useCarousel()
+		|| !QRect(0, 0, width(), height()).contains(position)) {
+		return false;
+	}
+	if (_carouselGestureActive || _carouselScrollAnim.animating()) {
+		return true;
+	}
+	if (delta == 0) {
+		return false;
+	}
+	const auto count = int(_parts.size());
+	const auto logicalDelta = style::RightToLeft() ? delta : -delta;
+	return (logicalDelta > 0)
+		? (_carouselState.activeIndex + 1 < count)
+		: (_carouselState.activeIndex > 0);
+}
+
+bool GroupedMedia::consumeHorizontalScrollPhase(
+		QPoint position,
+		int delta,
+		Qt::ScrollPhase phase) {
+	if (!useCarousel()) {
+		return false;
+	}
+	const auto count = int(_parts.size());
+	if (count < 2) {
+		return false;
+	}
+	ensureCarouselLayout();
+	if (phase == Qt::ScrollEnd) {
+		if (_carouselGestureActive) {
+			_carouselGestureActive = false;
+			if (_carouselSnapTimer) {
+				_carouselSnapTimer->cancel();
+			}
+			snapCarouselScroll();
+			return true;
+		}
+		return false;
+	}
+	if (phase == Qt::ScrollMomentum) {
+		return _carouselGestureActive || _carouselScrollAnim.animating();
+	}
+	if (delta == 0) {
+		return _carouselGestureActive && (phase != Qt::NoScrollPhase);
+	}
+	if (!QRect(0, 0, width(), height()).contains(position)
+		&& !_carouselGestureActive) {
+		return false;
+	}
+	const auto logicalDelta = _carouselLayout.rtl ? delta : -delta;
+	if (phase == Qt::NoScrollPhase
+		&& std::abs(delta) >= kCarouselDiscreteWheelThreshold) {
+		const auto step = (logicalDelta > 0) ? 1 : -1;
+		const auto next = std::clamp(
+			_carouselState.activeIndex + step,
+			0,
+			count - 1);
+		if (next == _carouselState.activeIndex) {
+			return false;
+		}
+		setCarouselActiveIndex(next, true);
+		return true;
+	}
+
+	const auto maxPos = float64(count - 1);
+	if (!_carouselGestureActive) {
+		const auto startPos = carouselScrollPosition();
+		if ((startPos <= 0. && logicalDelta < 0)
+			|| (startPos >= maxPos && logicalDelta > 0)) {
+			return false;
+		}
+		_carouselGestureActive = true;
+		_carouselDragStartIndex = _carouselState.activeIndex;
+		_carouselScrollPos = startPos;
+		_carouselScrollAnim.stop();
+	}
+	const auto baseW = (_carouselLayout.heroWidth > 0)
+		? _carouselLayout.heroWidth
+		: std::max(1, width());
+	const auto stepPx = std::max(
+		float64(style::ConvertScale(140)),
+		float64(baseW) * 0.72);
+	_carouselScrollPos = std::clamp(
+		_carouselScrollPos + float64(logicalDelta) / stepPx,
+		0.,
+		maxPos);
+	const auto nextActive = std::clamp(
+		int(std::lround(_carouselScrollPos)),
+		0,
+		count - 1);
+	if (nextActive != _carouselState.activeIndex) {
+		_carouselState.activeIndex = nextActive;
+		stopUnfocusedCarouselAnimations();
+	}
+	if (!_carouselSnapTimer) {
+		const auto weak = base::make_weak(this);
+		_carouselSnapTimer = std::make_unique<base::Timer>([weak] {
+			if (const auto that = weak.get()) {
+				that->snapCarouselScroll();
+			}
+		});
+	}
+	_carouselSnapTimer->callOnce(kCarouselSnapIdleMs);
+	_carouselLayoutDirty = true;
+	repaint();
+	return true;
+}
+
 QPoint GroupedMedia::resolveCustomInfoRightBottom() const {
 	const auto skipx = (st::msgDateImgDelta + st::msgDateImgPadding.x());
 	const auto skipy = (st::msgDateImgDelta + st::msgDateImgPadding.y());
+	if (useCarousel()) {
+		ensureCarouselLayout();
+		const auto anchor = carouselInfoAnchor();
+		return QPoint(anchor.x() - skipx, anchor.y() - skipy);
+	}
 	return QPoint(width() - skipx, height() - skipy);
 }
 
