@@ -20,9 +20,11 @@
 #include "boxes/translate_box.h"
 #include "boxes/download_path_box.h"
 #include "extera/extera_config.h"
+#include "extera/extera_feed.h"
 #include "extera/extera_full_player.h"
 #include "extera/extera_plugin_trust.h"
 #include "extera/extera_badges.h"
+#include "info/profile/info_profile_emoji_status_panel.h"
 #include "data/data_channel.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -79,7 +81,6 @@
 #include <QtSvg/QSvgRenderer>
 #include "ui/widgets/fields/input_field.h"
 #include "ui/wrap/vertical_layout_reorder.h"
-#include "ui/painter.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/continuous_sliders.h"
@@ -146,7 +147,7 @@ void AddToggle(
 			? nullptr
 			: &st::settingsButtonNoIcon),
 		.icon = { icon },
-		.toggled = rpl::single(Extera::Bool(key)),
+		.toggled = Config().boolChanges(key),
 		.keywords = std::move(keywords),
 	});
 	if (button) {
@@ -209,13 +210,16 @@ void AddToggle(
 		button->toggledValue(
 		) | rpl::on_next([=](bool value) {
 			const auto changed = (Extera::Bool(key) != value);
+			if (!changed) {
+				return;
+			}
 			Config().setBool(key, value);
 			static const auto restart = QStringList{
 				u"hide_stories"_q,
 				u"sender_mini_avatars"_q,
 				u"local_premium"_q,
 			};
-			if (changed && controller && restart.contains(key)) {
+			if (controller && restart.contains(key)) {
 				controller->show(Ui::MakeConfirmBox({
 					.text = tr::lng_extera_restart_required(),
 					.confirmed = [] { Core::Restart(); },
@@ -421,7 +425,13 @@ void AddSlider(
 				st::settingsBigScalePadding);
 			const auto slider = sliderWithLabel.slider;
 			const auto label = sliderWithLabel.label;
-			slider->setMaterialStyle(Extera::Bool(u"md3_sliders"_q));
+			slider->setMaterialStyle(Extera::Md3::Sliders());
+			rpl::combine(
+				Config().boolChanges(u"md3"_q),
+				Config().boolChanges(u"md3_sliders"_q)
+			) | rpl::on_next([=](bool, bool) {
+				slider->setMaterialStyle(Extera::Md3::Sliders());
+			}, slider->lifetime());
 
 			const auto current = Extera::Int(key);
 			auto index = 0;
@@ -445,38 +455,40 @@ void AddSlider(
 					Config().setInt(key, value);
 				});
 
-			const auto padding = st::settingsBigScalePadding;
-			const auto row = raw->add(
-				object_ptr<Ui::FixedHeightWidget>(
-					raw,
-					st::slowmodeLabel.font->height),
-				QMargins(
-					padding.left(),
-					0,
-					padding.right() + labelWidth + skip,
-					padding.bottom()));
 			const auto count = int(captions.size());
-			for (auto i = 0; i != count; ++i) {
-				const auto caption = Ui::CreateChild<Ui::LabelSimple>(
-					row,
-					st::slowmodeLabel,
-					(*captions[i])(tr::now));
-				rpl::combine(
-					row->widthValue(),
-					caption->widthValue()
-				) | rpl::on_next([=](int outer, int inner) {
-					const auto seek = st::settingsScale.seekSize.width();
-					const auto available = outer - seek;
-					const auto center = (count > 1)
-						? (seek / 2 + available * i / (count - 1))
-						: (outer / 2);
-					const auto left = (i == 0)
-						? 0
-						: (i == count - 1)
-						? (outer - inner)
-						: (center - inner / 2);
-					caption->moveToLeft(left, 0, outer);
-				}, caption->lifetime());
+			if (count > 0) {
+				const auto padding = st::settingsBigScalePadding;
+				const auto row = raw->add(
+					object_ptr<Ui::FixedHeightWidget>(
+						raw,
+						st::slowmodeLabel.font->height),
+					QMargins(
+						padding.left(),
+						0,
+						padding.right() + labelWidth + skip,
+						padding.bottom()));
+				for (auto i = 0; i != count; ++i) {
+					const auto caption = Ui::CreateChild<Ui::LabelSimple>(
+						row,
+						st::slowmodeLabel,
+						(*captions[i])(tr::now));
+					rpl::combine(
+						row->widthValue(),
+						caption->widthValue()
+					) | rpl::on_next([=](int outer, int inner) {
+						const auto seek = st::settingsScale.seekSize.width();
+						const auto available = outer - seek;
+						const auto center = (count > 1)
+							? (seek / 2 + available * i / (count - 1))
+							: (outer / 2);
+						const auto left = (i == 0)
+							? 0
+							: (i == count - 1)
+							? (outer - inner)
+							: (center - inner / 2);
+						caption->moveToLeft(left, 0, outer);
+					}, caption->lifetime());
+				}
 			}
 			return result;
 		},
@@ -876,14 +888,23 @@ void PaintGesturesPreview(
 		p.setFont(font);
 		p.drawText(labelRect, Qt::AlignCenter, label);
 	};
+	const auto doubleTapOn = Extera::ChatExtras::DoubleTapEnabled();
+	const auto incomingIdx = doubleTapOn
+		? Extera::ChatExtras::ActionToInt(
+			Extera::ChatExtras::ResolveDoubleTapAction(false))
+		: 0;
+	const auto outgoingIdx = doubleTapOn
+		? Extera::ChatExtras::ActionToInt(
+			Extera::ChatExtras::ResolveDoubleTapAction(true))
+		: 0;
 	paintBubble(
 		false,
 		frame.y() + skip,
-		Extera::Int(u"double_click_incoming"_q));
+		incomingIdx);
 	paintBubble(
 		true,
 		frame.y() + skip * 2 + height,
-		Extera::Int(u"double_click_outgoing"_q));
+		outgoingIdx);
 }
 
 void AddBetaBadge(
@@ -1910,11 +1931,11 @@ void PartGeneralProfile(SectionBuilder &builder) {
 	[[maybe_unused]] const auto controller = builder.controller();
 	const auto session = builder.session();
 	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(u"MoltenGram Profile & Companion"_q));
+	builder.addSubsectionTitle(tr::lng_molten_profile_section());
 	builder.card([&] {
 		builder.addButton({
 			.id = u"extera/molten_profile_styling"_q,
-			.title = rpl::single(u"Profile Styling & Free Emoji Status"_q),
+			.title = tr::lng_molten_profile_styling(),
 			.st = &st::settingsButtonNoIcon,
 			.onClick = [=] {
 				if (controller) {
@@ -1926,18 +1947,18 @@ void PartGeneralProfile(SectionBuilder &builder) {
 		AddToggle(
 			builder,
 			u"molten_custom_emoji_status"_q,
-			rpl::single(u"Free Custom Emoji Status"_q),
+			tr::lng_molten_custom_emoji_status(),
 			{ u"molten"_q, u"emoji"_q, u"status"_q });
 		AddToggle(
 			builder,
 			u"molten_free_profile_appearance"_q,
-			rpl::single(u"Free Profile Appearance"_q),
+			tr::lng_molten_free_profile_appearance(),
 			{ u"molten"_q, u"profile"_q, u"color"_q });
 		if (const auto botSync = builder.addButton({
 				.id = u"extera/molten_bot_profile_sync"_q,
-				.title = rpl::single(u"Companion Bot Profile Sync"_q),
+				.title = tr::lng_molten_bot_profile_sync(),
 				.st = &st::settingsButtonNoIcon,
-				.toggled = rpl::single(Extera::Bool(u"molten_bot_profile_sync"_q)),
+				.toggled = Config().boolChanges(u"molten_bot_profile_sync"_q),
 				.keywords = { u"molten"_q, u"bot"_q, u"sync"_q },
 			})) {
 			botSync->toggledValue(
@@ -1951,19 +1972,34 @@ void PartGeneralProfile(SectionBuilder &builder) {
 		AddToggle(
 			builder,
 			u"molten_clean_bio_display"_q,
-			rpl::single(u"Hide Invisible Profile Tags"_q),
+			tr::lng_molten_clean_bio_display(),
 			{ u"molten"_q, u"bio"_q, u"tags"_q });
+		AddToggle(
+			builder,
+			u"molten_badges_enabled"_q,
+			tr::lng_molten_badges_enabled(),
+			{ u"molten"_q, u"badge"_q, u"badges"_q, u"altsquad"_q, u"verified"_q });
+		AddChoice(
+			builder,
+			u"molten_badges_display_mode"_q,
+			tr::lng_molten_badges_display_mode,
+			{
+				&tr::lng_molten_badges_pos_after,
+				&tr::lng_molten_badges_pos_before,
+				&tr::lng_molten_badges_pos_both,
+			},
+			{ u"molten"_q, u"badge"_q, u"badges"_q, u"position"_q });
 	});
 }
 
 void PartGeneralDevice(SectionBuilder &builder) {
 	[[maybe_unused]] const auto controller = builder.controller();
 	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(u"Device & Session"_q));
+	builder.addSubsectionTitle(tr::lng_molten_device_section());
 	builder.card([&] {
 		builder.addButton({
 			.id = u"extera/molten_device_spoof"_q,
-			.title = rpl::single(u"Device & Session Spoofing"_q),
+			.title = tr::lng_molten_device_spoof(),
 			.st = &st::settingsButtonNoIcon,
 			.onClick = [=] {
 				if (controller) {
@@ -2011,51 +2047,121 @@ void PartPrivacySecurity(SectionBuilder &builder) {
 			{ u"screenshot"_q, u"capture"_q });
 		AddToggle(
 			builder,
-			u"strip_tracking_on_open"_q,
-			rpl::single(u"Strip URL Tracking Parameters"_q),
-			{ u"molten"_q, u"url"_q, u"tracking"_q, u"utm"_q, u"privacy"_q });
+			u"crash_auto_sanitize"_q,
+			tr::lng_molten_crash_auto_sanitize(),
+			{ u"crash"_q, u"log"_q, u"sanitize"_q, u"pii"_q, u"privacy"_q, u"moltengrambot"_q },
+			tr::lng_molten_crash_auto_sanitize_about());
 	});
 	AddAbout(builder, tr::lng_exd_capture_protection_about());
 }
 
 void PartChatsGestures(SectionBuilder &builder) {
 	[[maybe_unused]] const auto controller = builder.controller();
-	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	const auto doubleTapActions = std::vector<const Phrase*>{
+		&tr::lng_molten_action_none,
+		&tr::lng_molten_action_reaction,
+		&tr::lng_molten_action_reply,
+		&tr::lng_molten_action_translate,
+		&tr::lng_molten_action_copy,
+		&tr::lng_molten_action_forward,
+		&tr::lng_molten_action_edit,
+		&tr::lng_molten_action_forward_chat,
+	};
+	const auto actionLabel = [=](bool outgoing) {
+		return rpl::single(QString()) | rpl::then(
+			Config().changes() | rpl::filter([](const QString &k) {
+				return (k == u"molten_doubletap_action"_q)
+					|| (k == u"molten_doubletap_action_out"_q)
+					|| (k == u"double_click_incoming"_q)
+					|| (k == u"double_click_outgoing"_q);
+			})
+		) | rpl::map([=](const QString &) {
+			const auto idx = std::clamp(
+				Extera::ChatExtras::ActionToInt(
+					Extera::ChatExtras::ResolveDoubleTapAction(outgoing)),
+				0,
+				int(doubleTapActions.size()) - 1);
+			return (*doubleTapActions[idx])(tr::now);
+		});
+	};
+	const auto openDoubleTapChoice = [=](const Phrase &title, bool outgoing) {
+		if (!controller) {
+			return;
+		}
+		auto options = std::vector<QString>();
+		options.reserve(doubleTapActions.size());
+		for (const auto *phrase : doubleTapActions) {
+			options.push_back((*phrase)(tr::now));
+		}
+		const auto initial = std::clamp(
+			Extera::ChatExtras::ActionToInt(
+				Extera::ChatExtras::ResolveDoubleTapAction(outgoing)),
+			0,
+			int(options.size()) - 1);
+		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+			SingleChoiceBox(box, {
+				.title = title(),
+				.options = options,
+				.initialSelection = initial,
+				.callback = [=](int index) {
+					const auto action = Extera::ChatExtras::ActionFromInt(index);
+					if (outgoing) {
+						Extera::ChatExtras::SetOutgoingAction(action);
+					} else {
+						Extera::ChatExtras::SetIncomingAction(action);
+					}
+				},
+			});
+		}));
+	};
 
 	builder.addSkip();
-	builder.addSubsectionTitle(isRu
-		? rpl::single(u"Жесты и двойное нажатие"_q)
-		: rpl::single(u"Double-Tap & Gesture Shortcuts"_q));
+	builder.addSubsectionTitle(tr::lng_molten_gestures_title());
 	builder.card([&] {
 		AddToggle(
 			builder,
 			u"molten_doubletap_enabled"_q,
-			isRu
-				? rpl::single(u"Двойное нажатие на сообщения"_q)
-				: rpl::single(u"Enable Double-Tap on Messages"_q),
-			{ u"doubletap"_q, u"gesture"_q, u"reply"_q, u"reaction"_q });
-
-		AddToggle(
+			tr::lng_molten_doubletap_enable(),
+			{ u"doubletap"_q, u"double"_q, u"click"_q, u"gesture"_q, u"reply"_q, u"reaction"_q });
+		builder.addButton({
+			.id = u"extera/molten_doubletap_action"_q,
+			.title = tr::lng_molten_doubletap_in(),
+			.st = &st::settingsButtonNoIcon,
+			.label = actionLabel(false),
+			.onClick = [=] {
+				openDoubleTapChoice(tr::lng_molten_doubletap_in, false);
+			},
+			.keywords = { u"doubletap"_q, u"double"_q, u"click"_q, u"incoming"_q, u"gesture"_q },
+		});
+		builder.addButton({
+			.id = u"extera/molten_doubletap_action_out"_q,
+			.title = tr::lng_molten_doubletap_out(),
+			.st = &st::settingsButtonNoIcon,
+			.label = actionLabel(true),
+			.onClick = [=] {
+				openDoubleTapChoice(tr::lng_molten_doubletap_out, true);
+			},
+			.keywords = { u"doubletap"_q, u"double"_q, u"click"_q, u"outgoing"_q, u"gesture"_q },
+		});
+		AddLivePreview(
 			builder,
-			u"molten_deleted_reply_quote"_q,
-			isRu
-				? rpl::single(u"Сохранять цитаты удалённых сообщений"_q)
-				: rpl::single(u"Preserve Deleted Reply Quotes"_q),
-			{ u"quotes"_q, u"deleted"_q, u"retained"_q });
-
-		AddToggle(
-			builder,
-			u"molten_reply_to_deleted_as_quote"_q,
-			isRu
-				? rpl::single(u"Цитировать удалённые сообщения в ответах"_q)
-				: rpl::single(u"Quote Deleted Messages in New Replies"_q),
-			{ u"quote"_q, u"reply"_q, u"deleted"_q });
-
+			[] {
+				return st::exteraPreviewBubble * 2
+					+ st::exteraPreviewSkip * 3;
+			},
+			[=](QPainter &p, QRect frame) {
+				PaintGesturesPreview(p, frame, doubleTapActions);
+			},
+			{
+				u"molten_doubletap_enabled"_q,
+				u"molten_doubletap_action"_q,
+				u"molten_doubletap_action_out"_q,
+				u"double_click_incoming"_q,
+				u"double_click_outgoing"_q,
+			});
 		builder.addButton({
 			.id = u"extera/molten_chat_extras"_q,
-			.title = isRu
-				? rpl::single(u"Настройка жестов и цитат"_q)
-				: rpl::single(u"Configure Gestures & Preserved Quotes"_q),
+			.title = tr::lng_molten_gestures_configure(),
 			.st = &st::settingsButtonNoIcon,
 			.onClick = [=] {
 				if (controller) {
@@ -2065,106 +2171,89 @@ void PartChatsGestures(SectionBuilder &builder) {
 			.keywords = { u"doubletap"_q, u"reply"_q, u"quotes"_q, u"reaction"_q, u"translate"_q, u"copy"_q, u"save"_q },
 		});
 	});
-	AddAbout(builder, isRu
-		? rpl::single(u"Настройте быстрый ответ, перевод, копирование, сохранение или реакцию по двойному нажатию, а также сохранение цитат удалённых сообщений."_q)
-		: rpl::single(u"Trigger quick reply, translation, copy, save, or reactions with double-tap, and retain text from deleted replies."_q));
+	AddAbout(builder, tr::lng_molten_gestures_about());
 }
 
 void PartChatsUrlCleaner(SectionBuilder &builder) {
-	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 	builder.addSkip();
-	builder.addSubsectionTitle(isRu
-		? rpl::single(u"Очистка ссылок и приватность"_q)
-		: rpl::single(u"URL Cleaner & Link Protection"_q));
+	builder.addSubsectionTitle(tr::lng_molten_url_cleaner_title());
 	builder.card([&] {
 		AddToggle(
 			builder,
 			u"strip_tracking_on_open"_q,
-			isRu
-				? rpl::single(u"Очищать ссылки от трекеров (UTM, gclid, fbclid)"_q)
-				: rpl::single(u"Strip URL Tracking Parameters (UTM, Analytics)"_q),
+			tr::lng_molten_url_cleaner_toggle(),
 			{ u"molten"_q, u"url"_q, u"tracking"_q, u"utm"_q, u"privacy"_q });
 		AddToggle(
 			builder,
 			u"colored_text"_q,
-			isRu
-				? rpl::single(u"Цветной текст ссылок (tg://color)"_q)
-				: rpl::single(u"Colored Text Links (tg://color)"_q),
-			{ u"molten"_q, u"color"_q, u"text"_q });
+			tr::lng_molten_colored_text(),
+			{ u"molten"_q, u"color"_q, u"text"_q },
+			tr::lng_molten_colored_text_about());
 	});
-	AddAbout(builder, isRu
-		? rpl::single(u"Автоматически вырезает параметры отслеживания (utm_*, gclid, fbclid, yclid и др.) при открытии ссылок из сообщений."_q)
-		: rpl::single(u"Automatically removes tracking, marketing, and referral tokens from links when clicked in chats."_q));
+	AddAbout(builder, tr::lng_molten_url_cleaner_about());
 }
 
 void PartChatsCustomCommands(SectionBuilder &builder) {
 	[[maybe_unused]] const auto controller = builder.controller();
-	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 	builder.addSkip();
-	builder.addSubsectionTitle(isRu
-		? rpl::single(u"Пользовательские команды и шаблоны"_q)
-		: rpl::single(u"Custom Autocomplete Commands & Templates"_q));
+	builder.addSubsectionTitle(tr::lng_molten_commands_title());
 	builder.card([&] {
 		AddToggle(
 			builder,
 			u"custom_commands_enabled"_q,
-			isRu
-				? rpl::single(u"Включить команды автодополнения"_q)
-				: rpl::single(u"Enable Custom Autocomplete Commands"_q),
+			tr::lng_molten_commands_toggle(),
 			{ u"molten"_q, u"commands"_q, u"autocomplete"_q });
 		builder.addButton({
 			.id = u"extera/molten_custom_commands"_q,
-			.title = isRu
-				? rpl::single(u"Управление командами и шаблонами"_q)
-				: rpl::single(u"Manage Custom Commands & Templates"_q),
+			.title = tr::lng_molten_commands_manage(),
 			.st = &st::settingsButtonNoIcon,
 			.onClick = [=] {
 				if (controller) {
 					Extera::MoltenCommands::ShowSettingsBox(controller);
 				}
 			},
-			.keywords = { u"molten"_q, u"commands"_q, u"autocomplete"_q, u"template"_q },
+			.keywords = { u"molten"_q, u"commands"_q, u"autocomplete"_q, u"template"_q, u"prefix"_q },
 		});
 	});
-	AddAbout(builder, isRu
-		? rpl::single(u"Быстрый ввод команд и текстовых шаблонов с префиксами (. / ! $) в поле ввода сообщения."_q)
-		: rpl::single(u"Type dot or slash commands (.id, .tagall, .ping, .shrug) for instant autocomplete suggestions in chat input."_q));
+	AddAbout(builder, tr::lng_molten_commands_about());
 }
 
 void PartChatsMediaAudio(SectionBuilder &builder) {
 	[[maybe_unused]] const auto controller = builder.controller();
-	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 	builder.addSkip();
-	builder.addSubsectionTitle(isRu
-		? rpl::single(u"Улучшения аудиоплеера"_q)
-		: rpl::single(u"Music Player Enhancements"_q));
+	builder.addSubsectionTitle(tr::lng_molten_player_title());
 	builder.card([&] {
 		AddToggle(
 			builder,
 			u"player_wavy_seekbar"_q,
-			isRu
-				? rpl::single(u"Волнообразная полоса перемотки (Wavy-seekbar)"_q)
-				: rpl::single(u"Fluid Wavy-Seekbar"_q),
-			{ u"molten"_q, u"player"_q, u"wavy"_q, u"seekbar"_q, u"wave"_q });
+			tr::lng_molten_player_wavy(),
+			{ u"molten"_q, u"player"_q, u"wavy"_q, u"seekbar"_q, u"wave"_q },
+			tr::lng_molten_player_wavy_about());
 		AddToggle(
 			builder,
 			u"player_lrclib_lyrics"_q,
-			isRu
-				? rpl::single(u"Караоке-текст песни (LrcLib)"_q)
-				: rpl::single(u"LrcLib Karaoke Synced Lyrics"_q),
-			{ u"molten"_q, u"lyrics"_q, u"karaoke"_q, u"lrclib"_q });
+			tr::lng_molten_player_lrclib(),
+			{ u"molten"_q, u"lyrics"_q, u"karaoke"_q, u"lrclib"_q },
+			tr::lng_molten_player_lrclib_about());
 		AddToggle(
 			builder,
 			u"player_online_cover"_q,
-			isRu
-				? rpl::single(u"Загрузка обложек альбомов высокого качества"_q)
-				: rpl::single(u"High-Resolution Online Album Covers"_q),
+			tr::lng_molten_player_cover(),
 			{ u"molten"_q, u"cover"_q, u"artwork"_q, u"album"_q });
 		builder.addButton({
+			.id = u"extera/molten_full_player_settings"_q,
+			.title = tr::lng_molten_player_full_settings(),
+			.st = &st::settingsButtonNoIcon,
+			.onClick = [=] {
+				if (controller) {
+					Extera::FullPlayer::ShowSettingsBox(controller);
+				}
+			},
+			.keywords = { u"molten"_q, u"player"_q, u"full"_q, u"audio"_q, u"lyrics"_q, u"cover"_q, u"speed"_q, u"sleep"_q },
+		});
+		builder.addButton({
 			.id = u"extera/molten_playlists"_q,
-			.title = isRu
-				? rpl::single(u"Мои локальные плейлисты"_q)
-				: rpl::single(u"My Local Playlists"_q),
+			.title = tr::lng_molten_player_playlists(),
 			.st = &st::settingsButtonNoIcon,
 			.onClick = [=] {
 				if (controller) {
@@ -2174,38 +2263,86 @@ void PartChatsMediaAudio(SectionBuilder &builder) {
 			.keywords = { u"molten"_q, u"playlist"_q, u"music"_q, u"audio"_q, u"m3u8"_q },
 		});
 	});
-	AddAbout(builder, isRu
-		? rpl::single(u"Плавная анимированная звуковая волна при воспроизведении, синхронизированный караоке-текст LrcLib и управление плейлистами."_q)
-		: rpl::single(u"Fluid animated seekbar, synchronized LrcLib karaoke lyrics with auto-scrolling, and offline/online local playlist management."_q));
+	AddAbout(builder, tr::lng_molten_player_about());
+
+	builder.addSkip();
+	builder.addSubsectionTitle(tr::lng_molten_video_seekbar());
+	builder.card([&] {
+		AddChoice(
+			builder,
+			u"video_seekbar_mode"_q,
+			tr::lng_molten_video_seekbar,
+			{
+				&tr::lng_molten_video_seekbar_follow,
+				&tr::lng_molten_video_seekbar_default,
+				&tr::lng_molten_video_seekbar_md3,
+				&tr::lng_molten_video_seekbar_wavy,
+			},
+			{ u"video"_q, u"seekbar"_q, u"wavy"_q, u"md3"_q, u"player"_q });
+		AddChoice(
+			builder,
+			u"video_seekbar_indicator"_q,
+			tr::lng_molten_video_seekbar_indicator,
+			{
+				&tr::lng_molten_seekbar_indicator_hidden,
+				&tr::lng_molten_seekbar_indicator_circle,
+				&tr::lng_molten_seekbar_indicator_bar,
+			},
+			{ u"video"_q, u"seekbar"_q, u"indicator"_q, u"thumb"_q });
+		auto amplitudes = std::vector<int>();
+		for (auto i = 1; i <= 16; ++i) {
+			amplitudes.push_back(i);
+		}
+		AddSlider(
+			builder,
+			u"video_wave_amplitude"_q,
+			tr::lng_molten_video_wave_amplitude,
+			std::move(amplitudes),
+			{},
+			[](int value) { return u"%1 dp"_q.arg(value); });
+		auto speeds = std::vector<int>();
+		for (auto i = 1; i <= 20; ++i) {
+			speeds.push_back(i);
+		}
+		AddSlider(
+			builder,
+			u"video_wave_speed"_q,
+			tr::lng_molten_video_wave_speed,
+			std::move(speeds),
+			{},
+			[](int value) { return QString::number(value); });
+		auto thicknesses = std::vector<int>();
+		for (auto i = 2; i <= 16; ++i) {
+			thicknesses.push_back(i);
+		}
+		AddSlider(
+			builder,
+			u"video_seekbar_thickness"_q,
+			tr::lng_molten_video_seekbar_thickness,
+			std::move(thicknesses),
+			{},
+			[](int value) { return u"%1 dp"_q.arg(value); });
+	});
 }
 
 void PartChatsVoiceChanger(SectionBuilder &builder) {
 	[[maybe_unused]] const auto controller = builder.controller();
-	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 	builder.addSkip();
-	builder.addSubsectionTitle(isRu
-		? rpl::single(u"Изменение голоса и аудиоэффекты"_q)
-		: rpl::single(u"Voice Changer & Pitch Shifter"_q));
+	builder.addSubsectionTitle(tr::lng_molten_voice_title());
 	builder.card([&] {
 		AddToggle(
 			builder,
 			u"voice_changer_enabled"_q,
-			isRu
-				? rpl::single(u"Включить изменение голоса"_q)
-				: rpl::single(u"Enable Voice Changer for Voice Notes"_q),
+			tr::lng_molten_voice_toggle(),
 			{ u"voice"_q, u"changer"_q, u"pitch"_q, u"audio"_q });
 		AddToggle(
 			builder,
 			u"voice_changer_preview"_q,
-			isRu
-				? rpl::single(u"Предпросмотр эффектов перед отправкой"_q)
-				: rpl::single(u"Show Effects Preview Before Sending"_q),
+			tr::lng_molten_voice_preview(),
 			{ u"voice"_q, u"preview"_q, u"dialog"_q });
 		builder.addButton({
 			.id = u"extera/molten_voice_changer"_q,
-			.title = isRu
-				? rpl::single(u"Пресеты изменения голоса и питч-шифтер"_q)
-				: rpl::single(u"Voice Effect Presets & Pitch Settings"_q),
+			.title = tr::lng_molten_voice_settings(),
 			.st = &st::settingsButtonNoIcon,
 			.onClick = [=] {
 				if (controller) {
@@ -2215,38 +2352,27 @@ void PartChatsVoiceChanger(SectionBuilder &builder) {
 			.keywords = { u"voice"_q, u"changer"_q, u"pitch"_q, u"robot"_q, u"echo"_q, u"chipmunk"_q, u"bass"_q },
 		});
 	});
-	AddAbout(builder, isRu
-		? rpl::single(u"8 встроенных эффектов (бас, гелий, робот, бурундук, соборное эхо, телефон) и ручная настройка высоты тона и темпа для голосовых сообщений."_q)
-		: rpl::single(u"8 voice presets (Deep Bass, Helium, Robot, Chipmunk, Slow, Reverb, Telephone, Custom) with real-time pitch and tempo shifting."_q));
+	AddAbout(builder, tr::lng_molten_voice_about());
 }
 
 void PartChatsSongRec(SectionBuilder &builder) {
 	[[maybe_unused]] const auto controller = builder.controller();
-	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 	builder.addSkip();
-	builder.addSubsectionTitle(isRu
-		? rpl::single(u"Распознавание музыки (SongRec / AudD)"_q)
-		: rpl::single(u"Music Recognition (SongRec / AudD)"_q));
+	builder.addSubsectionTitle(tr::lng_molten_songrec_title());
 	builder.card([&] {
 		AddToggle(
 			builder,
 			u"songrec_enabled"_q,
-			isRu
-				? rpl::single(u"Включить распознавание музыки"_q)
-				: rpl::single(u"Enable Music Recognition"_q),
+			tr::lng_molten_songrec_toggle(),
 			{ u"songrec"_q, u"shazam"_q, u"audd"_q, u"music"_q });
 		AddToggle(
 			builder,
 			u"songrec_online_artwork"_q,
-			isRu
-				? rpl::single(u"Загрузка обложек для найденных треков"_q)
-				: rpl::single(u"Online Artwork Fallback"_q),
+			tr::lng_molten_songrec_artwork(),
 			{ u"songrec"_q, u"artwork"_q, u"cover"_q });
 		builder.addButton({
 			.id = u"extera/molten_songrec"_q,
-			.title = isRu
-				? rpl::single(u"Настройки распознавания и API AudD"_q)
-				: rpl::single(u"Recognition Provider & AudD Settings"_q),
+			.title = tr::lng_molten_songrec_settings(),
 			.st = &st::settingsButtonNoIcon,
 			.onClick = [=] {
 				if (controller) {
@@ -2256,9 +2382,7 @@ void PartChatsSongRec(SectionBuilder &builder) {
 			.keywords = { u"songrec"_q, u"shazam"_q, u"audd"_q, u"token"_q },
 		});
 	});
-	AddAbout(builder, isRu
-		? rpl::single(u"Распознавание музыки через микрофон или воспроизведение звука в системе с использованием Shazam и AudD API."_q)
-		: rpl::single(u"Identify music playing around you or from system audio playback using Shazam acoustic fingerprinting and AudD API fallback."_q));
+	AddAbout(builder, tr::lng_molten_songrec_about());
 }
 
 void PartChatsMolten(SectionBuilder &builder) {
@@ -2273,11 +2397,11 @@ void PartChatsMolten(SectionBuilder &builder) {
 void PartPillStack(SectionBuilder &builder) {
 	[[maybe_unused]] const auto controller = builder.controller();
 	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(u"PillStack Information Badges & Navigation"_q));
+	builder.addSubsectionTitle(tr::lng_molten_pillstack_section());
 	builder.card([&] {
 		builder.addButton({
 			.id = u"extera/molten_pillstack"_q,
-			.title = rpl::single(u"PillStack Badges Setup & Customization"_q),
+			.title = tr::lng_molten_pillstack_setup(),
 			.st = &st::settingsButtonNoIcon,
 			.onClick = [=] {
 				if (controller) {
@@ -2289,127 +2413,104 @@ void PartPillStack(SectionBuilder &builder) {
 		AddToggle(
 			builder,
 			u"pillstack_enabled"_q,
-			rpl::single(u"Show PillStack Badges in Sidebar Header"_q),
+			tr::lng_molten_pillstack_show(),
 			{ u"molten"_q, u"pill"_q, u"header"_q, u"sidebar"_q },
-			rpl::single(u"Display real-time telemetry and status badges above chats list"_q));
+			tr::lng_molten_pillstack_show_about());
 	});
 
 	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(u"Telemetry & Hardware Monitors"_q));
+	builder.addSubsectionTitle(tr::lng_molten_pillstack_telemetry_section());
 	builder.card([&] {
 		AddToggle(
 			builder,
 			u"pillstack_dc_ping"_q,
-			rpl::single(u"Data Center (DC) & Latency Ping"_q),
+			tr::lng_molten_pillstack_dc_ping(),
 			{ u"molten"_q, u"dc"_q, u"ping"_q, u"latency"_q, u"rtt"_q },
-			rpl::single(u"Socket RTT probe to active Telegram connection datacenter"_q));
+			tr::lng_molten_pillstack_dc_ping_about());
 		AddToggle(
 			builder,
 			u"pillstack_net_speed"_q,
-			rpl::single(u"Network Throughput Monitor"_q),
+			tr::lng_molten_pillstack_net_speed(),
 			{ u"molten"_q, u"speed"_q, u"bandwidth"_q, u"rx"_q, u"tx"_q },
-			rpl::single(u"Live download and upload rate measurement"_q));
+			tr::lng_molten_pillstack_net_speed_about());
 		AddToggle(
 			builder,
 			u"pillstack_ram"_q,
-			rpl::single(u"RAM / Memory Usage"_q),
+			tr::lng_molten_pillstack_ram(),
 			{ u"molten"_q, u"ram"_q, u"memory"_q, u"rss"_q },
-			rpl::single(u"System RAM percentage or MoltenGram process resident memory"_q));
+			tr::lng_molten_pillstack_ram_about());
 	});
 
 	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(u"Privacy & Proxy Badges"_q));
+	builder.addSubsectionTitle(tr::lng_molten_pillstack_privacy_section());
 	builder.card([&] {
 		AddToggle(
 			builder,
 			u"pillstack_proxy"_q,
-			rpl::single(u"Proxy Quick Toggle Badge"_q),
+			tr::lng_molten_pillstack_proxy(),
 			{ u"molten"_q, u"proxy"_q, u"mtproto"_q, u"badge"_q },
-			rpl::single(u"Clicking badge instantly toggles proxy connection ON/OFF"_q));
+			tr::lng_molten_pillstack_proxy_about());
 		AddToggle(
 			builder,
 			u"pillstack_ghost"_q,
-			rpl::single(u"Ghost Mode Quick Toggle Badge"_q),
+			tr::lng_molten_pillstack_ghost(),
 			{ u"molten"_q, u"ghost"_q, u"stealth"_q, u"badge"_q },
-			rpl::single(u"Clicking badge toggles stealth read/typing/online state"_q));
+			tr::lng_molten_pillstack_ghost_about());
 	});
 
 	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(u"Weather & Market Rates"_q));
+	builder.addSubsectionTitle(tr::lng_molten_pillstack_market_section());
 	builder.card([&] {
 		AddToggle(
 			builder,
 			u"pillstack_weather"_q,
-			rpl::single(u"Live Weather Widget (Open-Meteo)"_q),
+			tr::lng_molten_pillstack_weather(),
 			{ u"molten"_q, u"weather"_q, u"temperature"_q, u"forecast"_q },
-			rpl::single(u"Current temperature and meteorological condition for your city"_q));
+			tr::lng_molten_pillstack_weather_about());
 		AddToggle(
 			builder,
 			u"pillstack_weather_unit"_q,
-			rpl::single(u"Use Fahrenheit (°F) for Weather"_q),
+			tr::lng_molten_pillstack_fahrenheit(),
 			{ u"molten"_q, u"fahrenheit"_q, u"celsius"_q, u"weather"_q },
-			rpl::single(u"Switch weather temperature scale between °C and °F"_q));
+			tr::lng_molten_pillstack_fahrenheit_about());
 		AddToggle(
 			builder,
 			u"pillstack_rates"_q,
-			rpl::single(u"Crypto & Currency Exchange Rates"_q),
+			tr::lng_molten_pillstack_rates(),
 			{ u"molten"_q, u"rates"_q, u"crypto"_q, u"btc"_q, u"ton"_q, u"eth"_q, u"usd"_q, u"rub"_q },
-			rpl::single(u"Real-time prices from CoinGecko and central bank APIs"_q));
+			tr::lng_molten_pillstack_rates_about());
 	});
 }
 
 void PartOtherMedia(SectionBuilder &builder) {
 	[[maybe_unused]] const auto controller = builder.controller();
 	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(u"Music, Voice & Tools"_q));
+	builder.addSubsectionTitle(tr::lng_molten_tools_section());
 	builder.card([&] {
 		builder.addButton({
-			.id = u"extera/molten_playlists"_q,
-			.title = rpl::single(u"My Local Playlists"_q),
-			.st = &st::settingsButtonNoIcon,
-			.onClick = [=] {
-				if (controller) {
-					Extera::Playlists::ShowPlaylistsBox(controller);
-				}
-			},
-			.keywords = { u"molten"_q, u"playlist"_q, u"music"_q, u"audio"_q },
-		});
-		builder.addButton({
 			.id = u"extera/molten_nowplaying"_q,
-			.title = rpl::single(u"NowPlaying & Last.fm Status"_q),
+			.title = tr::lng_molten_nowplaying(),
 			.st = &st::settingsButtonNoIcon,
 			.onClick = [=] {
 				if (controller) {
 					Extera::NowPlaying::ShowSettingsBox(controller);
 				}
 			},
-			.keywords = { u"nowplaying"_q, u"music"_q, u"lastfm"_q, u"bio"_q, u"status"_q },
+			.keywords = { u"nowplaying"_q, u"music"_q, u"lastfm"_q, u"bio"_q, u"status"_q, u"scrobble"_q },
 		});
-		builder.addButton({
-			.id = u"extera/molten_songrec"_q,
-			.title = rpl::single(u"Music Recognition (SongRec / AudD)"_q),
-			.st = &st::settingsButtonNoIcon,
-			.onClick = [=] {
-				if (controller) {
-					Extera::SongRec::ShowSettingsBox(controller);
-				}
-			},
-			.keywords = { u"songrec"_q, u"shazam"_q, u"audd"_q, u"music"_q, u"recognition"_q },
-		});
-		builder.addButton({
-			.id = u"extera/molten_voice_changer"_q,
-			.title = rpl::single(u"Voice Changer & Pitch Shifter"_q),
-			.st = &st::settingsButtonNoIcon,
-			.onClick = [=] {
-				if (controller) {
-					Extera::VoiceChanger::ShowSettingsBox(controller);
-				}
-			},
-			.keywords = { u"voice"_q, u"changer"_q, u"pitch"_q, u"robot"_q, u"echo"_q },
-		});
+		AddToggle(
+			builder,
+			u"qr_md3_card"_q,
+			tr::lng_molten_qr_md3_card(),
+			{ u"molten"_q, u"qr"_q, u"card"_q, u"md3"_q });
+		AddToggle(
+			builder,
+			u"qr_molten_logo"_q,
+			tr::lng_molten_qr_molten_logo(),
+			{ u"molten"_q, u"qr"_q, u"logo"_q });
 		builder.addButton({
 			.id = u"extera/molten_qr"_q,
-			.title = rpl::single(u"Custom MD3 QR Code"_q),
+			.title = tr::lng_molten_qr_custom(),
 			.st = &st::settingsButtonNoIcon,
 			.onClick = [=] {
 				if (controller) {
@@ -2423,9 +2524,35 @@ void PartOtherMedia(SectionBuilder &builder) {
 
 void PartAppearance0(SectionBuilder &builder) {
 	[[maybe_unused]] const auto controller = builder.controller();
+	const auto presetLabel = rpl::single(QString()) | rpl::then(
+		Config().changes() | rpl::filter([](const QString &k) {
+			return (k == u"ui_style_preset"_q)
+				|| (k == u"md3"_q)
+				|| k.startsWith(u"md3_"_q)
+				|| k.startsWith(u"glass_"_q);
+		})
+	) | rpl::map([](const QString &) {
+		const auto isRu = Lang::LanguageIdOrDefault(
+			Lang::Id()).startsWith(u"ru"_q);
+		return Extera::Md3::UiStylePresetName(
+			Extera::Md3::CurrentUiStylePreset(),
+			isRu);
+	});
 
 	builder.addSkip();
 	builder.card([&] {
+		builder.addButton({
+			.id = u"extera/ui_style_preset"_q,
+			.title = tr::lng_molten_ui_preset(),
+			.icon = { &st::menuIconPalette },
+			.label = std::move(presetLabel),
+			.onClick = [=] {
+				if (controller) {
+					Extera::Md3::ShowUiStylePresetBox(controller);
+				}
+			},
+			.keywords = { u"preset"_q, u"style"_q, u"classic"_q, u"md3"_q, u"material"_q, u"glass"_q, u"liquid"_q },
+		});
 		builder.addButton({
 			.id = u"extera/md3"_q,
 			.title = tr::lng_exd_md3_title(),
@@ -2435,13 +2562,8 @@ void PartAppearance0(SectionBuilder &builder) {
 					Extera::Md3::ShowSettingsBox(controller);
 				}
 			},
-			.keywords = { u"material"_q, u"md3"_q, u"design"_q },
+			.keywords = { u"material"_q, u"md3"_q, u"design"_q, u"switches"_q, u"sliders"_q },
 		});
-		AddToggle(
-			builder,
-			u"md3_progress"_q,
-			tr::lng_exd_md3_progress(),
-			{ u"md3"_q, u"progress"_q });
 	});
 	AddAbout(builder, tr::lng_exd_md3_about());
 
@@ -2587,26 +2709,36 @@ void PartAppearance4(SectionBuilder &builder) {
 					Extera::Md3::ShowMonetColorBox(controller);
 				}
 			},
-			.keywords = { u"monet"_q, u"accent"_q, u"color"_q, u"palette"_q },
+			.keywords = { u"monet"_q, u"accent"_q, u"color"_q, u"palette"_q, u"seed"_q, u"tonal"_q },
 		});
+		AddToggle(
+			builder,
+			u"monet_true_amoled"_q,
+			tr::lng_molten_monet_true_amoled(),
+			{ u"monet"_q, u"amoled"_q, u"oled"_q, u"black"_q, u"dark"_q });
+		AddChoice(
+			builder,
+			u"monet_contrast_level"_q,
+			tr::lng_molten_monet_contrast,
+			{
+				&tr::lng_molten_monet_contrast_standard,
+				&tr::lng_molten_monet_contrast_medium,
+				&tr::lng_molten_monet_contrast_high,
+			},
+			{ u"monet"_q, u"contrast"_q, u"wcag"_q, u"accessibility"_q });
 		AddToggle(
 			builder,
 			u"custom_chat_themes"_q,
 			tr::lng_extera_custom_themes());
-		AddToggle(
-			builder,
-			u"colored_text"_q,
-			rpl::single(u"Colored Text (tg://color)"_q),
-			{ u"molten"_q, u"color"_q, u"text"_q });
 	});
 	AddAbout(builder, tr::lng_exd_monet_color_about());
 
 	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(u"MoltenGram Visuals & Glass"_q));
+	builder.addSubsectionTitle(tr::lng_molten_visuals_glass_section());
 	builder.card([&] {
 		builder.addButton({
 			.id = u"extera/molten_avatar_shapes"_q,
-			.title = rpl::single(u"MD3 Expressive Avatar Shapes (44 shapes)"_q),
+			.title = tr::lng_molten_avatar_shapes(),
 			.st = &st::settingsButtonNoIcon,
 			.onClick = [=] {
 				if (controller) {
@@ -2618,34 +2750,30 @@ void PartAppearance4(SectionBuilder &builder) {
 		AddToggle(
 			builder,
 			u"md3_media_carousel"_q,
-			rpl::single(u"MD3 Media Carousel for Albums"_q),
-			{ u"molten"_q, u"carousel"_q, u"album"_q, u"media"_q });
+			tr::lng_molten_media_carousel(),
+			{ u"molten"_q, u"carousel"_q, u"album"_q, u"media"_q },
+			tr::lng_molten_media_carousel_about());
 		builder.addButton({
 			.id = u"extera/molten_glass_bubbles"_q,
-			.title = rpl::single(u"Frosted / Liquid Glass Bubbles"_q),
+			.title = tr::lng_molten_liquid_glass(),
 			.st = &st::settingsButtonNoIcon,
 			.onClick = [=] {
 				if (controller) {
-					Extera::GlassBubbles::ShowSettingsBox(controller);
+					Extera::Md3::ShowLiquidGlassBox(controller);
 				}
 			},
-			.keywords = { u"molten"_q, u"glass"_q, u"bubble"_q, u"frosted"_q },
+			.keywords = { u"molten"_q, u"liquid"_q, u"glass"_q, u"blur"_q, u"refraction"_q, u"bubble"_q, u"frosted"_q },
 		});
 		AddToggle(
 			builder,
+			u"glass_enabled"_q,
+			tr::lng_molten_glass_enabled(),
+			{ u"molten"_q, u"liquid"_q, u"glass"_q, u"blur"_q });
+		AddToggle(
+			builder,
 			u"glass_messages"_q,
-			rpl::single(u"Glass Message Bubbles"_q),
-			{ u"molten"_q, u"glass"_q, u"messages"_q });
-		AddToggle(
-			builder,
-			u"player_wavy_seekbar"_q,
-			rpl::single(u"Wavy MD3 Player Seekbar"_q),
-			{ u"molten"_q, u"player"_q, u"wavy"_q, u"seekbar"_q });
-		AddToggle(
-			builder,
-			u"player_online_cover"_q,
-			rpl::single(u"Fetch Online Cover Art"_q),
-			{ u"molten"_q, u"player"_q, u"cover"_q, u"music"_q });
+			tr::lng_molten_glass_messages(),
+			{ u"molten"_q, u"glass"_q, u"messages"_q, u"bubbles"_q });
 		AddToggle(
 			builder,
 			u"exd_profile_music_card"_q,
@@ -2654,7 +2782,7 @@ void PartAppearance4(SectionBuilder &builder) {
 	});
 
 	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(u"Typography & Emojis"_q));
+	builder.addSubsectionTitle(tr::lng_molten_typography_emojis_section());
 	builder.card([&] {
 		const auto settings = &Core::App().settings();
 		AddCoreToggle(
@@ -2681,13 +2809,7 @@ void PartAppearance4(SectionBuilder &builder) {
 			builder,
 			u"system_emoji"_q,
 			tr::lng_extera_system_emoji());
-		AddToggle(
-			builder,
-			u"noto_animated_emoji"_q,
-			tr::lng_exd_noto_emoji(),
-			{ u"noto"_q, u"emoji"_q, u"animated"_q });
 	});
-	AddAbout(builder, tr::lng_exd_noto_emoji_about());
 }
 
 void PartChats0(SectionBuilder &builder) {
@@ -2841,7 +2963,7 @@ void PartChats2(SectionBuilder &builder) {
 }
 
 void PartChats3(SectionBuilder &builder) {
-	[[maybe_unused]] const auto actions = std::vector<const Phrase*>{
+	const auto actions = std::vector<const Phrase*>{
 		&tr::lng_extera_action_reply,
 		&tr::lng_extera_action_reaction,
 		&tr::lng_extera_action_edit,
@@ -2851,18 +2973,8 @@ void PartChats3(SectionBuilder &builder) {
 	};
 
 	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_extera_gestures());
+	builder.addSubsectionTitle(tr::lng_molten_right_click_section());
 	builder.card([&] {
-		AddChoice(
-			builder,
-			u"double_click_incoming"_q,
-			tr::lng_extera_double_click_incoming,
-			actions);
-		AddChoice(
-			builder,
-			u"double_click_outgoing"_q,
-			tr::lng_extera_double_click_outgoing,
-			actions);
 		AddChoice(
 			builder,
 			u"right_click_incoming"_q,
@@ -2873,29 +2985,11 @@ void PartChats3(SectionBuilder &builder) {
 			u"right_click_outgoing"_q,
 			tr::lng_exd_right_click_outgoing,
 			actions);
-		AddLivePreview(
-			builder,
-			[] {
-				return st::exteraPreviewBubble * 2
-					+ st::exteraPreviewSkip * 3;
-			},
-			[=](QPainter &p, QRect frame) {
-				PaintGesturesPreview(p, frame, actions);
-			},
-			{ u"double_click_incoming"_q, u"double_click_outgoing"_q });
 	});
-	AddAbout(builder, tr::lng_extera_double_tap_about());
 }
 
 void PartChats4(SectionBuilder &builder) {
-	[[maybe_unused]] const auto actions = std::vector<const Phrase*>{
-		&tr::lng_extera_action_reply,
-		&tr::lng_extera_action_reaction,
-		&tr::lng_extera_action_edit,
-		&tr::lng_extera_action_copy,
-		&tr::lng_extera_action_forward,
-		&tr::lng_extera_action_none,
-	};
+	[[maybe_unused]] const auto controller = builder.controller();
 
 	builder.addSkip();
 	builder.addSubsectionTitle(tr::lng_extera_chats_section());
@@ -2918,6 +3012,16 @@ void PartChats4(SectionBuilder &builder) {
 				&tr::lng_exd_round_size_medium,
 				&tr::lng_exd_round_size_large,
 			});
+		AddChoice(
+			builder,
+			u"delete_animation_style"_q,
+			tr::lng_molten_delete_anim,
+			{
+				&tr::lng_molten_delete_anim_off,
+				&tr::lng_molten_delete_anim_spring,
+				&tr::lng_molten_delete_anim_dissolve,
+			},
+			{ u"delete"_q, u"animation"_q, u"spring"_q, u"dissolve"_q, u"md3"_q });
 		AddSwitchGroup(
 			builder,
 			u"wide_posts_group"_q,
@@ -2926,6 +3030,27 @@ void PartChats4(SectionBuilder &builder) {
 				{ u"feed_wide_posts"_q, &tr::lng_extera_wide_feed },
 				{ u"wide_posts"_q, &tr::lng_extera_wide_channels },
 			});
+		AddToggle(
+			builder,
+			u"feed_subscriptions_only"_q,
+			tr::lng_molten_feed_subscriptions_only(),
+			{ u"feed"_q, u"channels"_q, u"subscriptions"_q });
+		AddToggle(
+			builder,
+			u"feed_hide_avatars"_q,
+			tr::lng_molten_feed_hide_avatars(),
+			{ u"feed"_q, u"channels"_q, u"avatar"_q, u"hide"_q });
+		builder.addButton({
+			.id = u"extera/molten_feed_settings"_q,
+			.title = tr::lng_molten_feed_settings(),
+			.st = &st::settingsButtonNoIcon,
+			.onClick = [=] {
+				if (controller) {
+					Extera::ShowFeedSettings(controller);
+				}
+			},
+			.keywords = { u"feed"_q, u"channels"_q, u"news"_q, u"categories"_q },
+		});
 		AddToggle(
 			builder,
 			u"disable_telegram_ai"_q,
@@ -3018,10 +3143,6 @@ void PartChats5(SectionBuilder &builder) {
 			builder,
 			u"disable_colorful_replies"_q,
 			tr::lng_exd_disable_colorful_replies());
-		AddToggle(
-			builder,
-			u"translucent_deleted"_q,
-			tr::lng_exd_translucent_deleted());
 		AddToggle(
 			builder,
 			u"online_indicator"_q,
@@ -3536,13 +3657,24 @@ void PartOther2(SectionBuilder &builder) {
 			.title = tr::lng_exd_refresh_badges(),
 			.icon = { &st::menuIconRestore },
 			.onClick = [=] {
-				Extera::RefreshBadges();
-				if (controller) {
-					controller->showToast(
-						tr::lng_exd_refresh_badges_done(tr::now));
-				}
+				Extera::PluginTrust::Refresh();
+				const auto weak = controller
+					? base::make_weak(controller)
+					: base::weak_ptr<Window::SessionController>();
+				Extera::RefreshBadges([=](bool ok) {
+					if (!weak) {
+						return;
+					}
+					crl::on_main(weak, [=] {
+						if (const auto strong = weak.get()) {
+							strong->showToast(ok
+								? tr::lng_exd_refresh_badges_done(tr::now)
+								: tr::lng_exd_refresh_badges_failed(tr::now));
+						}
+					});
+				});
 			},
-			.keywords = { u"badges"_q, u"refresh"_q },
+			.keywords = { u"badges"_q, u"refresh"_q, u"trusted"_q, u"altsquad"_q },
 		});
 		builder.addButton({
 			.id = u"extera/changelog"_q,
@@ -3570,25 +3702,39 @@ void PartOther2(SectionBuilder &builder) {
 
 void PartOther3(SectionBuilder &builder) {
 	[[maybe_unused]] const auto controller = builder.controller();
+	const auto includeSecrets = std::make_shared<bool>(false);
 
 	builder.addSkip();
 	builder.addSubsectionTitle(tr::lng_extera_backup());
 	builder.card([&] {
+		if (const auto secretsBtn = builder.addButton({
+				.id = u"extera/export_include_secrets"_q,
+				.title = tr::lng_molten_export_include_secrets(),
+				.st = &st::settingsButtonNoIcon,
+				.toggled = rpl::single(false),
+				.keywords = { u"backup"_q, u"export"_q, u"secrets"_q, u"keys"_q, u"tokens"_q },
+			})) {
+			secretsBtn->toggledValue(
+			) | rpl::on_next([=](bool value) {
+				*includeSecrets = value;
+			}, secretsBtn->lifetime());
+		}
 		builder.addButton({
 			.id = u"extera/export"_q,
 			.title = tr::lng_extera_export(),
 			.icon = { &st::exteraIconExport },
 			.onClick = [=] {
 				const auto weak = base::make_weak(controller);
+				const auto withSecrets = *includeSecrets;
 				FileDialog::GetWritePath(
 					Core::App().getFileDialogParent(),
 					tr::lng_extera_export(tr::now),
 					u"JSON (*.json)"_q,
-					u"extera-settings.json"_q,
+					u"moltengram-settings.json"_q,
 					[=](QString &&path) {
 						auto file = QFile(path);
 						if (file.open(QIODevice::WriteOnly)) {
-							file.write(Config().exportJson());
+							file.write(Config().exportJson(withSecrets));
 							if (const auto strong = weak.get()) {
 								strong->showToast(
 									tr::lng_extera_exported(tr::now));
@@ -3596,6 +3742,7 @@ void PartOther3(SectionBuilder &builder) {
 						}
 					});
 			},
+			.keywords = { u"backup"_q, u"export"_q, u"json"_q, u"settings"_q },
 		});
 		builder.addButton({
 			.id = u"extera/import"_q,
@@ -3623,6 +3770,7 @@ void PartOther3(SectionBuilder &builder) {
 						}
 					});
 			},
+			.keywords = { u"backup"_q, u"import"_q, u"restore"_q, u"android"_q, u"exteraless"_q, u"json"_q },
 		});
 		builder.addButton({
 			.id = u"extera/reset"_q,
@@ -3642,8 +3790,10 @@ void PartOther3(SectionBuilder &builder) {
 					.confirmStyle = &st::attentionBoxButton,
 				}));
 			},
+			.keywords = { u"reset"_q, u"defaults"_q, u"backup"_q },
 		});
 	});
+	AddAbout(builder, tr::lng_molten_import_android_hint());
 }
 
 void PartMain2(SectionBuilder &builder) {
@@ -3656,8 +3806,8 @@ void PartMain2(SectionBuilder &builder) {
 			builder,
 			u"developer"_q,
 			tr::lng_extera_port_developer(),
-			u"MoltenSt4r"_q,
-			u"https://github.com/MoltenSt4r"_q,
+			u"AltSquad"_q,
+			u"https://github.com/AltSquad/MoltenGram-Desktop"_q,
 			{ &st::exteraIconDeveloper });
 		AddLink(
 			builder,
@@ -3890,6 +4040,82 @@ struct SearchMatch {
 	return parts.join(u" › "_q);
 }
 
+[[nodiscard]] bool OpenSubDialogById(
+		not_null<Window::SessionController*> controller,
+		const QString &id) {
+	if (id == u"extera/sub/ui_style_preset"_q) {
+		Extera::Md3::ShowUiStylePresetBox(controller);
+		return true;
+	} else if (id == u"extera/sub/liquid_glass"_q) {
+		Extera::Md3::ShowLiquidGlassBox(controller);
+		return true;
+	} else if (id == u"extera/sub/monet_palette"_q) {
+		Extera::Md3::ShowMonetColorBox(controller);
+		return true;
+	} else if (id == u"extera/sub/md3_controls"_q) {
+		Extera::Md3::ShowSettingsBox(controller);
+		return true;
+	} else if (id == u"extera/sub/avatar_shapes"_q) {
+		Extera::AvatarShapes::ShowSettingsBox(controller);
+		return true;
+	} else if (id == u"extera/sub/pillstack"_q) {
+		Extera::PillStack::ShowSettingsBox(controller);
+		return true;
+	} else if (id == u"extera/sub/full_player"_q) {
+		Extera::FullPlayer::ShowSettingsBox(controller);
+		return true;
+	} else if (id == u"extera/sub/voice_changer"_q) {
+		Extera::VoiceChanger::ShowSettingsBox(controller);
+		return true;
+	} else if (id == u"extera/sub/device_spoof"_q) {
+		Extera::DeviceSpoof::ShowSettingsBox(controller);
+		return true;
+	} else if (id == u"extera/sub/nowplaying"_q) {
+		Extera::NowPlaying::ShowSettingsBox(controller);
+		return true;
+	} else if (id == u"extera/sub/songrec"_q) {
+		Extera::SongRec::ShowSettingsBox(controller);
+		return true;
+	} else if (id == u"extera/sub/chat_extras"_q) {
+		Extera::ChatExtras::ShowSettingsBox(controller);
+		return true;
+	} else if (id == u"extera/sub/custom_commands"_q) {
+		Extera::MoltenCommands::ShowSettingsBox(controller);
+		return true;
+	} else if (id == u"extera/sub/qr_code"_q) {
+		Extera::QrGenerator::ShowQrShareBox(controller, QString());
+		return true;
+	} else if (id == u"extera/sub/feed"_q) {
+		Extera::ShowFeedSettings(controller);
+		return true;
+	} else if (id == u"extera/sub/streamer"_q) {
+		Extera::Streamer::ShowSettings(controller);
+		return true;
+	} else if (id == u"extera/sub/profile_styling"_q) {
+		Extera::MoltenBotSync::ShowProfileStylingBox(controller);
+		return true;
+	} else if (id == u"extera/sub/plugin_sandbox"_q) {
+		Extera::Plugins::ShowGuardLevelBox(controller);
+		return true;
+	}
+	return false;
+}
+
+void AddSearchOnlyEntry(
+		SectionBuilder &builder,
+		const QString &id,
+		rpl::producer<QString> title,
+		QStringList keywords) {
+	if (builder.container()) {
+		return;
+	}
+	builder.addControl({
+		.id = id,
+		.title = std::move(title),
+		.keywords = std::move(keywords),
+	});
+}
+
 void FillSearchResults(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller,
@@ -3913,7 +4139,15 @@ void FillSearchResults(
 		}
 	}
 	ranges::stable_sort(matches, ranges::greater(), &SearchMatch::score);
-	if (matches.empty()) {
+	auto seenIds = base::flat_set<QString>();
+	auto uniqueMatches = std::vector<SearchMatch>();
+	uniqueMatches.reserve(matches.size());
+	for (auto &match : matches) {
+		if (seenIds.emplace(match.entry.id).second) {
+			uniqueMatches.push_back(std::move(match));
+		}
+	}
+	if (uniqueMatches.empty()) {
 		container->add(
 			object_ptr<Ui::FlatLabel>(
 				container,
@@ -3922,12 +4156,30 @@ void FillSearchResults(
 			st::settingsSearchNoResultsPadding);
 	}
 	const auto &st = st::exteraButtonWithSubtitle;
-	for (const auto &match : matches | ranges::views::take(40)) {
+	for (const auto &match : uniqueMatches | ranges::views::take(40)) {
 		const auto entry = match.entry;
 		const auto key = entry.id.startsWith(u"extera/"_q)
 			? entry.id.mid(7)
 			: QString();
-		const auto toggle = !key.isEmpty() && Extera::IsBoolKey(key);
+		const auto isSubDialog = entry.id.startsWith(u"extera/sub/"_q);
+		const auto isCoreTranslateBtn = (key == u"translate_button"_q);
+		const auto isCoreTranslateChats = (key == u"translate_chats"_q);
+		const auto isWsProxy = (key == u"ws_proxy"_q);
+		const auto isSpecialNonBool = isSubDialog
+			|| (key == u"wide_posts_group"_q)
+			|| (key == u"system_fonts"_q)
+			|| (key == u"export_include_secrets"_q)
+			|| (key == u"message_menu"_q);
+		const auto isExteraBool = !key.isEmpty()
+			&& !isSpecialNonBool
+			&& !isCoreTranslateBtn
+			&& !isCoreTranslateChats
+			&& !isWsProxy
+			&& Extera::IsBoolKey(key);
+		const auto toggle = isExteraBool
+			|| isCoreTranslateBtn
+			|| isCoreTranslateChats
+			|| isWsProxy;
 		const auto button = container->add(object_ptr<Ui::SettingsButton>(
 			container,
 			rpl::single(QString()),
@@ -3957,15 +4209,53 @@ void FillSearchResults(
 				st.padding.left(),
 				st.padding.top() + st.height + st::exteraSubtitleSkip);
 		}, button->lifetime());
-		if (toggle) {
-			button->toggleOn(rpl::single(Extera::Bool(key)));
+		if (isCoreTranslateBtn) {
+			const auto core = &Core::App().settings();
+			button->toggleOn(rpl::single(core->translateButtonEnabled()));
 			button->toggledChanges(
 			) | rpl::on_next([=](bool value) {
+				if (core->translateButtonEnabled() != value) {
+					core->setTranslateButtonEnabled(value);
+					Core::App().saveSettingsDelayed();
+				}
+			}, button->lifetime());
+		} else if (isCoreTranslateChats) {
+			const auto core = &Core::App().settings();
+			button->toggleOn(rpl::single(core->translateChatEnabled()));
+			button->toggledChanges(
+			) | rpl::on_next([=](bool value) {
+				if (core->translateChatEnabled() != value) {
+					core->setTranslateChatEnabled(value);
+					Core::App().saveSettingsDelayed();
+				}
+			}, button->lifetime());
+		} else if (isWsProxy) {
+			button->toggleOn(rpl::single(Extera::WsProxy::Enabled()));
+			button->toggledChanges(
+			) | rpl::on_next([=](bool value) {
+				if (Extera::WsProxy::Enabled() != value) {
+					Extera::WsProxy::SetEnabled(value);
+				}
+			}, button->lifetime());
+		} else if (isExteraBool) {
+			button->toggleOn(Extera::Config::Instance().boolChanges(key));
+			button->toggledChanges(
+			) | rpl::on_next([=](bool value) {
+				if (Extera::Bool(key) == value) {
+					return;
+				}
 				Extera::Config::Instance().setBool(key, value);
+				if (key == u"molten_bot_profile_sync"_q) {
+					Extera::MoltenProfile::ResyncSelfMetadata(
+						&controller->session());
+				}
 			}, button->lifetime());
 		} else {
 			button->setClickedCallback([=] {
 				crl::on_main(controller, [=] {
+					if (isSubDialog && OpenSubDialogById(controller, entry.id)) {
+						return;
+					}
 					controller->setHighlightControlId(entry.id);
 					if (showOther) {
 						showOther(entry.section);
@@ -4064,9 +4354,7 @@ void AddCategoryGrid(SectionBuilder &builder) {
 		const auto cards = std::make_shared<std::vector<CategoryCard>>(
 			std::vector<CategoryCard>{
 			{ [] { return tr::lng_extera_general(); },
-				[]() -> rpl::producer<QString> {
-					return rpl::single(u"Profile, spoofing, archive & performance"_q);
-				},
+				[] { return tr::lng_molten_cat_general_about(); },
 				&st::menuIconSettings,
 				ExteraGeneralId,
 				QColor(0x3A, 0x9B, 0xF0) },
@@ -4086,23 +4374,17 @@ void AddCategoryGrid(SectionBuilder &builder) {
 				ExteraPrivacyId,
 				QColor(0x5B, 0x6B, 0xE8) },
 			{ [] { return tr::lng_extera_nav_title(); },
-				[]() -> rpl::producer<QString> {
-					return rpl::single(u"PillStack badges & drawer navigation"_q);
-				},
+				[] { return tr::lng_molten_cat_nav_about(); },
 				&st::menuIconReorder,
 				ExteraNavigationId,
 				QColor(0xF0, 0x8A, 0x3A) },
 			{ [] { return tr::lng_extera_ai_chat(); },
-				[]() -> rpl::producer<QString> {
-					return rpl::single(u"AI assistant, models & generation"_q);
-				},
+				[] { return tr::lng_molten_cat_ai_about(); },
 				&st::exdMenuIconAi,
 				ExteraAiChatId,
 				QColor(0xE2, 0x55, 0x7B) },
 			{ [] { return tr::lng_extera_other(); },
-				[]() -> rpl::producer<QString> {
-					return rpl::single(u"Media, playlists, backup, updates & tools"_q);
-				},
+				[] { return tr::lng_molten_cat_other_about(); },
 				&st::exteraIconOther,
 				ExteraOtherId,
 				QColor(0x3C, 0xB3, 0x71) },
@@ -4496,6 +4778,11 @@ void BuildPluginsEngine(SectionBuilder &builder) {
 
 	PartPluginsSecurity(builder);
 	PartPluginsGuard(builder);
+	AddSearchOnlyEntry(
+		builder,
+		u"extera/sub/plugin_sandbox"_q,
+		tr::lng_molten_search_plugin_sandbox(),
+		{ u"plugin"_q, u"sandbox"_q, u"guard"_q, u"security"_q, u"safe"_q, u"trusted"_q, u"sha256"_q, u"audit"_q });
 	PartPluginsSdk(builder);
 	PartPluginsPort(builder);
 	builder.addSkip();
@@ -4506,7 +4793,7 @@ void BuildPluginsEngine(SectionBuilder &builder) {
 			u"plugins_docs"_q,
 			tr::lng_extera_plugins_docs(),
 			QString(),
-			u"https://github.com/MoltenSt4r/MoltenGram-Desktop/tree/main/docs/sdk"_q,
+			u"https://github.com/AltSquad/MoltenGram-Desktop/tree/main/docs/sdk"_q,
 			{ &st::menuIconFaq });
 		for (const auto &source : Extera::PluginTrust::Sources()) {
 			if (source.id == 2189715950ULL
@@ -4640,7 +4927,7 @@ void BuildAiChat(SectionBuilder &builder) {
 		});
 		builder.addButton({
 			.id = u"extera/ai_config"_q,
-			.title = rpl::single(u"AI Model & Endpoint Settings"_q),
+			.title = tr::lng_molten_ai_model_settings(),
 			.icon = { &st::menuIconSettings },
 			.label = Config().stringChanges(
 				u"ai_chat_custom_model"_q
@@ -4733,6 +5020,16 @@ void BuildGeneral(SectionBuilder &builder) {
 		PartGeneral5(builder);
 		PartGeneral1(builder);
 		PartPremium(builder);
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/device_spoof"_q,
+			tr::lng_molten_device_spoof(),
+			{ u"spoof"_q, u"preset"_q, u"model"_q, u"sys_ver"_q, u"app_ver"_q, u"session"_q });
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/profile_styling"_q,
+			tr::lng_molten_profile_styling(),
+			{ u"companion"_q, u"bot"_q, u"emoji"_q, u"status"_q, u"color"_q, u"metadata"_q });
 	});
 }
 
@@ -4743,6 +5040,31 @@ void BuildAppearance(SectionBuilder &builder) {
 		PartAppearance3(builder);
 		PartAppearance2(builder);
 		PartAppearance1(builder);
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/ui_style_preset"_q,
+			tr::lng_molten_ui_preset(),
+			{ u"classic"_q, u"telegram"_q, u"md3"_q, u"expressive"_q, u"liquid"_q, u"glass"_q, u"custom"_q, u"preset"_q, u"disable"_q });
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/liquid_glass"_q,
+			tr::lng_molten_liquid_glass(),
+			{ u"blur"_q, u"opacity"_q, u"refraction"_q, u"dispersion"_q, u"rim"_q, u"highlight"_q, u"shadow"_q, u"vibrancy"_q, u"tint"_q, u"frosted"_q });
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/monet_palette"_q,
+			tr::lng_molten_search_monet_palette(),
+			{ u"monet"_q, u"tonal"_q, u"vibrant"_q, u"expressive"_q, u"rainbow"_q, u"monochrome"_q, u"fidelity"_q, u"seed"_q, u"hex"_q, u"amoled"_q, u"contrast"_q });
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/md3_controls"_q,
+			tr::lng_molten_search_md3_controls(),
+			{ u"switches"_q, u"muted"_q, u"sliders"_q, u"google"_q, u"sans"_q, u"grouped"_q, u"floating"_q, u"drawer"_q, u"corners"_q, u"rounded"_q, u"selection"_q, u"icons"_q });
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/avatar_shapes"_q,
+			tr::lng_molten_avatar_shapes(),
+			{ u"avatar"_q, u"shapes"_q, u"users"_q, u"bots"_q, u"groups"_q, u"channels"_q, u"squircle"_q, u"cookie"_q });
 	});
 }
 
@@ -4757,12 +5079,47 @@ void BuildChats(SectionBuilder &builder) {
 		PartChats6(builder);
 		PartChats7(builder);
 		PartChats2(builder);
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/full_player"_q,
+			tr::lng_molten_player_full_settings(),
+			{ u"player"_q, u"cover"_q, u"lyrics"_q, u"lrclib"_q, u"wavy"_q, u"amplitude"_q, u"thickness"_q, u"indicator"_q, u"speed"_q, u"sleep"_q, u"swipe"_q });
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/voice_changer"_q,
+			tr::lng_molten_voice_settings(),
+			{ u"voice"_q, u"pitch"_q, u"tempo"_q, u"robot"_q, u"echo"_q, u"reverb"_q, u"telephone"_q, u"glitch"_q, u"bitcrush"_q, u"helium"_q, u"bass"_q });
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/songrec"_q,
+			tr::lng_molten_songrec_settings(),
+			{ u"songrec"_q, u"shazam"_q, u"audd"_q, u"fingerprint"_q, u"recognize"_q, u"artwork"_q });
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/chat_extras"_q,
+			tr::lng_molten_gestures_configure(),
+			{ u"doubletap"_q, u"reaction"_q, u"deleted"_q, u"quote"_q, u"retained"_q, u"clear"_q });
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/custom_commands"_q,
+			tr::lng_molten_commands_prefixes(),
+			{ u"command"_q, u"prefix"_q, u"prefixes"_q, u"macro"_q, u"template"_q, u"slash"_q, u"autocomplete"_q });
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/feed"_q,
+			tr::lng_molten_feed_settings(),
+			{ u"feed"_q, u"channels"_q, u"subscriptions"_q, u"archived"_q, u"unread"_q, u"categories"_q, u"avatars"_q });
 	});
 }
 
 void BuildNavigation(SectionBuilder &builder) {
 	AddCategorySearch(builder, { ExteraNavigationId() }, [&] {
 		PartPillStack(builder);
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/pillstack"_q,
+			tr::lng_molten_pillstack_setup(),
+			{ u"pillstack"_q, u"city"_q, u"location"_q, u"weather"_q, u"tickers"_q, u"btc"_q, u"ton"_q, u"eth"_q, u"ping"_q, u"ram"_q, u"speed"_q });
 		builder.addSkip();
 		builder.addSubsectionTitle(tr::lng_extera_nav_title());
 		builder.add([=](const WidgetContext &ctx) {
@@ -4879,12 +5236,13 @@ void PartAyuInner(SectionBuilder &builder) {
 		AddToggle(
 			builder,
 			u"molten_deleted_reply_quote"_q,
-			rpl::single(u"Preserve Deleted Reply Quotes"_q),
-			{ u"deleted"_q, u"quote"_q, u"reply"_q, u"retention"_q });
+			tr::lng_molten_deleted_quote(),
+			{ u"deleted"_q, u"quote"_q, u"reply"_q, u"retention"_q },
+			tr::lng_molten_deleted_quote_about());
 		AddToggle(
 			builder,
 			u"molten_reply_to_deleted_as_quote"_q,
-			rpl::single(u"Quote Deleted Messages in New Replies"_q),
+			tr::lng_molten_reply_to_deleted(),
 			{ u"deleted"_q, u"quote"_q, u"reply"_q, u"rewrite"_q });
 		AddToggle(
 			builder,
@@ -5022,7 +5380,6 @@ void PartAyuInner(SectionBuilder &builder) {
 
 void PartPremium(SectionBuilder &builder) {
 	const auto controller = builder.controller();
-	const auto settings = &Core::App().settings();
 	builder.addSkip();
 	builder.addSubsectionTitle(tr::lng_exd_premium_title());
 	builder.card([&] {
@@ -5045,12 +5402,6 @@ void PartPremium(SectionBuilder &builder) {
 			{ u"premium"_q, u"emoji"_q },
 			tr::lng_extera_local_premium_about(),
 			true);
-		AddCoreToggle(
-			builder,
-			u"premium_translate_chats"_q,
-			tr::lng_exd_premium_translate(),
-			[=] { return settings->translateChatEnabled(); },
-			[=](bool v) { settings->setTranslateChatEnabled(v); });
 		AddChoice(
 			builder,
 			u"transcribe_provider"_q,
@@ -5087,6 +5438,11 @@ void BuildPrivacy(SectionBuilder &builder) {
 		PartGeneral6(builder);
 		PartPrivacySecurity(builder);
 		PartAyu(builder);
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/streamer"_q,
+			tr::lng_molten_search_streamer(),
+			{ u"streamer"_q, u"obs"_q, u"hotkey"_q, u"screenshot"_q, u"mask"_q, u"blur"_q, u"hide"_q, u"preset"_q });
 	});
 }
 
@@ -5397,6 +5753,17 @@ void PartOtherSync(SectionBuilder &builder) {
 
 void BuildOther(SectionBuilder &builder) {
 	if (!builder.controller()) {
+		PartOtherMedia(builder);
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/nowplaying"_q,
+			tr::lng_molten_nowplaying(),
+			{ u"lastfm"_q, u"api"_q, u"secret"_q, u"scrobble"_q, u"bio"_q, u"music"_q, u"status"_q });
+		AddSearchOnlyEntry(
+			builder,
+			u"extera/sub/qr_code"_q,
+			tr::lng_molten_qr_custom(),
+			{ u"qr"_q, u"squircle"_q, u"dots"_q, u"card"_q, u"logo"_q, u"share"_q });
 		return;
 	}
 	AddCategorySearch(builder, {
