@@ -2656,7 +2656,7 @@ void View::contextMenuEvent(QContextMenuEvent *e) {
 	_pluginMenu->addAction(
 		isRu ? u"Скорость воспроизведения"_q : u"Cycle Playback Speed"_q,
 		[=] { cyclePlaybackSpeed(); },
-		&st::menuIconSpeed);
+		&st::playerSpeedNormal);
 	_pluginMenu->addAction(
 		isRu ? u"Таймер сна"_q : u"Cycle Sleep Timer"_q,
 		[=] { cycleSleepTimer(); },
@@ -2768,20 +2768,22 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				st::normalFont->spacew * 2,
 				st::settingsScaleLabel.style.font->width(fmt(maxVal)),
 				true);
+			const auto label = sw.label;
+			const auto slider = sw.slider;
 			row->add(std::move(sw.widget), st::settingsBigScalePadding);
 			const auto cur = ConfigIntClamped(key, def, minVal, maxVal);
-			sw.slider->setMaterialStyle(Extera::Md3::Sliders());
-			sw.label->setText(fmt(cur));
-			sw.slider->setPseudoDiscrete(
+			slider->setMaterialStyle(Extera::Md3::Sliders());
+			label->setText(fmt(cur));
+			slider->setPseudoDiscrete(
 				maxVal - minVal + 1,
 				[=](int i) { return minVal + i; },
 				cur,
 				[=](int v) {
-					sw.label->setText(fmt(v));
+					label->setText(fmt(v));
 					Extera::Config::Instance().setInt(key, v);
 				},
 				[=](int v) {
-					sw.label->setText(fmt(v));
+					label->setText(fmt(v));
 					Extera::Config::Instance().setInt(key, v);
 				});
 		};

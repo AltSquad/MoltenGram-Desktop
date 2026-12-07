@@ -946,11 +946,11 @@ void HandlePosixCrashSignal(int sig) {
 	}
 	struct sigaction sa = {};
 	sa.sa_handler = SIG_DFL;
-	::sigemptyset(&sa.sa_mask);
+	sigemptyset(&sa.sa_mask);
 	::sigaction(sig, &sa, nullptr);
 	sigset_t unblock;
-	::sigemptyset(&unblock);
-	::sigaddset(&unblock, sig);
+	sigemptyset(&unblock);
+	sigaddset(&unblock, sig);
 	::sigprocmask(SIG_UNBLOCK, &unblock, nullptr);
 	::raise(sig);
 }
@@ -977,7 +977,7 @@ void InstallCrashDumps(const QString &folder) {
 #endif
 	struct sigaction sa = {};
 	sa.sa_handler = HandlePosixCrashSignal;
-	::sigemptyset(&sa.sa_mask);
+	sigemptyset(&sa.sa_mask);
 	sa.sa_flags = SA_RESETHAND;
 	for (const int sig : { SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL }) {
 		::sigaction(sig, &sa, nullptr);

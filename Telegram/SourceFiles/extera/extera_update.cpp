@@ -6,6 +6,7 @@
 #include "core/version.h"
 #include "extera/extera_config.h"
 #include "lang/lang_instance.h"
+#include "lang/lang_keys.h"
 #include "settings.h"
 #include "ui/basic_click_handlers.h"
 
@@ -78,7 +79,7 @@ State &Instance() {
 }
 
 [[nodiscard]] bool IsRussianUi() {
-	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(
+	return Lang::LanguageIdOrDefault(Lang::GetInstance().id()).startsWith(
 		u"ru"_q,
 		Qt::CaseInsensitive);
 }
