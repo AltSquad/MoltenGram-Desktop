@@ -1965,6 +1965,8 @@ PRIVATE
     extera/molten_avatar_shapes.h
     extera/molten_bot_sync.cpp
     extera/molten_bot_sync.h
+    extera/molten_crash_sanitizer.cpp
+    extera/molten_crash_sanitizer.h
     extera/molten_custom_commands.cpp
     extera/molten_custom_commands.h
     extera/molten_media_carousel.cpp
@@ -3028,10 +3030,12 @@ else()
     if (APPLE)
         add_custom_command(TARGET Telegram POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/extera/python $<TARGET_FILE_DIR:Telegram>/../Resources/python/extera
+            COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/extera/tgws $<TARGET_FILE_DIR:Telegram>/../Resources/python/tgws
         )
     else()
         add_custom_command(TARGET Telegram POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/extera/python $<TARGET_FILE_DIR:Telegram>/python/extera
+            COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/extera/tgws $<TARGET_FILE_DIR:Telegram>/python/tgws
         )
     endif()
 endif()

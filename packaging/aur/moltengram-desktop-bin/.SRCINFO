@@ -2,7 +2,7 @@ pkgbase = moltengram-desktop-bin
 	pkgdesc = Material 3 Expressive Telegram Desktop client with plugins, badges, and audio tools (precompiled binary)
 	pkgver = 7.4.4
 	pkgrel = 1
-	url = https://github.com/MoltenSt4r/MoltenGram-Desktop
+	url = https://github.com/AltSquad/MoltenGram-Desktop
 	arch = x86_64
 	license = GPL-3.0-or-later
 	depends = glibc
@@ -28,7 +28,7 @@ pkgbase = moltengram-desktop-bin
 	conflicts = moltengram-desktop-git
 	options = !strip
 	options = !debug
-	source_x86_64 = MoltenGram-Desktop-linux-x64.7.4.4.tar.gz::https://github.com/MoltenSt4r/MoltenGram-Desktop/releases/download/v7.4.4/MoltenGram-Desktop-linux-x64.7.4.4.tar.gz
+	source_x86_64 = MoltenGram-Desktop-linux-x64.7.4.4.tar.gz::https://github.com/AltSquad/MoltenGram-Desktop/releases/download/v7.4.4/MoltenGram-Desktop-linux-x64.7.4.4.tar.gz
 	sha256sums_x86_64 = SKIP
 
 pkgname = moltengram-desktop-bin

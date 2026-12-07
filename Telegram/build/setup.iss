@@ -1,7 +1,7 @@
 ﻿#define MyAppShortName "MoltenGram Desktop"
 #define MyAppName "MoltenGram Desktop"
-#define MyAppPublisher "MoltenSt4r"
-#define MyAppURL "https://www.moltenstar.space"
+#define MyAppPublisher "AltSquad"
+#define MyAppURL "https://github.com/AltSquad/MoltenGram-Desktop"
 #define MyAppExeName "Telegram.exe"
 #define MyAppId "D492BA24-C5AF-4CC5-8948-654F61BC2F50"
 #define CurrentYear GetDateTimeString('yyyy','','')

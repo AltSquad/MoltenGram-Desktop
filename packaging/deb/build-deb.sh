@@ -66,7 +66,7 @@ cat > "${STAGE}/usr/share/mime/packages/moltengram-plugin.xml" <<'EOF'
 </mime-info>
 EOF
 
-INSTALLED_SIZE="$(du -sk "${STAGE}/opt" | awk '{print $1}')"
+INSTALLED_SIZE="$(du -sk "${STAGE}/opt" "${STAGE}/usr" | awk '{s+=$1} END {print s}')"
 
 cat > "${STAGE}/DEBIAN/control" <<EOF
 Package: moltengram-desktop
@@ -75,10 +75,10 @@ Section: net
 Priority: optional
 Architecture: amd64
 Installed-Size: ${INSTALLED_SIZE}
-Depends: libc6, libglib2.0-0, libdbus-1-3, libfontconfig1, libfreetype6, libx11-6, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, xdg-utils
-Recommends: libgtk-3-0, xdg-desktop-portal
-Maintainer: MoltenGram Team <https://github.com/MoltenSt4r/MoltenGram-Desktop>
-Homepage: https://github.com/MoltenSt4r/MoltenGram-Desktop
+Depends: libc6, libglib2.0-0t64 | libglib2.0-0, libdbus-1-3, libfontconfig1, libfreetype6, libx11-6, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, xdg-utils
+Recommends: libgtk-3-0t64 | libgtk-3-0, xdg-desktop-portal
+Maintainer: MoltenGram Team <maintainers@moltengram.dev>
+Homepage: https://github.com/AltSquad/MoltenGram-Desktop
 Description: Material 3 Expressive Telegram Desktop client
  MoltenGram Desktop is a feature-rich Telegram Desktop client with
  Material 3 Expressive styling, dynamic Monet themes, MoltenGram Badges,
@@ -108,6 +108,9 @@ if command -v update-desktop-database >/dev/null 2>&1; then
 fi
 if command -v update-mime-database >/dev/null 2>&1; then
     update-mime-database /usr/share/mime >/dev/null 2>&1 || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
 fi
 EOF
 chmod 0755 "${STAGE}/DEBIAN/postrm"

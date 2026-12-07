@@ -1,10 +1,10 @@
-# Maintainer: MoltenGram Team <https://github.com/MoltenSt4r/MoltenGram-Desktop>
+# Maintainer: MoltenGram Team <maintainers@moltengram.dev>
 pkgname=moltengram-desktop-bin
 pkgver=7.4.4
 pkgrel=1
 pkgdesc="Material 3 Expressive Telegram Desktop client with plugins, badges, and audio tools (precompiled binary)"
 arch=('x86_64')
-url="https://github.com/MoltenSt4r/MoltenGram-Desktop"
+url="https://github.com/AltSquad/MoltenGram-Desktop"
 license=('GPL-3.0-or-later')
 depends=(
     'glibc'
@@ -34,7 +34,11 @@ options=('!strip' '!debug')
 source_x86_64=(
     "MoltenGram-Desktop-linux-x64.${pkgver}.tar.gz::${url}/releases/download/v${pkgver}/MoltenGram-Desktop-linux-x64.${pkgver}.tar.gz"
 )
-# Updated automatically by .github/workflows/update-aur.yml on release
+# NOTE: v7.4.4 is a pending stable release template matching Telegram/build/version
+# (currently only tag v7.4.4.1 and prerelease 'canary' exist on GitHub).
+# Replace 'SKIP' with the real release SHA-256 before publishing to AUR;
+# .github/workflows/update-aur.yml populates pkgver & sha256sums_x86_64 automatically
+# once the first stable release's Linux build completes.
 sha256sums_x86_64=('SKIP')
 
 package() {

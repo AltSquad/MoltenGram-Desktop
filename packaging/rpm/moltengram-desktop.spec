@@ -2,30 +2,45 @@
 %global __brp_strip %{nil}
 %global __brp_strip_comment_note %{nil}
 %global __brp_strip_static_archive %{nil}
+%global __brp_python_bytecompile %{nil}
+%global __brp_mangle_shebangs %{nil}
 
 Name:           moltengram-desktop
+# NOTE: v7.4.4 is a pending stable release template matching Telegram/build/version
+# (currently only tag v7.4.4.1 and prerelease 'canary' exist on GitHub).
 Version:        7.4.4
 Release:        1%{?dist}
 Summary:        Material 3 Expressive Telegram Desktop client
 License:        GPL-3.0-or-later
-URL:            https://github.com/MoltenSt4r/MoltenGram-Desktop
+URL:            https://github.com/AltSquad/MoltenGram-Desktop
 Source0:        %{url}/releases/download/v%{version}/MoltenGram-Desktop-linux-x64.%{version}.tar.gz
 
 ExclusiveArch:  x86_64
 AutoReqProv:    no
 
 Requires:       glibc
+Requires:       fontconfig
+Requires:       hicolor-icon-theme
+Requires:       xdg-utils
+%if 0%{?suse_version}
+Requires:       libglib-2_0-0
+Requires:       libdbus-1-3
+Requires:       libfreetype6
+Requires:       libX11-6
+Requires:       libxcb1
+Requires:       libxkbcommon0
+Requires:       libxkbcommon-x11-0
+Requires:       libwayland-client0
+%else
 Requires:       glib2
 Requires:       dbus-libs
-Requires:       fontconfig
 Requires:       freetype
-Requires:       hicolor-icon-theme
 Requires:       libX11
 Requires:       libxcb
 Requires:       libxkbcommon
 Requires:       libxkbcommon-x11
 Requires:       wayland-libs-client
-Requires:       xdg-utils
+%endif
 
 %description
 MoltenGram Desktop is an open-source Telegram Desktop client enhanced with
@@ -76,6 +91,7 @@ EOF
 %postun
 /usr/bin/update-desktop-database -q %{_datadir}/applications >/dev/null 2>&1 || :
 /usr/bin/update-mime-database %{_datadir}/mime >/dev/null 2>&1 || :
+/usr/bin/gtk-update-icon-cache -q -t -f %{_datadir}/icons/hicolor >/dev/null 2>&1 || :
 
 %files
 /opt/moltengram-desktop
@@ -85,5 +101,5 @@ EOF
 %{_datadir}/mime/packages/moltengram-plugin.xml
 
 %changelog
-* Sun Dec 06 2026 MoltenGram Team <https://github.com/MoltenSt4r/MoltenGram-Desktop> - 7.4.4-1
-- Initial cross-OS RPM package for MoltenGram Desktop 7.4.4
+* Mon Dec 07 2026 MoltenGram Team <maintainers@moltengram.dev> - 7.4.4-1
+- Initial cross-OS RPM package for MoltenGram Desktop 7.4.4 (AltSquad repo, BRP guards, openSUSE deps)

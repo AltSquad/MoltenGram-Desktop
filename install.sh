@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-REPO="MoltenSt4r/MoltenGram-Desktop"
+REPO="AltSquad/MoltenGram-Desktop"
 ASSUME_YES=0
 OPT_MENU=""
 OPT_TGWS=""
@@ -76,14 +76,17 @@ case "$OS" in
 	Linux)
 		[ "$ARCH" = "x86_64" ] || fail "only x86_64 builds are published for Linux" "для Linux публикуются только сборки x86_64"
 		PATTERN='MoltenGram-Desktop-linux-x64\.[0-9.]*\.tar\.gz'
+		CANARY_PATTERN='MoltenGram-Desktop-linux-x64\.canary\.tar\.gz'
 		[ -n "$PREFIX" ] || PREFIX="$HOME/.local/share/MoltenGram-Desktop/app"
 		DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/MoltenGram-Desktop"
 		;;
 	Darwin)
 		if [ "$ARCH" = "arm64" ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ]; then
 			PATTERN='MoltenGram-Desktop-macos-arm64\.[0-9.]*\.zip'
+			CANARY_PATTERN='MoltenGram-Desktop-macos-arm64\.canary\.zip'
 		else
 			PATTERN='MoltenGram-Desktop-macos-x64\.[0-9.]*\.zip'
+			CANARY_PATTERN='MoltenGram-Desktop-macos-x64\.canary\.zip'
 		fi
 		[ -n "$PREFIX" ] || PREFIX="/Applications"
 		DATA_DIR="$HOME/Library/Application Support/MoltenGram Desktop"
@@ -97,8 +100,14 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
 say "Looking for the latest release..." "Поиск последнего релиза..."
-fetch "https://api.github.com/repos/$REPO/releases/latest" "$TMP/release.json"
+if ! fetch "https://api.github.com/repos/$REPO/releases/latest" "$TMP/release.json" 2>/dev/null; then
+	say "No stable release published yet; falling back to canary prerelease..." "Стабильный релиз ещё не опубликован; используется пререлиз canary..."
+	fetch "https://api.github.com/repos/$REPO/releases/tags/canary" "$TMP/release.json"
+fi
 URL="$(grep -o "\"browser_download_url\": *\"[^\"]*$PATTERN\"" "$TMP/release.json" | head -n 1 | sed 's/.*"\(https[^"]*\)"$/\1/')"
+if [ -z "$URL" ]; then
+	URL="$(grep -o "\"browser_download_url\": *\"[^\"]*$CANARY_PATTERN\"" "$TMP/release.json" | head -n 1 | sed 's/.*"\(https[^"]*\)"$/\1/')"
+fi
 [ -n "$URL" ] || fail "release file for this system was not found" "файл релиза для этой системы не найден"
 NAME="${URL##*/}"
 NAME="${NAME%.tar.gz}"
@@ -153,7 +162,7 @@ Exec="$PREFIX/MoltenGram-Desktop" -- %u
 Icon=moltengram-desktop
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
-MimeType=x-scheme-handler/tg;application/x-moltengram-plugin;
+MimeType=x-scheme-handler/tg;x-scheme-handler/tonsite;x-scheme-handler/ton;application/x-moltengram-plugin;
 StartupWMClass=TelegramDesktop
 EOF
 		cat > "$MIME/moltengram-plugin.xml" <<EOF

@@ -22,13 +22,13 @@
 </picture>
 
 <!-- Social & Communities Link Strip -->
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/social-l-dark.svg"><img src="assets/social-l-light.svg" width="32.930%" alt=""></picture><a href="https://t.me/MoltenGram"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/social-1-dark.svg"><img src="assets/social-1-light.svg" width="18.122%" alt="Telegram Channel"></picture></a><a href="https://github.com/MoltenSt4r/MoltenGram-Desktop"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/social-2-dark.svg"><img src="assets/social-2-light.svg" width="16.014%" alt="GitHub Repository"></picture></a><picture><source media="(prefers-color-scheme: dark)" srcset="assets/social-r-dark.svg"><img src="assets/social-r-light.svg" width="32.930%" alt=""></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/social-l-dark.svg"><img src="assets/social-l-light.svg" width="32.930%" alt=""></picture><a href="https://t.me/MoltenGram"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/social-1-dark.svg"><img src="assets/social-1-light.svg" width="18.122%" alt="Telegram Channel"></picture></a><a href="https://github.com/AltSquad/MoltenGram-Desktop"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/social-2-dark.svg"><img src="assets/social-2-light.svg" width="16.014%" alt="GitHub Repository"></picture></a><picture><source media="(prefers-color-scheme: dark)" srcset="assets/social-r-dark.svg"><img src="assets/social-r-light.svg" width="32.930%" alt=""></picture>
 
 <!-- Action Buttons -->
 <p align="center">
   <a href="https://beta.moltenstar.space"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/button-1-dark.svg"><img src="assets/button-1-light.svg" height="42" alt="Official Website"></picture></a>
   &nbsp;&nbsp;
-  <a href="https://github.com/MoltenSt4r"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/button-2-dark.svg"><img src="assets/button-2-light.svg" height="42" alt="All Repositories"></picture></a>
+  <a href="https://github.com/AltSquad"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/button-2-dark.svg"><img src="assets/button-2-light.svg" height="42" alt="All Repositories"></picture></a>
 </p>
 
 <!-- Key Features Card -->
@@ -41,7 +41,7 @@
 
 <!-- Rounded Material 3 Pill Action Strip -->
 <p align="center">
-  <a href="https://github.com/MoltenSt4r/MoltenGram-Desktop/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/pill-release-dark.svg"><img src="assets/pill-release-light.svg" height="40" alt="Download Release"></picture></a>
+  <a href="https://github.com/AltSquad/MoltenGram-Desktop/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/pill-release-dark.svg"><img src="assets/pill-release-light.svg" height="40" alt="Download Release"></picture></a>
   &nbsp;
   <a href="https://t.me/MoltenGram"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/pill-tg-dark.svg"><img src="assets/pill-tg-light.svg" height="40" alt="Telegram @MoltenGram"></picture></a>
   &nbsp;
@@ -51,7 +51,7 @@
 <br>
 
 <!-- Download & Channels Card -->
-<a href="https://github.com/MoltenSt4r/MoltenGram-Desktop/releases/latest">
+<a href="https://github.com/AltSquad/MoltenGram-Desktop/releases/latest">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/download-dark.svg">
     <img src="assets/download-light.svg" width="100%" alt="Download and Channels">
@@ -85,16 +85,16 @@
   ```
 - **Linux / macOS (Universal Installer):**
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/MoltenSt4r/MoltenGram-Desktop/main/install.sh | sh
+  curl -fsSL https://raw.githubusercontent.com/AltSquad/MoltenGram-Desktop/main/install.sh | sh
   ```
-- **Windows (Winget):** `winget install MoltenSt4r.MoltenGramDesktop` (manifests in [`packaging/winget/`](packaging/winget/))
+- **Windows (Winget):** `winget install AltSquad.MoltenGramDesktop` (manifests in [`packaging/winget/`](packaging/winget/))
 - **macOS (Homebrew Cask):** `brew install --cask packaging/homebrew/Casks/moltengram-desktop.rb`
 - **AppImage / Flatpak / `.deb` / `.rpm`:** see the full guide in [`packaging/README.md`](packaging/README.md) and Android → Desktop parity in [`PARITY_MATRIX.md`](PARITY_MATRIX.md).
 
 ### Build from Source (C++20 / Qt 6)
 
 ```bash
-git clone --recursive https://github.com/MoltenSt4r/MoltenGram-Desktop.git
+git clone --recursive https://github.com/AltSquad/MoltenGram-Desktop.git
 cd MoltenGram-Desktop
 ```
 
@@ -118,7 +118,7 @@ cd MoltenGram-Desktop
   cmake --build out --config Release --target Telegram
   ```
 
-Pre-compiled release packages and portable archives are available on the [Releases page](https://github.com/MoltenSt4r/MoltenGram-Desktop/releases/latest).
+Pre-compiled release packages and portable archives are available on the [Releases page](https://github.com/AltSquad/MoltenGram-Desktop/releases/latest).
 
 </details>
 

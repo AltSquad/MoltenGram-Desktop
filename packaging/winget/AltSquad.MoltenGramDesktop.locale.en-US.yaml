@@ -1,15 +1,15 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
-PackageIdentifier: MoltenSt4r.MoltenGramDesktop
+PackageIdentifier: AltSquad.MoltenGramDesktop
 PackageVersion: 7.4.4
 PackageLocale: en-US
-Publisher: MoltenGram Team
-PublisherUrl: https://github.com/MoltenSt4r
-PublisherSupportUrl: https://github.com/MoltenSt4r/MoltenGram-Desktop/issues
+Publisher: AltSquad
+PublisherUrl: https://github.com/AltSquad
+PublisherSupportUrl: https://github.com/AltSquad/MoltenGram-Desktop/issues
 Author: MoltenGram Team
 PackageName: MoltenGram Desktop
-PackageUrl: https://github.com/MoltenSt4r/MoltenGram-Desktop
+PackageUrl: https://github.com/AltSquad/MoltenGram-Desktop
 License: GPL-3.0-or-later
-LicenseUrl: https://github.com/MoltenSt4r/MoltenGram-Desktop/blob/main/LICENSE
+LicenseUrl: https://github.com/AltSquad/MoltenGram-Desktop/blob/main/LICENSE
 ShortDescription: Material 3 Expressive Telegram Desktop client with plugins, badges, and audio tools.
 Description: >-
   MoltenGram Desktop is an open-source Telegram Desktop client featuring
@@ -22,6 +22,6 @@ Tags:
   - chat
   - material-3
   - moltengram
-ReleaseNotesUrl: https://github.com/MoltenSt4r/MoltenGram-Desktop/releases/tag/v7.4.4
+ReleaseNotesUrl: https://github.com/AltSquad/MoltenGram-Desktop/releases/tag/v7.4.4
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0

@@ -60,13 +60,15 @@ cp "${APPDIR}/usr/lib/moltengram-desktop/MoltenGram-Desktop.png" \
     "${APPDIR}/usr/share/icons/hicolor/256x256/apps/moltengram-desktop.png"
 ln -sf moltengram-desktop.png "${APPDIR}/.DirIcon"
 
-cp "${APPDIR}/usr/lib/moltengram-desktop/moltengram-desktop.desktop" \
-    "${APPDIR}/moltengram-desktop.desktop"
-cp "${APPDIR}/usr/lib/moltengram-desktop/moltengram-desktop.desktop" \
+# Strip TryExec so AppImage desktop integrators (e.g. AppImageLauncher) do not
+# hide the launcher when moltengram-desktop is absent from host PATH.
+grep -v '^TryExec=' "${APPDIR}/usr/lib/moltengram-desktop/moltengram-desktop.desktop" \
+    > "${APPDIR}/moltengram-desktop.desktop"
+cp "${APPDIR}/moltengram-desktop.desktop" \
     "${APPDIR}/usr/share/applications/moltengram-desktop.desktop"
 
-cp "${SCRIPT_DIR}/io.github.MoltenSt4r.MoltenGramDesktop.appdata.xml" \
-    "${APPDIR}/usr/share/metainfo/io.github.MoltenSt4r.MoltenGramDesktop.appdata.xml"
+cp "${SCRIPT_DIR}/io.github.AltSquad.MoltenGramDesktop.appdata.xml" \
+    "${APPDIR}/usr/share/metainfo/io.github.AltSquad.MoltenGramDesktop.appdata.xml"
 
 mkdir -p "${OUT_DIR}"
 OUT_FILE="${OUT_DIR}/MoltenGram-Desktop-${VERSION}-x86_64.AppImage"

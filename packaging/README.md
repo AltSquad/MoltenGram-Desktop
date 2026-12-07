@@ -1,6 +1,8 @@
 # MoltenGram Desktop — Cross-OS Packaging & Installation Guide
 
-This directory contains native packaging definitions and helper scripts for installing **MoltenGram Desktop** on Arch-based Linux, Debian/Ubuntu, Fedora/RHEL/openSUSE, universal Linux (AppImage & Flatpak), Windows (Winget), and macOS (Homebrew).
+This directory contains native packaging definitions and helper scripts for installing **MoltenGram Desktop** (`AltSquad/MoltenGram-Desktop`) on Arch-based Linux, Debian/Ubuntu, Fedora/RHEL/openSUSE, universal Linux (AppImage & Flatpak), Windows (Winget), and macOS (Homebrew).
+
+> **Release Tag & Checksum Status:** Manifest versions currently use `7.4.4` as templates matching `Telegram/build/version` (`AppVersionStr`). Tag `v7.4.4` is **not** published yet — the latest repository tag is `v7.4.4.1`, and the only published GitHub Release is the **`canary`** prerelease. Before submitting binary manifests (AUR `-bin`, Flatpak, Winget, Homebrew) to upstream registries, publish a stable release tag and replace the placeholder SHA-256 checksums (`SKIP` / `REPLACE_WITH_RELEASE_TARBALL_SHA256` / `0000...` / `:no_check`).
 
 ---
 
@@ -25,13 +27,15 @@ makepkg -si
 
 ### Build from Latest Git (`moltengram-desktop-git`)
 
+Installs cleanly under `/opt/moltengram-desktop` with `/usr/bin/moltengram-desktop` symlink and bundled `python/{extera,tgws}` scripts so it coexists with Arch's official `telegram-desktop` package.
+
 ```bash
 cd packaging/aur/moltengram-desktop-git
 # Optional: export TDESKTOP_API_ID=... TDESKTOP_API_HASH=...
 makepkg -si
 ```
 
-> **AUR Auto-Update:** `.github/workflows/update-aur.yml` automatically updates `packaging/aur/moltengram-desktop-bin/PKGBUILD` and `.SRCINFO` with the release SHA-256 on every GitHub Release, and pushes to AUR when `AUR_SSH_PRIVATE_KEY` is configured.
+> **AUR Auto-Update:** `.github/workflows/update-aur.yml` runs automatically via `workflow_run` after the `Linux build` workflow succeeds on a stable GitHub Release (skipping prereleases like `canary` unless manually dispatched). It updates `packaging/aur/moltengram-desktop-bin/PKGBUILD` and `.SRCINFO` with the release tarball's SHA-256, commits the update back to `main`, and pushes to AUR when `AUR_SSH_PRIVATE_KEY` is configured.
 
 ---
 
@@ -39,8 +43,10 @@ makepkg -si
 
 ### Quick One-Line Installer (Linux & macOS)
 
+Installs the latest stable GitHub Release, or automatically falls back to the `canary` prerelease when no stable release is published yet:
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MoltenSt4r/MoltenGram-Desktop/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/AltSquad/MoltenGram-Desktop/main/install.sh | sh
 ```
 
 ### AppImage
@@ -58,11 +64,11 @@ chmod +x MoltenGram-Desktop-7.4.4-x86_64.AppImage
 
 ```bash
 flatpak-builder --user --install --force-clean build-dir \
-  packaging/flatpak/io.github.MoltenSt4r.MoltenGramDesktop.yml
-flatpak run io.github.MoltenSt4r.MoltenGramDesktop
+  packaging/flatpak/io.github.AltSquad.MoltenGramDesktop.yml
+flatpak run io.github.AltSquad.MoltenGramDesktop
 ```
 
-*(Update `sha256` in `packaging/flatpak/io.github.MoltenSt4r.MoltenGramDesktop.yml` to match the release tarball before building.)*
+*(Update the release URL tag and `sha256` in `packaging/flatpak/io.github.AltSquad.MoltenGramDesktop.yml` to match a published release tarball before building.)*
 
 ---
 
@@ -93,7 +99,7 @@ sudo dnf install ~/rpmbuild/RPMS/x86_64/moltengram-desktop-7.4.4-1.*.x86_64.rpm
 Once submitted to `microsoft/winget-pkgs` (manifests in `packaging/winget/`):
 
 ```powershell
-winget install MoltenSt4r.MoltenGramDesktop
+winget install AltSquad.MoltenGramDesktop
 ```
 
 Or validate/install locally using the manifests:
@@ -102,7 +108,7 @@ Or validate/install locally using the manifests:
 winget validate --manifest packaging\winget
 ```
 
-*(Replace the placeholder `InstallerSha256` in `packaging/winget/MoltenSt4r.MoltenGramDesktop.installer.yaml` with the SHA-256 of `MoltenGram-Desktop-setup-x64.<version>.exe` before submitting to `winget-pkgs`.)*
+*(Update the release URL tag and replace the placeholder `InstallerSha256` in `packaging/winget/AltSquad.MoltenGramDesktop.installer.yaml` with the SHA-256 of `MoltenGram-Desktop-setup-x64.<version>.exe` before submitting to `winget-pkgs`.)*
 
 ---
 
@@ -114,4 +120,4 @@ Install directly from the Cask definition in `packaging/homebrew/Casks/moltengra
 brew install --cask packaging/homebrew/Casks/moltengram-desktop.rb
 ```
 
-Supports both Apple Silicon (`arm64`) and Intel (`x64`) Macs automatically.
+Supports both Apple Silicon (`arm64`) and Intel (`x64`) Macs automatically. Replace `:no_check` with real SHA-256 checksums once a stable DMG release is published.

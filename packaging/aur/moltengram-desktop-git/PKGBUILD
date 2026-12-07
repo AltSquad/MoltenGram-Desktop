@@ -1,10 +1,10 @@
-# Maintainer: MoltenGram Team <https://github.com/MoltenSt4r/MoltenGram-Desktop>
+# Maintainer: MoltenGram Team <maintainers@moltengram.dev>
 pkgname=moltengram-desktop-git
 pkgver=7.4.4.r0.g13a6340
 pkgrel=1
 pkgdesc="Material 3 Expressive Telegram Desktop client with plugins, badges, and audio tools (git version)"
 arch=('x86_64' 'aarch64')
-url="https://github.com/MoltenSt4r/MoltenGram-Desktop"
+url="https://github.com/AltSquad/MoltenGram-Desktop"
 license=('GPL-3.0-or-later')
 depends=(
     'abseil-cpp'
@@ -30,6 +30,12 @@ depends=(
     'openssl'
     'protobuf'
     'python'
+    'python-beautifulsoup4'
+    'python-lxml'
+    'python-packaging'
+    'python-pillow'
+    'python-requests'
+    'python-yaml'
     'qt6-base'
     'qt6-imageformats'
     'qt6-svg'
@@ -50,7 +56,6 @@ makedepends=(
     'perl-xml-parser'
     'pkgconf'
     'plasma-wayland-protocols'
-    'python-packaging'
     'range-v3'
     'tl-expected'
     'wayland-protocols'
@@ -98,19 +103,58 @@ build() {
         -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON \
         -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
         "${api_args[@]}"
-    cmake --build build
+    cmake --build build --target Telegram
 }
 
 package() {
     cd "${srcdir}/moltengram-desktop"
-    DESTDIR="${pkgdir}" cmake --install build
 
-    install -Dm755 build/bin/Telegram "${pkgdir}/usr/bin/moltengram-desktop"
+    # Install into /opt/moltengram-desktop instead of running `cmake --install`,
+    # avoiding file conflicts with Arch's official `telegram-desktop` package
+    # (/usr/bin/Telegram and org.telegram.desktop.* assets) and keeping
+    # python/{extera,tgws} next to the binary for cExeDir() lookup.
+    local bin_path="build/bin/Telegram"
+    if [[ ! -f "${bin_path}" && -f "build/Telegram" ]]; then
+        bin_path="build/Telegram"
+    fi
+
+    install -d \
+        "${pkgdir}/opt/moltengram-desktop/python/extera" \
+        "${pkgdir}/opt/moltengram-desktop/python/tgws" \
+        "${pkgdir}/usr/bin" \
+        "${pkgdir}/usr/share/applications" \
+        "${pkgdir}/usr/share/mime/packages"
+
+    install -Dm755 "${bin_path}" \
+        "${pkgdir}/opt/moltengram-desktop/MoltenGram-Desktop-bin"
+    cp -a Telegram/SourceFiles/extera/python/. \
+        "${pkgdir}/opt/moltengram-desktop/python/extera/"
+    cp -a Telegram/SourceFiles/extera/tgws/. \
+        "${pkgdir}/opt/moltengram-desktop/python/tgws/"
+    find "${pkgdir}/opt/moltengram-desktop/python" \
+        -name "__pycache__" -type d -prune -exec rm -rf {} +
+    find "${pkgdir}/opt/moltengram-desktop/python" \
+        -name "*.pyc" -type f -delete
+
+    cat > "${pkgdir}/opt/moltengram-desktop/MoltenGram-Desktop" <<'EOF'
+#!/bin/sh
+SELF="$0"
+case "$SELF" in
+    */*) ;;
+    *) SELF="$(command -v -- "$SELF" 2>/dev/null || printf "%s" "$SELF")" ;;
+esac
+DIR="$(dirname "$(readlink -f -- "$SELF")")"
+exec "$DIR/MoltenGram-Desktop-bin" "$@"
+EOF
+    chmod 0755 "${pkgdir}/opt/moltengram-desktop/MoltenGram-Desktop"
+
+    ln -sf "/opt/moltengram-desktop/MoltenGram-Desktop" \
+        "${pkgdir}/usr/bin/moltengram-desktop"
+
     install -Dm644 Telegram/Resources/art/icon256.png \
         "${pkgdir}/usr/share/icons/hicolor/256x256/apps/moltengram-desktop.png"
     install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 
-    install -d "${pkgdir}/usr/share/applications" "${pkgdir}/usr/share/mime/packages"
     cat > "${pkgdir}/usr/share/applications/moltengram-desktop.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application

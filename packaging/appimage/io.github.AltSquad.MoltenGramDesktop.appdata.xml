@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.AltSquad.MoltenGramDesktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>MoltenGram Desktop</name>
+  <summary>Material 3 Expressive Telegram Desktop client with plugins, badges, and audio tools</summary>
+  <description>
+    <p>
+      MoltenGram Desktop is an open-source Telegram Desktop client enhanced with
+      Material 3 Expressive styling, dynamic Monet color palettes, Liquid Glass
+      effects, AltSquad MoltenGram Badges, a Python plugin engine with guard and
+      trust verification, enhanced media/audio tools, and built-in TG WS Proxy.
+    </p>
+  </description>
+  <launchable type="desktop-id">moltengram-desktop.desktop</launchable>
+  <url type="homepage">https://github.com/AltSquad/MoltenGram-Desktop</url>
+  <url type="bugtracker">https://github.com/AltSquad/MoltenGram-Desktop/issues</url>
+  <developer id="io.github.AltSquad">
+    <name>MoltenGram Team</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>moltengram-desktop</binary>
+  </provides>
+  <releases>
+    <release version="7.4.4" date="2026-12-06"/>
+  </releases>
+</component>

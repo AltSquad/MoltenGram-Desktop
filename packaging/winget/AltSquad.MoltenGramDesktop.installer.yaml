@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
-PackageIdentifier: MoltenSt4r.MoltenGramDesktop
+PackageIdentifier: AltSquad.MoltenGramDesktop
 PackageVersion: 7.4.4
 Platform:
   - Windows.Desktop
@@ -18,8 +18,11 @@ Protocols:
 FileExtensions:
   - plugin
 Installers:
+  # NOTE: v7.4.4 is a pending stable release template matching Telegram/build/version
+  # (currently only tag v7.4.4.1 and prerelease 'canary' exist on GitHub).
+  # Update InstallerUrl tag and replace placeholder InstallerSha256 before submitting.
   - Architecture: x64
-    InstallerUrl: https://github.com/MoltenSt4r/MoltenGram-Desktop/releases/download/v7.4.4/MoltenGram-Desktop-setup-x64.7.4.4.exe
+    InstallerUrl: https://github.com/AltSquad/MoltenGram-Desktop/releases/download/v7.4.4/MoltenGram-Desktop-setup-x64.7.4.4.exe
     InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
 ManifestType: installer
 ManifestVersion: 1.6.0

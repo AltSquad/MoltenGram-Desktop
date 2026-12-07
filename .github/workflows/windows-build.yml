@@ -126,11 +126,21 @@ jobs:
           key: ${{ steps.libs.outputs.cache-primary-key }}
 
       - name: Save partial ThirdParty libraries
-        if: always() && !cancelled() && steps.libs.outputs.cache-hit != 'true' && steps.build_libs.outcome == 'failure'
+        if: always() && !cancelled() && steps.libs.outputs.cache-hit != 'true' && (steps.build_libs.outcome == 'failure')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ github.workspace }}\cached_libs
           key: ${{ steps.libs.outputs.cache-primary-key }}-${{ github.run_id }}
+
+      - name: Clean staged ThirdParty cache copy
+        if: always()
+        shell: pwsh
+        run: |
+          $cacheDir = Join-Path $env:GITHUB_WORKSPACE "cached_libs"
+          if (Test-Path $cacheDir) {
+            Remove-Item $cacheDir -Recurse -Force
+          }
+          Get-PSDrive D | Format-Table Name, @{N='UsedGB';E={[math]::Round($_.Used/1GB,2)}}, @{N='FreeGB';E={[math]::Round($_.Free/1GB,2)}} -AutoSize
 
       # Plugin engine links against an embedded Python 3.11, expected at
       # Libraries/win64/python311 with include/, libs/python311.lib and embed/.
@@ -145,6 +155,7 @@ jobs:
           Expand-Archive python.nupkg.zip nuget -Force
           Copy-Item nuget\tools\include "$dest\include" -Recurse -Force
           Copy-Item nuget\tools\libs "$dest\libs" -Recurse -Force
+          Remove-Item embed.zip, python.nupkg.zip, nuget -Recurse -Force -ErrorAction SilentlyContinue
 
       - name: Install Inno Setup
         shell: pwsh
@@ -161,18 +172,21 @@ jobs:
         run: |
           call "%VCVARS64%" -vcvars_ver=14.44
           set "CREDS=-D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH%"
-          if "%API_ID%"=="" (
-            if "%GITHUB_EVENT_NAME%"=="release" (echo TDESKTOP_API_ID secret is not set & exit /b 1)
+          set "MISSING_CREDS="
+          if "%API_ID%"=="" set "MISSING_CREDS=1"
+          if "%API_HASH%"=="" set "MISSING_CREDS=1"
+          if defined MISSING_CREDS (
+            if "%GITHUB_EVENT_NAME%"=="release" (echo TDESKTOP_API_ID or TDESKTOP_API_HASH secret is not set & exit /b 1)
             echo No API secrets, using TEST ONLY credentials
             set "CREDS=-D TDESKTOP_API_TEST=ON"
           )
-          cd Telegram
-          call configure.bat x64 %CREDS%
-          cd ..\out
+          cd Telegram || exit /b 1
+          call configure.bat x64 %CREDS% -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON || exit /b 1
+          cd ..\out || exit /b 1
           if exist Telegram.slnx (
-            msbuild Telegram.slnx /t:Telegram /p:Configuration=Release /m:1 /p:CL_MPCount=2
+            msbuild Telegram.slnx /t:Telegram /p:Configuration=Release /m:1 /p:CL_MPCount=2 || exit /b 1
           ) else (
-            msbuild Telegram.sln /t:Telegram /p:Configuration=Release /m:1 /p:CL_MPCount=2
+            msbuild Telegram.sln /t:Telegram /p:Configuration=Release /m:1 /p:CL_MPCount=2 || exit /b 1
           )
 
       - name: Package
@@ -191,6 +205,24 @@ jobs:
           if (Test-Path $tgwsSource) {
             New-Item -ItemType Directory -Path $tgwsDest -Force | Out-Null
             Copy-Item "$tgwsSource\*" $tgwsDest -Recurse -Force
+          }
+
+          # Install Python 3.11 plugin runtime deps into python\Lib\site-packages
+          # (matches extera_plugins.cpp Q_OS_WIN PyConfig module_search_paths)
+          $sitePackages = Join-Path $release 'python\Lib\site-packages'
+          New-Item -ItemType Directory -Path $sitePackages -Force | Out-Null
+          python -m pip install --disable-pip-version-check --target $sitePackages `
+            --platform win_amd64 --python-version 3.11 --implementation cp --abi cp311 --abi abi3 --abi none `
+            --only-binary=:all: `
+            requests==2.32.3 beautifulsoup4==4.12.3 lxml==5.3.0 pillow==11.0.0 PyYAML==6.0.2 packaging==24.2
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to install Python plugin dependencies' }
+          Get-ChildItem -Path (Join-Path $release 'python') -Directory -Recurse -Filter '__pycache__' -ErrorAction SilentlyContinue |
+            Remove-Item -Recurse -Force
+          $embedPy = Join-Path $release 'python\python.exe'
+          if (Test-Path $embedPy) {
+            $exteraPy = Join-Path $release 'python\extera'
+            & $embedPy -c "import sys; sys.path[:0] = [sys.argv[1], sys.argv[2]]; import requests, lxml.etree, PIL.Image, yaml, bs4, packaging; print('plugin runtime ok')" $sitePackages $exteraPy
+            if ($LASTEXITCODE -ne 0) { throw 'Embedded Python plugin runtime check failed' }
           }
 
           $portable = Join-Path $env:GITHUB_WORKSPACE 'MoltenGram-Desktop-windows-x64'

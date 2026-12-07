@@ -1,4 +1,4 @@
-app-id: io.github.MoltenSt4r.MoltenGramDesktop
+app-id: io.github.AltSquad.MoltenGramDesktop
 runtime: org.freedesktop.Platform
 runtime-version: '24.08'
 sdk: org.freedesktop.Sdk
@@ -29,18 +29,32 @@ modules:
     buildsystem: simple
     build-commands:
       - install -d /app/lib/moltengram-desktop /app/bin /app/share/applications /app/share/icons/hicolor/256x256/apps /app/share/metainfo /app/share/mime/packages
+      - install -Dm644 io.github.AltSquad.MoltenGramDesktop.appdata.xml /app/share/metainfo/io.github.AltSquad.MoltenGramDesktop.appdata.xml
+      - rm -f io.github.AltSquad.MoltenGramDesktop.appdata.xml
       - cp -a . /app/lib/moltengram-desktop/
       - chmod 0755 /app/lib/moltengram-desktop/MoltenGram-Desktop /app/lib/moltengram-desktop/MoltenGram-Desktop-bin
       - ln -sf /app/lib/moltengram-desktop/MoltenGram-Desktop /app/bin/moltengram-desktop
       - install -Dm644 moltengram-desktop.desktop /app/share/applications/moltengram-desktop.desktop
       - install -Dm644 MoltenGram-Desktop.png /app/share/icons/hicolor/256x256/apps/moltengram-desktop.png
-      - install -Dm644 io.github.MoltenSt4r.MoltenGramDesktop.appdata.xml /app/share/metainfo/io.github.MoltenSt4r.MoltenGramDesktop.appdata.xml
+      - |
+        cat > /app/share/mime/packages/io.github.AltSquad.MoltenGramDesktop.xml <<'EOF'
+        <?xml version="1.0" encoding="UTF-8"?>
+        <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+          <mime-type type="application/x-moltengram-plugin">
+            <comment>MoltenGram Desktop plugin</comment>
+            <glob pattern="*.plugin"/>
+          </mime-type>
+        </mime-info>
+        EOF
     sources:
+      # NOTE: v7.4.4 is a pending stable release template matching Telegram/build/version
+      # (currently only tag v7.4.4.1 and prerelease 'canary' exist on GitHub).
+      # Update both url and sha256 to a published release tarball before building.
       - type: archive
         only-arches:
           - x86_64
-        url: https://github.com/MoltenSt4r/MoltenGram-Desktop/releases/download/v7.4.4/MoltenGram-Desktop-linux-x64.7.4.4.tar.gz
+        url: https://github.com/AltSquad/MoltenGram-Desktop/releases/download/v7.4.4/MoltenGram-Desktop-linux-x64.7.4.4.tar.gz
         sha256: REPLACE_WITH_RELEASE_TARBALL_SHA256
         strip-components: 1
       - type: file
-        path: ../appimage/io.github.MoltenSt4r.MoltenGramDesktop.appdata.xml
+        path: io.github.AltSquad.MoltenGramDesktop.appdata.xml

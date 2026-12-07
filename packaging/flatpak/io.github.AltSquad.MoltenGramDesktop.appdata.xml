@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.MoltenSt4r.MoltenGramDesktop</id>
+  <id>io.github.AltSquad.MoltenGramDesktop</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>MoltenGram Desktop</name>
@@ -13,10 +13,10 @@
       trust verification, enhanced media/audio tools, and built-in TG WS Proxy.
     </p>
   </description>
-  <launchable type="desktop-id">moltengram-desktop.desktop</launchable>
-  <url type="homepage">https://github.com/MoltenSt4r/MoltenGram-Desktop</url>
-  <url type="bugtracker">https://github.com/MoltenSt4r/MoltenGram-Desktop/issues</url>
-  <developer id="io.github.MoltenSt4r">
+  <launchable type="desktop-id">io.github.AltSquad.MoltenGramDesktop.desktop</launchable>
+  <url type="homepage">https://github.com/AltSquad/MoltenGram-Desktop</url>
+  <url type="bugtracker">https://github.com/AltSquad/MoltenGram-Desktop/issues</url>
+  <developer id="io.github.AltSquad">
     <name>MoltenGram Team</name>
   </developer>
   <content_rating type="oars-1.1"/>
