@@ -85,8 +85,8 @@ void FillUnofficialInfo(not_null<Ui::VerticalLayout*> container) {
 	AddLinkButton(
 		container,
 		tr::lng_extera_welcome_dev(),
-		u"MoltenSt4r"_q,
-		u"https://github.com/MoltenSt4r"_q,
+		u"AltSquad"_q,
+		u"https://github.com/AltSquad"_q,
 		&st::exteraIconDeveloper);
 	AddLinkButton(
 		container,
@@ -265,8 +265,8 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 			AddLinkButton(
 				content,
 				tr::lng_extera_port_developer(),
-				u"MoltenSt4r"_q,
-				u"https://github.com/MoltenSt4r"_q,
+				u"AltSquad"_q,
+				u"https://github.com/AltSquad"_q,
 				&st::exteraIconDeveloper);
 			AddLinkButton(
 				content,

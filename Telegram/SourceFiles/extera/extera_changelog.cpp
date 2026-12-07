@@ -124,10 +124,16 @@ void Load(Fn<void()> done) {
 		state.manager = new QNetworkAccessManager(qApp);
 	}
 	auto request = QNetworkRequest(QUrl(
-		u"https://api.github.com/repos/MoltenSt4r/MoltenGram-Desktop/releases?per_page=%1"_q
+		u"https://api.github.com/repos/AltSquad/MoltenGram-Desktop/releases?per_page=%1"_q
 			.arg(kMaxReleases)));
 	request.setRawHeader("Accept", "application/vnd.github+json");
 	request.setRawHeader("User-Agent", "MoltenGram-Desktop");
+	request.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::NoLessSafeRedirectPolicy);
+	request.setAttribute(
+		QNetworkRequest::CacheLoadControlAttribute,
+		QNetworkRequest::AlwaysNetwork);
 	const auto reply = state.manager->get(request);
 	QObject::connect(reply, &QNetworkReply::finished, reply, [=] {
 		reply->deleteLater();

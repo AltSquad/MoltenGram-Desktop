@@ -20,6 +20,8 @@
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
 
+#include <QtCore/QPointer>
+
 namespace Exd {
 namespace {
 
@@ -34,10 +36,14 @@ struct BoxState {
 	Status status = Status::Checking;
 	QString translated;
 	QString translatedFor;
+	QString downloadError;
 	bool showOriginal = false;
 	bool translating = false;
 	bool syncing = false;
 	float64 progress = -1.;
+	rpl::variable<float64> progressVar = -1.;
+	QPointer<Ui::RpWidget> progressBar;
+	QPointer<Ui::FlatLabel> errorLabel;
 	Fn<void()> render;
 };
 
@@ -187,12 +193,15 @@ void ShowUpdateBox(not_null<Window::SessionController*> controller) {
 		};
 
 		state->render = [=] {
+			state->progressBar = nullptr;
+			state->errorLabel = nullptr;
 			while (body->count()) {
 				delete body->widgetAt(0);
 			}
 			for (const auto child : buttons->children()) {
-				if (child->isWidgetType()) {
-					child->deleteLater();
+				if (const auto widget = qobject_cast<QWidget*>(child)) {
+					widget->hide();
+					widget->deleteLater();
 				}
 			}
 			const auto release = Extera::Update::LatestRelease();
@@ -254,6 +263,7 @@ void ShowUpdateBox(not_null<Window::SessionController*> controller) {
 			const auto progress = body->add(
 				object_ptr<Ui::RpWidget>(body),
 				st::exdUpdateProgressMargin);
+			state->progressBar = progress;
 			progress->resize(progress->width(), st::exdUpdateProgressHeight);
 			progress->paintRequest() | rpl::on_next([=] {
 				auto p = QPainter(progress);
@@ -272,6 +282,26 @@ void ShowUpdateBox(not_null<Window::SessionController*> controller) {
 				}
 			}, progress->lifetime());
 			progress->setVisible(state->progress >= 0. && state->progress < 1.);
+
+			const auto errorLabel = body->add(
+				object_ptr<Ui::FlatLabel>(
+					body,
+					rpl::single(state->downloadError),
+					st::exdUpdateCardText),
+				st::exdUpdateBetaAboutPadding);
+			state->errorLabel = errorLabel;
+			errorLabel->setVisible(!state->downloadError.isEmpty());
+
+			if (state->status == Status::Available
+				&& !release.installable
+				&& !release.installHint.isEmpty()) {
+				body->add(
+					object_ptr<Ui::FlatLabel>(
+						body,
+						rpl::single(release.installHint),
+						st::exdUpdateCardText),
+					st::exdUpdateBetaAboutPadding);
+			}
 
 			const auto notes = FormatNotes(release.notes);
 			if (state->status == Status::Available && !notes.isEmpty()) {
@@ -414,18 +444,30 @@ void ShowUpdateBox(not_null<Window::SessionController*> controller) {
 				Extera::Update::OpenAllReleases();
 			});
 			if (state->status == Status::Available && release.installable) {
-				const auto downloading = (state->progress >= 0.)
-					&& (state->progress < 1.);
-				add(
-					downloading
-						? tr::lng_exd_update_downloading(
+				auto installText = state->progressVar.value(
+				) | rpl::map([](float64 value) {
+					if (value >= 0. && value < 1.) {
+						return tr::lng_exd_update_downloading(
+							tr::now,
 							lt_percent,
-							rpl::single(QString::number(
-								int(state->progress * 100))))
-						: tr::lng_exd_update_install(),
+							QString::number(
+								int(std::clamp(value, 0., 0.99) * 100)));
+					}
+					return tr::lng_exd_update_install(tr::now);
+				}) | rpl::distinct_until_changed();
+				add(
+					std::move(installText),
 					st::exteraInstallButton,
 					[=] {
+						const auto downloading = (state->progress >= 0.)
+							&& (state->progress < 1.);
 						if (!downloading) {
+							state->downloadError.clear();
+							if (state->errorLabel) {
+								state->errorLabel->setText(QString());
+								state->errorLabel->setVisible(false);
+								body->resizeToWidth(body->width());
+							}
 							Extera::Update::Install();
 						}
 					});
@@ -439,7 +481,7 @@ void ShowUpdateBox(not_null<Window::SessionController*> controller) {
 					st::exteraInstallButton,
 					[=] {
 						if (state->status != Status::Checking) {
-							(*check)();
+							crl::on_main(box, [=] { (*check)(); });
 						}
 					});
 			}
@@ -482,11 +524,39 @@ void ShowUpdateBox(not_null<Window::SessionController*> controller) {
 
 		Extera::Update::ProgressValue(
 		) | rpl::on_next([=](float64 value) {
-			const auto was = state->progress;
 			state->progress = value;
-			const auto changedPercent = (int(was * 100) != int(value * 100));
-			if (changedPercent || (was < 0.) != (value < 0.)) {
-				crl::on_main(box, [=] { state->render(); });
+			state->progressVar = value;
+			const auto downloading = (value >= 0.) && (value < 1.);
+			if (value >= 0. && !state->downloadError.isEmpty()) {
+				state->downloadError.clear();
+				if (state->errorLabel) {
+					state->errorLabel->setText(QString());
+					state->errorLabel->setVisible(false);
+					body->resizeToWidth(body->width());
+				}
+			}
+			if (state->progressBar) {
+				if (state->progressBar->isHidden() == downloading) {
+					state->progressBar->setVisible(downloading);
+					body->resizeToWidth(body->width());
+				}
+				if (downloading) {
+					state->progressBar->update();
+				}
+			}
+		}, box->lifetime());
+
+		const auto weakController = base::make_weak(controller);
+		Extera::Update::DownloadErrors(
+		) | rpl::on_next([=](const QString &error) {
+			state->downloadError = error;
+			if (state->errorLabel) {
+				state->errorLabel->setText(error);
+				state->errorLabel->setVisible(!error.isEmpty());
+				body->resizeToWidth(body->width());
+			}
+			if (const auto strong = weakController.get()) {
+				strong->showToast(error);
 			}
 		}, box->lifetime());
 

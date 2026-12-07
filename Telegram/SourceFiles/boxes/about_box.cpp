@@ -48,11 +48,11 @@ rpl::producer<TextWithEntities> Text2() {
 		lt_gpl_link,
 		rpl::single(tr::link(
 			"GNU GPL",
-			"https://github.com/MoltenSt4r/MoltenGram-Desktop/blob/main/LICENSE")),
+			"https://github.com/AltSquad/MoltenGram-Desktop/blob/main/LICENSE")),
 		lt_github_link,
 		rpl::single(tr::link(
 			"GitHub",
-			"https://github.com/MoltenSt4r/MoltenGram-Desktop")),
+			"https://github.com/AltSquad/MoltenGram-Desktop")),
 		tr::marked);
 }
 

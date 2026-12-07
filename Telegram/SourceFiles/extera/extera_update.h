@@ -28,9 +28,11 @@ struct Release {
 	bool prerelease = false;
 	bool newer = false;
 	bool installable = false;
+	QString installHint;
 };
 [[nodiscard]] Release LatestRelease();
 [[nodiscard]] rpl::producer<float64> ProgressValue();
+[[nodiscard]] rpl::producer<QString> DownloadErrors();
 void Skip();
 
 } // namespace Extera::Update

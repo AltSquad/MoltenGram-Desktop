@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/extera_plugins.h"
 #include "extera/extera_config.h"
 #include "extera/extera_streamer.h"
+#include "extera/extera_badges.h"
 #include "info/stories/info_stories_widget.h"
 #include "settings.h"
 #include <QtCore/QDir>
@@ -1985,6 +1986,43 @@ bool ShowExdTestBox(
 	return true;
 }
 
+bool ShowExdBadge(
+		Window::SessionController *controller,
+		const Match &match,
+		const QVariant &context) {
+	if (!controller) {
+		return false;
+	}
+	if (!Extera::BadgesEnabled()) {
+		return true;
+	}
+	const auto id = match->captured(1).toULongLong();
+	const auto session = &controller->session();
+	auto *loaded = (PeerData*)nullptr;
+	if (id) {
+		loaded = session->data().peerLoaded(peerFromUser(UserId(id)));
+		if (!loaded) {
+			loaded = session->data().peerLoaded(peerFromChannel(ChannelId(id)));
+		}
+		if (!loaded) {
+			loaded = session->data().peerLoaded(peerFromChat(ChatId(id)));
+		}
+	}
+	const auto peer = loaded
+		? not_null<PeerData*>(loaded)
+		: not_null<PeerData*>(session->user());
+	const auto kind = Extera::BadgeKindFor(peer);
+	const auto supporter = (kind == Extera::BadgeKind::Donor)
+		|| (kind == Extera::BadgeKind::Supporter)
+		|| (kind == Extera::BadgeKind::Custom);
+	::Settings::ShowExteraBadgeBox(
+		controller,
+		peer,
+		Extera::BadgeCustomText(peer),
+		supporter);
+	return true;
+}
+
 bool ToggleExdMode(
 		Window::SessionController *controller,
 		const Match &match,
@@ -2076,6 +2114,10 @@ const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
 		{
 			u"^exd_toggle/?\\?mode=(streamer|ghost)(&|$)"_q,
 			ToggleExdMode
+		},
+		{
+			u"^exd_badge/?\\?id=([0-9]+)(&|$)"_q,
+			ShowExdBadge
 		},
 		{
 			u"^exd_test_box/?\\?kind=(install|port|profile)(&|$)"_q,

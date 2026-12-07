@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_main_menu.h"
 #include "extera/exd_md3.h"
 
+#include "extera/extera_badges.h"
 #include "extera/extera_changelog.h"
 #include "extera/extera_config.h"
 #include "extera/extera_feed.h"
@@ -345,6 +346,31 @@ MainMenu::MainMenu(
 	[=] { return controller->isGifPausedAtLeastFor(GifPauseReason::Layer); },
 	kPlayStatusLimit,
 	Info::Profile::BadgeType::Premium))
+, _exdBadge(std::make_unique<Info::Profile::Badge>(
+	this,
+	st::settingsInfoPeerBadge,
+	&controller->session(),
+	rpl::single(
+		rpl::empty
+	) | rpl::then(
+		Extera::BadgesChanges()
+	) | rpl::map([user = controller->session().user()] {
+		if (!Extera::BadgesEnabled()) {
+			return Info::Profile::Badge::Content();
+		}
+		if (const auto emoji = Extera::BadgeEmoji(user)) {
+			return Info::Profile::Badge::Content{
+				Info::Profile::BadgeType::Premium,
+				EmojiStatusId{ .documentId = emoji },
+				Extera::BadgeSecondEmoji(user),
+			};
+		}
+		return Info::Profile::Badge::Content();
+	}),
+	nullptr,
+	[=] { return controller->isGifPausedAtLeastFor(GifPauseReason::Layer); },
+	kPlayStatusLimit,
+	Info::Profile::BadgeType::Premium))
 , _scroll(this, st::defaultSolidScroll)
 , _inner(_scroll->setOwnedWidget(
 	object_ptr<Ui::VerticalLayout>(_scroll.data())))
@@ -442,9 +468,13 @@ MainMenu::MainMenu(
 
 	rpl::combine(
 		_toggleAccounts->rightSkipValue(),
-		rpl::single(rpl::empty) | rpl::then(_badge->updated())
+		rpl::single(rpl::empty) | rpl::then(rpl::merge(
+			_badge->updated(),
+			_exdBadge->updated(),
+			Extera::BadgesChanges()))
 	) | rpl::on_next([=] {
 		moveBadge();
+		update();
 	}, lifetime());
 	_badge->setPremiumClickCallback([=] {
 		chooseEmojiStatus();
@@ -499,22 +529,57 @@ MainMenu::MainMenu(
 MainMenu::~MainMenu() = default;
 
 void MainMenu::moveBadge() {
+	const auto exdWidget = _exdBadge->widget();
+	const auto exdGap = style::ConvertScale(4);
 	const auto badgeWidth = _badge->widget()
 		? _badge->widget()->width()
 		: 0;
-	if (!badgeWidth) {
+	const auto exdWidth = exdWidget
+		? (exdWidget->width() + exdGap)
+		: 0;
+	if (!badgeWidth && !exdWidth) {
 		return;
 	}
-	const auto available = width()
-		- st::mainMenuCoverNameLeft
-		- _toggleAccounts->rightSkip()
-		- badgeWidth;
+	const auto beforeName = (exdWidget != nullptr)
+		&& (Extera::BadgesDisplayMode()
+			== int(Extera::BadgeDisplayMode::BeforeName));
+	const auto available = std::max(
+		width()
+			- st::mainMenuCoverNameLeft
+			- _toggleAccounts->rightSkip()
+			- badgeWidth
+			- exdWidth,
+		0);
+	if (beforeName) {
+		_exdBadge->move(
+			st::mainMenuCoverNameLeft,
+			st::mainMenuCoverNameTop,
+			st::mainMenuCoverNameTop + st::semiboldFont->height);
+		if (_badge->widget()) {
+			const auto left = st::mainMenuCoverNameLeft
+				+ exdWidth
+				+ std::min(_name.maxWidth() + st::semiboldFont->spacew, available);
+			_badge->move(
+				left,
+				st::mainMenuCoverNameTop,
+				st::mainMenuCoverNameTop + st::semiboldFont->height);
+		}
+		return;
+	}
 	const auto left = st::mainMenuCoverNameLeft
 		+ std::min(_name.maxWidth() + st::semiboldFont->spacew, available);
-	_badge->move(
-		left,
-		st::mainMenuCoverNameTop,
-		st::mainMenuCoverNameTop + st::semiboldFont->height);
+	if (_badge->widget()) {
+		_badge->move(
+			left,
+			st::mainMenuCoverNameTop,
+			st::mainMenuCoverNameTop + st::semiboldFont->height);
+	}
+	if (exdWidget) {
+		_exdBadge->move(
+			left + badgeWidth + (badgeWidth ? exdGap : 0),
+			st::mainMenuCoverNameTop,
+			st::mainMenuCoverNameTop + st::semiboldFont->height);
+	}
 }
 
 void MainMenu::setupArchive() {
@@ -1079,14 +1144,26 @@ void MainMenu::drawName(Painter &p) {
 	}
 	p.setFont(st::semiboldFont);
 	p.setPen(st::windowBoldFg);
+	const auto exdWidget = _exdBadge->widget();
+	const auto exdGap = style::ConvertScale(4);
+	const auto beforeName = (exdWidget != nullptr)
+		&& (Extera::BadgesDisplayMode()
+			== int(Extera::BadgeDisplayMode::BeforeName));
+	const auto nameLeft = st::mainMenuCoverNameLeft
+		+ (beforeName ? (exdWidget->width() + exdGap) : 0);
 	_name.drawLeftElided(
 		p,
-		st::mainMenuCoverNameLeft,
+		nameLeft,
 		st::mainMenuCoverNameTop,
-		(widthText
-			- (_badge->widget()
-				? (st::semiboldFont->spacew + _badge->widget()->width())
-				: 0)),
+		std::max(
+			widthText
+				- (_badge->widget()
+					? (st::semiboldFont->spacew + _badge->widget()->width())
+					: 0)
+				- (exdWidget
+					? (exdGap + exdWidget->width())
+					: 0),
+			0),
 		width());
 }
 

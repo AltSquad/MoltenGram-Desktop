@@ -301,8 +301,9 @@ struct PatternColors {
 	const auto padding12 = style::ConvertFloatScale(12. * kPaddingScale);
 	const auto padding48 = style::ConvertFloatScale(48. * kPaddingScale);
 	const auto padding96 = style::ConvertFloatScale(96. * kPaddingScale);
-	static const auto kCos120 = std::cos(M_PI * 120. / 180.);
-	static const auto kCos160 = std::cos(M_PI * 160. / 180.);
+	constexpr auto kPi = 3.14159265358979323846;
+	static const auto kCos120 = std::cos(kPi * 120. / 180.);
+	static const auto kCos160 = std::cos(kPi * 160. / 180.);
 	const auto r48Cos120 = (padding48 + aw / 2.) * kCos120;
 	const auto r16Cos160 = (padding16 + ah / 2.) * kCos160;
 
@@ -534,79 +535,92 @@ TopBar::TopBar(
 			::Settings::ShowEmojiStatusPremium(controller, peer);
 		});
 	}
+	const auto showExteraBadge = [controller, peer = _peer] {
+		using Kind = Extera::BadgeKind;
+		const auto name = peer->name();
+		if (Extera::PluginTrust::IsTrustedChannel(peer)) {
+			::Settings::ShowExteraBadgeBox(
+				controller,
+				peer,
+				tr::lng_exd_badge_trusted(tr::now, lt_name, name),
+				false);
+			return;
+		}
+		if (!Extera::BadgesEnabled()) {
+			return;
+		}
+		const auto custom = Extera::BadgeCustomText(peer);
+		const auto kind = Extera::BadgeKindFor(peer);
+		if (kind == Kind::None) {
+			return;
+		}
+		const auto exdToast = [=](const QString &text) {
+			const auto supporter = (kind == Kind::Donor)
+				|| (kind == Kind::Supporter)
+				|| (kind == Kind::Custom);
+			::Settings::ShowExteraBadgeBox(
+				controller,
+				peer,
+				text,
+				supporter);
+		};
+		if (!custom.isEmpty()) {
+			exdToast(custom);
+			return;
+		}
+		switch (kind) {
+		case Kind::Porter:
+			exdToast(tr::lng_extera_badge_developer(
+				tr::now, lt_name, name));
+			break;
+		case Kind::PorterChannel:
+			exdToast(tr::lng_extera_badge_resource(
+				tr::now, lt_name, name));
+			break;
+		case Kind::Developer:
+			exdToast(tr::lng_extera_badge_extera_developer(
+				tr::now, lt_name, name));
+			break;
+		case Kind::OfficialChannel:
+			exdToast(tr::lng_extera_badge_extera_resource(
+				tr::now, lt_name, name));
+			break;
+		case Kind::Supporter:
+			exdToast(tr::lng_extera_badge_supporter(
+				tr::now, lt_name, name));
+			break;
+		case Kind::Custom:
+			exdToast(
+				tr::lng_extera_badge_supporter(tr::now, lt_name, name));
+			break;
+		case Kind::Bughunter:
+			exdToast(tr::lng_exd_badge_bughunter(
+				tr::now, lt_name, name));
+			break;
+		case Kind::Helper:
+			exdToast(tr::lng_exd_badge_helper(
+				tr::now, lt_name, name));
+			break;
+		case Kind::Donor:
+			exdToast(tr::lng_exd_badge_donor(
+				tr::now, lt_name, name));
+			break;
+		case Kind::None:
+			break;
+		}
+	};
 	if (_verified) {
-		_verified->setPremiumClickCallback([controller, peer = _peer] {
-			using Kind = Extera::BadgeKind;
-			const auto custom = Extera::BadgeCustomText(peer);
-			const auto name = peer->name();
-			const auto kind = Extera::BadgeKindFor(peer);
-			const auto exdToast = [=](const QString &text) {
-				const auto supporter = (kind == Kind::Donor)
-					|| (kind == Kind::Supporter)
-					|| (kind == Kind::Custom);
-				::Settings::ShowExteraBadgeBox(
-					controller,
-					peer,
-					text,
-					supporter);
-			};
-			if (Extera::PluginTrust::IsTrustedChannel(peer)) {
-				exdToast(tr::lng_exd_badge_trusted(tr::now, lt_name, name));
-				return;
-			}
-			if (!custom.isEmpty()
-				&& kind != Kind::Developer
-				&& kind != Kind::OfficialChannel
-				&& kind != Kind::Supporter) {
-				exdToast(custom);
-				return;
-			}
-			switch (kind) {
-			case Kind::Porter:
-				exdToast(tr::lng_extera_badge_developer(
-					tr::now, lt_name, name));
-				break;
-			case Kind::PorterChannel:
-				exdToast(tr::lng_extera_badge_resource(
-					tr::now, lt_name, name));
-				break;
-			case Kind::Developer:
-				exdToast(tr::lng_extera_badge_extera_developer(
-					tr::now, lt_name, name));
-				break;
-			case Kind::OfficialChannel:
-				exdToast(tr::lng_extera_badge_extera_resource(
-					tr::now, lt_name, name));
-				break;
-			case Kind::Supporter:
-				exdToast(tr::lng_extera_badge_supporter(
-					tr::now, lt_name, name));
-				break;
-			case Kind::Custom:
-				exdToast(
-					tr::lng_extera_badge_supporter(tr::now, lt_name, name));
-				break;
-			case Kind::Bughunter:
-				exdToast(tr::lng_exd_badge_bughunter(
-					tr::now, lt_name, name));
-				break;
-			case Kind::Helper:
-				exdToast(tr::lng_exd_badge_helper(
-					tr::now, lt_name, name));
-				break;
-			case Kind::Donor:
-				exdToast(tr::lng_exd_badge_donor(
-					tr::now, lt_name, name));
-				break;
-			case Kind::None:
-				break;
-			}
-		});
+		_verified->setPremiumClickCallback(showExteraBadge);
 		badgeUpdates = rpl::merge(
 			std::move(badgeUpdates),
 			_verified->updated());
 	}
 	if (_botVerify) {
+		_botVerify->setPremiumClickCallback([peer = _peer, showExteraBadge] {
+			if (!peer->botVerifyDetails() && Extera::BadgesEnabled()) {
+				showExteraBadge();
+			}
+		});
 		badgeUpdates = rpl::merge(
 			std::move(badgeUpdates),
 			_botVerify->updated());

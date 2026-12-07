@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/style/style_core.h"
 #include "dialogs/dialogs_inner_widget.h"
 
+#include "extera/extera_badges.h"
 #include "extera/extera_streamer.h"
 
 #include "dialogs/dialogs_three_state_icon.h"
@@ -1405,6 +1406,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					Ui::RowPainter::Paint(q, row, nullptr, context);
 					auto cached = CachedRow();
 					cached.badge = badge.emojiStatusRect();
+					cached.extera = badge.exteraStatusRect();
 					cached.preview = (view && view->hasAnimatedContent())
 						? view->lastPaintGeometry()
 						: QRect();
@@ -1415,6 +1417,9 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 						: std::pair<uint64, uint64>();
 					if (!cached.badge.isEmpty()) {
 						q.fillRect(cached.badge, st::dialogsBg);
+					}
+					if (!cached.extera.isEmpty()) {
+						q.fillRect(cached.extera, st::dialogsBg);
 					}
 					_cachedRows[cacheKey] = std::move(cached);
 				});
@@ -3995,6 +4000,13 @@ void InnerWidget::paintCachedRowOverlays(
 		const auto history = row->history();
 		return history && Extera::Streamer::ForPeer(history->peer).name;
 	}();
+	if (!i->second.extera.isEmpty() && !streamerHidden) {
+		row->entry()->chatListPeerBadge().paintExteraStatusFrame(
+			p,
+			context.now,
+			context.paused,
+			i->second.extera.topLeft());
+	}
 	if (!i->second.badge.isEmpty() && !streamerHidden) {
 		row->entry()->chatListPeerBadge().paintEmojiStatusFrame(
 			p,

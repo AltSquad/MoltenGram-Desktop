@@ -1,198 +1,112 @@
 {
-  "types": {
-    "default": {
-      "emoji": "5436013804443971578",
-      "text": ""
+  "pack": "MoltenGram",
+  "roles": {
+    "VERIFIED": {
+      "packIndex": 0,
+      "title": "Подтверждённый аккаунт MoltenGram"
     },
-    "developer": {
-      "emoji": "5436088317831588911",
-      "text": ""
+    "OFFICIAL": {
+      "packIndex": 1,
+      "title": "Официальный ресурс MoltenGram"
     },
-    "bughunter": {
-      "emoji": "5435955706421358710",
-      "text": ""
+    "DEVELOPER": {
+      "packIndex": 2,
+      "title": "Разработчик MoltenGram"
     },
-    "helper": {
-      "emoji": "5436122668980022844",
-      "text": ""
+    "DESIGNER": {
+      "packIndex": 3,
+      "title": "Дизайнер MoltenGram"
     },
-    "donor": {
-      "emoji": "5436013804443971578",
-      "text": ""
+    "PLUGIN_DEV": {
+      "packIndex": 4,
+      "title": "Разработчик плагинов MoltenGram"
     },
-    "trusted": {
-      "emoji": "5436179418382906594",
-      "text": ""
+    "SUPPORTER": {
+      "packIndex": 5,
+      "title": "Поддерживает MoltenGram"
     }
   },
-  "users": [
+  "profiles": [
     {
-      "id": 1388181090,
-      "type": "developer",
-      "second": {
-        "emoji": "5317051744444751648",
-        "text": "privet"
-      }
+      "id": 8451302032,
+      "type": "USER",
+      "role": "DEVELOPER",
+      "packIndex": 2,
+      "documentId": 0,
+      "text": "{name} — разработчик MoltenGram",
+      "number": 1
     },
     {
-      "id": 5288193145,
-      "type": "helper"
+      "id": 8673163423,
+      "type": "USER",
+      "role": "DEVELOPER",
+      "packIndex": 2,
+      "documentId": 0,
+      "text": "{name} — разработчик MoltenGram",
+      "number": 2
     },
     {
-      "id": 8406822449,
-      "type": "donor",
-      "text": "Пользователь поддержал разработку MoltenGram Desktop самым первым, большое спасибо <3"
+      "id": 3901438388,
+      "type": "CHANNEL",
+      "role": "OFFICIAL",
+      "packIndex": 1,
+      "documentId": 0,
+      "text": "{name} — официальный канал MoltenGram",
+      "number": 0
     },
     {
-      "id": 1876746076,
-      "type": "custom",
-      "emoji": "5287571024500498635",
-      "text": "мяу"
+      "id": 3874815541,
+      "type": "CHANNEL",
+      "role": "OFFICIAL",
+      "packIndex": 1,
+      "documentId": 0,
+      "text": "{name} — официальный чат MoltenGram",
+      "number": 0
     },
     {
-      "id": 617070284,
-      "type": "custom",
-      "emoji": "5425060246269736415",
-      "text": "фури"
+      "id": 5774929090,
+      "type": "CHANNEL",
+      "role": "OFFICIAL",
+      "packIndex": 1,
+      "documentId": 0,
+      "text": "{name} — официальный канал AltSquad",
+      "number": 0
     },
     {
-      "id": 969434663,
-      "type": "helper"
+      "id": 8877945448,
+      "type": "USER",
+      "role": "OFFICIAL",
+      "packIndex": 1,
+      "documentId": 0,
+      "text": "{name} — официальный бот техподдержки MoltenGram",
+      "number": 0
     },
     {
-      "id": 8354550825,
-      "type": "donor"
+      "id": 8688424653,
+      "type": "USER",
+      "role": "OFFICIAL",
+      "packIndex": 1,
+      "documentId": 0,
+      "text": "{name} — официальный бот облачного хранилища MoltenGram",
+      "number": 0
     },
     {
-      "id": 7386535306,
-      "type": "donor"
+      "id": 5923660205,
+      "type": "USER",
+      "role": "SUPPORTER",
+      "packIndex": 5,
+      "documentId": 0,
+      "text": "{name} поддерживает MoltenGram",
+      "number": 1
     },
     {
-      "id": 965180470,
-      "type": "donor"
-    },
-    {
-      "id": 1931431571,
-      "type": "donor"
-    },
-    {
-      "id": 7352054989,
-      "type": "donor"
-    },
-    {
-      "id": 6195937522,
-      "type": "donor"
-    },
-    {
-      "id": 1040633044,
-      "type": "custom"
-    },
-    {
-      "id": 8273653536,
-      "type": "custom"
-    },
-    {
-      "id": 8079934483,
-      "type": "custom"
-    },
-    {
-      "id": 7735618833,
-      "type": "custom",
-      "text": "я босс"
-    },
-    {
-      "id": 5451483811,
-      "type": "custom",
-      "emoji": "5422845683822501970",
-      "text": "предзаказпредзаказпредзаказбирюзоваяфаза"
-    },
-    {
-      "id": 6244585934,
-      "type": "custom"
-    },
-    {
-      "id": 7445368300,
-      "type": "custom",
-      "emoji": "5289722755871162900",
-      "text": "fire"
-    },
-    {
-      "id": 5097110414,
-      "type": "custom",
-      "text": "я крутой"
-    },
-    {
-      "id": 8084729208,
-      "type": "custom"
-    },
-    {
-      "id": 87516641,
-      "type": "custom",
-      "emoji": "5348085507383370370"
-    },
-    {
-      "id": 7795354111,
-      "type": "donor"
-    },
-    {
-      "id": 1054483124,
-      "type": "donor"
-    },
-    {
-      "id": 8096085858,
-      "type": "donor"
-    },
-    {
-      "id": 5863986442,
-      "type": "donor"
-    },
-    {
-      "id": 8353326346,
-      "type": "donor"
-    },
-    {
-      "id": 5649214516,
-      "type": "donor"
-    },
-    {
-      "id": 8124619753,
-      "type": "donor"
-    }
-  ],
-  "channels": [
-    {
-      "id": 2661845134,
-      "type": "developer"
-    },
-    {
-      "id": 4433892778,
-      "type": "developer"
-    },
-    {
-      "id": 4478798161,
-      "type": "developer"
-    },
-    {
-      "id": 3978523897,
-      "type": "developer"
-    },
-    {
-      "id": 1006503122,
-      "type": "donor"
-    },
-    {
-      "id": 3803949257,
-      "type": "developer"
-    }
-  ],
-  "bots": [
-    {
-      "id": 9272062768,
-      "type": "developer"
-    },
-    {
-      "id": 9299605786,
-      "type": "developer"
+      "id": 8639261352,
+      "type": "USER",
+      "role": "SUPPORTER",
+      "packIndex": 5,
+      "documentId": 0,
+      "text": "{name} поддерживает MoltenGram",
+      "number": 2
     }
   ],
   "trusted": [

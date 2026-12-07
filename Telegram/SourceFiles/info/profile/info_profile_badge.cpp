@@ -34,7 +34,10 @@ namespace {
 [[nodiscard]] bool HasPremiumClick(const Badge::Content &content) {
 	return content.badge == BadgeType::Premium
 		|| content.badge == BadgeType::Trusted
-		|| (content.badge == BadgeType::Verified && content.emojiStatusId);
+		|| (content.badge == BadgeType::Verified && content.emojiStatusId)
+		|| (content.badge == BadgeType::BotVerified
+			&& Extera::BadgesEnabled()
+			&& Extera::IsBadgeEmoji(content.emojiStatusId.documentId));
 }
 
 } // namespace
@@ -154,9 +157,11 @@ void Badge::setContent(Content content) {
 					sizeTag()),
 				std::max(_customStatusLoopsLimit, 1));
 		}
-		const auto width = emoji
+		const auto iconGap = (emoji && icon) ? secondGap : 0;
+		const auto iconLeft = emoji
 			+ (_exdSecond ? (emoji + secondGap) : 0)
-			+ (icon ? icon->width() : 0);
+			+ iconGap;
+		const auto width = iconLeft + (icon ? icon->width() : 0);
 		const auto height = std::max(emoji, icon ? icon->height() : 0);
 		_view->resize(width, height);
 		_view->paintRequest(
@@ -188,23 +193,27 @@ void Badge::setContent(Content content) {
 				if (_overrideSt && !iconForeground) {
 					icon->paint(
 						p,
-						emoji,
+						iconLeft,
 						0,
 						check->width(),
 						_overrideSt->premiumFg->c);
 				} else {
-					icon->paint(p, emoji, 0, check->width());
+					icon->paint(p, iconLeft, 0, check->width());
 				}
 				if (iconForeground) {
 					if (_overrideSt) {
 						iconForeground->paint(
 							p,
-							emoji,
+							iconLeft,
 							0,
 							check->width(),
 							_overrideSt->premiumFg->c);
 					} else {
-						iconForeground->paint(p, emoji, 0, check->width());
+						iconForeground->paint(
+							p,
+							iconLeft,
+							0,
+							check->width());
 					}
 				}
 			}
@@ -350,42 +359,88 @@ rpl::producer<Badge::Content> VerifiedContentForPeer(
 		not_null<PeerData*> peer) {
 	return rpl::combine(
 		BadgeValue(peer),
-		rpl::single(rpl::empty) | rpl::then(Extera::BadgesChanges())
-	) | rpl::map([=](BadgeType badge, auto) {
-		const auto extera = Extera::BadgeEmoji(peer);
+		rpl::single(rpl::empty) | rpl::then(Extera::BadgesChanges()),
+		peer->session().changes().peerFlagsValue(
+			peer,
+			Data::PeerUpdate::Flag::VerifyInfo) | rpl::to_empty
+	) | rpl::map([=](BadgeType badge, auto, auto) {
+		const auto enabled = Extera::BadgesEnabled();
+		// If display mode is BeforeName but the leading slot is occupied by
+		// Telegram's bot verification icon, still surface the badge after name.
+		const auto extera = enabled
+			? (Extera::BadgeEmojiAfterName(peer)
+				? Extera::BadgeEmojiAfterName(peer)
+				: (peer->botVerifyDetails()
+					? Extera::BadgeEmoji(peer)
+					: DocumentId()))
+			: DocumentId();
+		const auto second = extera
+			? Extera::BadgeSecondEmoji(peer)
+			: DocumentId();
 		const auto trusted = Extera::PluginTrust::IsTrustedChannel(peer);
-		if (badge != BadgeType::Verified) {
+		if (badge == BadgeType::Verified) {
 			if (trusted) {
 				if (const auto emoji = Extera::PluginTrust::TrustedEmoji()) {
 					return Badge::Content{
-						BadgeType::Premium,
+						BadgeType::Verified,
 						EmojiStatusId{ .documentId = emoji },
 					};
 				}
-				return Badge::Content{ BadgeType::Trusted };
-			} else if (extera) {
+			}
+			if (extera) {
 				return Badge::Content{
-					BadgeType::Premium,
+					BadgeType::Verified,
 					EmojiStatusId{ .documentId = extera },
-					Extera::BadgeSecondEmoji(peer),
+					second,
 				};
 			}
-			badge = BadgeType::None;
+			return Badge::Content{ BadgeType::Verified };
 		}
-		return Badge::Content{ badge };
+		if (trusted) {
+			if (const auto emoji = Extera::PluginTrust::TrustedEmoji()) {
+				return Badge::Content{
+					BadgeType::Premium,
+					EmojiStatusId{ .documentId = emoji },
+				};
+			}
+			return Badge::Content{ BadgeType::Trusted };
+		} else if (extera) {
+			return Badge::Content{
+				BadgeType::Premium,
+				EmojiStatusId{ .documentId = extera },
+				second,
+			};
+		}
+		return Badge::Content{ BadgeType::None };
 	});
 }
 
 rpl::producer<Badge::Content> BotVerifyBadgeForPeer(
 		not_null<PeerData*> peer) {
-	return peer->session().changes().peerFlagsValue(
-		peer,
-		Data::PeerUpdate::Flag::VerifyInfo
-	) | rpl::map([=] {
-		const auto info = peer->botVerifyDetails();
+	return rpl::combine(
+		peer->session().changes().peerFlagsValue(
+			peer,
+			Data::PeerUpdate::Flag::VerifyInfo) | rpl::to_empty,
+		rpl::single(rpl::empty) | rpl::then(Extera::BadgesChanges())
+	) | rpl::map([=](auto, auto) {
+		if (const auto info = peer->botVerifyDetails()) {
+			return Badge::Content{
+				.badge = BadgeType::BotVerified,
+				.emojiStatusId = { info->iconId },
+			};
+		}
+		if (Extera::BadgesEnabled()) {
+			if (const auto before = Extera::BadgeEmojiBeforeName(peer)) {
+				return Badge::Content{
+					.badge = BadgeType::BotVerified,
+					.emojiStatusId = { before },
+					.exdSecond = Extera::BadgeSecondEmoji(peer),
+				};
+			}
+		}
 		return Badge::Content{
-			.badge = info ? BadgeType::BotVerified : BadgeType::None,
-			.emojiStatusId = { info ? info->iconId : DocumentId() },
+			.badge = BadgeType::None,
+			.emojiStatusId = { DocumentId() },
 		};
 	});
 }
