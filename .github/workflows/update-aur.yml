@@ -187,7 +187,7 @@ jobs:
           pb = must_sub(
               r"^source_x86_64=\(.*?\)$",
               "source_x86_64=(\n"
-              f'    "MoltenGram-Desktop-linux-x64.${{pkgver}}.tar.gz::${{url}}/releases/download/{tag_expr}/MoltenGram-Desktop-linux-x64.${{pkgver}}.tar.gz"\n'
+              '    "MoltenGram-Desktop-linux-x64.${pkgver}.tar.gz::${url}/releases/download/' + tag_expr + '/MoltenGram-Desktop-linux-x64.${pkgver}.tar.gz"\n'
               ")",
               pb,
               "PKGBUILD source_x86_64",
