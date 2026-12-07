@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_settings.h"
 #include "core/shortcuts.h"
 #include "core/crash_reports.h"
+#include "extera/extera_config.h"
+#include <rpl/combine.h>
 #include "main/main_account.h"
 #include "main/main_session.h"
 #include "data/data_session.h"
@@ -43,19 +45,28 @@ Domain::Domain(const QString &dataName)
 		});
 	}, _lifetime);
 
-	_active.changes(
-	) | rpl::map([](Main::Account *account) {
-		return account ? account->sessionValue() : rpl::never<Session*>();
+	rpl::combine(
+		_active.changes(
+		) | rpl::map([](Main::Account *account) {
+			return account ? account->sessionValue() : rpl::never<Session*>();
 		}) | rpl::flatten_latest(
-	) | rpl::map([](Main::Session *session) {
-		return session
-			? session->changes().peerFlagsValue(
-				session->user(),
-				Data::PeerUpdate::Flag::Username)
-			: rpl::never<Data::PeerUpdate>();
-	}) | rpl::flatten_latest(
-	) | rpl::on_next([](const Data::PeerUpdate &update) {
-		CrashReports::SetAnnotation("Username", update.peer->username());
+		) | rpl::map([](Main::Session *session) {
+			return session
+				? session->changes().peerFlagsValue(
+					session->user(),
+					Data::PeerUpdate::Flag::Username)
+				: rpl::never<Data::PeerUpdate>();
+		}) | rpl::flatten_latest(
+		) | rpl::map([](const Data::PeerUpdate &update) {
+			return update.peer->username();
+		}),
+		Extera::Config::Instance().boolChanges(u"crash_auto_sanitize"_q)
+	) | rpl::on_next([](const QString &username, bool) {
+		if (Extera::Bool(u"crash_auto_sanitize"_q)) {
+			CrashReports::ClearAnnotation("Username");
+		} else {
+			CrashReports::SetAnnotation("Username", username);
+		}
 	}, _lifetime);
 }
 

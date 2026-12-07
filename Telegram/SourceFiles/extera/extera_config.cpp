@@ -2,13 +2,31 @@
 
 #include <QtCore/QJsonDocument>
 
-#include <set>
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <vector>
 #include <QtCore/QFile>
 #include <QtCore/QSaveFile>
 #include <QtCore/QDir>
 #ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <DbgHelp.h>
+#elif defined(__linux__) || defined(__APPLE__)
+#include <atomic>
+#include <cerrno>
+#include <csignal>
+#include <cstring>
+#include <ctime>
+#include <fcntl.h>
+#include <unistd.h>
+#if __has_include(<execinfo.h>)
+#include <execinfo.h>
+#define MOLTEN_HAS_EXECINFO 1
+#endif
 #endif
 #include <rpl/combine.h>
 
@@ -19,8 +37,6 @@ constexpr auto kSaveDelay = crl::time(1000);
 
 [[nodiscard]] const QJsonObject &Defaults() {
 	static const auto result = QJsonObject{
-		{ u"translate_button"_q, true },
-		{ u"translate_chats"_q, false },
 		{ u"translate_provider"_q, 0 },
 		{ u"translate_target"_q, QString() },
 		{ u"translate_follow_app"_q, false },
@@ -113,9 +129,10 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"streamer_hotkey_shot"_q, QString() },
 		{ u"feed_in_menu"_q, true },
 		{ u"feed_wide_posts"_q, true },
-		{ u"wide_posts_group"_q, true },
 		{ u"feed_unread_counter"_q, true },
 		{ u"feed_include_archived"_q, true },
+		{ u"feed_subscriptions_only"_q, false },
+		{ u"feed_hide_avatars"_q, false },
 		{ u"feed_hidden"_q, QString() },
 		{ u"feed_categories"_q, QString() },
 		{ u"feed_category"_q, 0 },
@@ -345,6 +362,7 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"nowplaying_lastfm_user"_q, QString() },
 		{ u"nowplaying_lastfm_session_key"_q, QString() },
 		{ u"nowplaying_lastfm_api_key"_q, QString() },
+		{ u"nowplaying_lastfm_api_secret"_q, QString() },
 
 		{ u"songrec_enabled"_q, true },
 		{ u"songrec_provider"_q, 0 },
@@ -375,8 +393,78 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"qr_dot_style"_q, 0 },
 		{ u"qr_md3_card"_q, true },
 		{ u"qr_molten_logo"_q, true },
+
+		{ u"molten_badges_enabled"_q, true },
+		{ u"molten_badges_display_mode"_q, 0 },
+		{ u"ui_style_preset"_q, 3 },
+		{ u"monet_true_amoled"_q, false },
+		{ u"monet_contrast_level"_q, 0 },
+		{ u"video_seekbar_mode"_q, 0 },
+		{ u"video_wave_amplitude"_q, 4 },
+		{ u"video_wave_speed"_q, 6 },
+		{ u"video_seekbar_thickness"_q, 4 },
+		{ u"video_seekbar_indicator"_q, 1 },
+		{ u"delete_animation_style"_q, 1 },
+		{ u"crash_auto_sanitize"_q, true },
 	};
 	return result;
+}
+
+struct AndroidKeyMapping {
+	QString androidKey;
+	QString desktopKey;
+	bool invertBool = false;
+	bool clampInt = false;
+	int minInt = 0;
+	int maxInt = 0;
+};
+
+[[nodiscard]] const std::vector<AndroidKeyMapping> &AndroidKeyMappings() {
+	static const auto result = std::vector<AndroidKeyMapping>{
+		{ u"OEAppearanceVideoSeekbarMode"_q, u"video_seekbar_mode"_q, false, true, 0, 3 },
+		{ u"OEAppearanceVideoWaveAmplitude"_q, u"video_wave_amplitude"_q, false, true, 1, 16 },
+		{ u"OEAppearanceVideoWaveSpeed"_q, u"video_wave_speed"_q, false, true, 1, 20 },
+		{ u"OEAppearanceVideoSeekbarThickness"_q, u"video_seekbar_thickness"_q, false, true, 2, 16 },
+		{ u"OEAppearanceVideoSeekbarIndicator"_q, u"video_seekbar_indicator"_q, false, true, 0, 2 },
+		{ u"OEChatsDeleteAnimationStyle"_q, u"delete_animation_style"_q, false, true, 0, 2 },
+		{ u"MG_uiStylePreset"_q, u"ui_style_preset"_q, false, true, 0, 3 },
+		{ u"disableMoltenBadges"_q, u"molten_badges_enabled"_q, true, false, 0, 0 },
+		{ u"OEGeneralMoltenBadgesEnabled"_q, u"molten_badges_enabled"_q, false, false, 0, 0 },
+		{ u"OEGeneralMoltenBadgesDisplayMode"_q, u"molten_badges_display_mode"_q, false, true, 0, 2 },
+		{ u"OEAppearanceMonetContrastLevel"_q, u"monet_contrast_level"_q, false, true, -1, 2 },
+		{ u"OEGeneralDownloadSpeedBoost"_q, u"download_boost"_q, false, true, 0, 2 },
+		{ u"monet_true_amoled"_q, u"monet_true_amoled"_q, false, false, 0, 0 },
+		{ u"onlySubscriptions"_q, u"feed_subscriptions_only"_q, false, false, 0, 0 },
+		{ u"includeArchived"_q, u"feed_include_archived"_q, false, false, 0, 0 },
+		{ u"useSystemEmoji"_q, u"system_emoji"_q, false, false, 0, 0 },
+		{ u"showSeconds"_q, u"time_with_seconds"_q, false, false, 0, 0 },
+		{ u"hidePhoneNumber"_q, u"hide_phone"_q, false, false, 0, 0 },
+		{ u"hideAllChats"_q, u"hide_all_chats"_q, false, false, 0, 0 },
+		{ u"hideStories"_q, u"hide_stories"_q, false, false, 0, 0 },
+		{ u"filterZalgo"_q, u"filter_zalgo"_q, false, false, 0, 0 },
+		{ u"disableNumberRounding"_q, u"disable_number_rounding"_q, false, false, 0, 0 },
+		{ u"uploadSpeedBoost"_q, u"upload_boost"_q, false, false, 0, 0 },
+	};
+	return result;
+}
+
+[[nodiscard]] QString StripAndroidTypeSuffix(const QString &key) {
+	if (key.endsWith(u"_long"_q)) {
+		return key.left(key.size() - 5);
+	} else if (key.endsWith(u"_float"_q)) {
+		return key.left(key.size() - 6);
+	}
+	return key;
+}
+
+[[nodiscard]] const AndroidKeyMapping *FindAndroidMapping(const QString &rawKey) {
+	const auto key = StripAndroidTypeSuffix(rawKey);
+	for (const auto &entry : AndroidKeyMappings()) {
+		if (entry.androidKey == key) {
+			return &entry;
+		}
+	}
+	return nullptr;
 }
 
 } // namespace
@@ -570,9 +658,18 @@ rpl::producer<QString> Config::changes() const {
 	return _changes.events();
 }
 
-QByteArray Config::exportJson() const {
+QByteArray Config::exportJson(bool includeSecrets) const {
 	const_cast<Config*>(this)->load();
-	return QJsonDocument(_values).toJson(QJsonDocument::Indented);
+	if (includeSecrets) {
+		return QJsonDocument(_values).toJson(QJsonDocument::Indented);
+	}
+	auto filtered = QJsonObject();
+	for (auto i = _values.constBegin(); i != _values.constEnd(); ++i) {
+		if (!IsSecretKey(i.key())) {
+			filtered.insert(i.key(), i.value());
+		}
+	}
+	return QJsonDocument(filtered).toJson(QJsonDocument::Indented);
 }
 
 bool Config::importJson(const QByteArray &data) {
@@ -581,9 +678,51 @@ bool Config::importJson(const QByteArray &data) {
 		return false;
 	}
 	load();
+	const auto &defaults = Defaults();
 	const auto imported = document.object();
-	for (auto i = imported.begin(); i != imported.end(); ++i) {
-		if (Defaults().contains(i.key())) {
+	const auto applyAndroidObject = [&](const QJsonObject &obj, bool skipDirectDesktop) {
+		const auto hasExplicitBadges = obj.contains(u"OEGeneralMoltenBadgesEnabled"_q);
+		for (auto i = obj.constBegin(); i != obj.constEnd(); ++i) {
+			if (skipDirectDesktop && defaults.contains(i.key())) {
+				continue;
+			}
+			const auto *mapping = FindAndroidMapping(i.key());
+			if (!mapping || !defaults.contains(mapping->desktopKey)) {
+				continue;
+			}
+			if (hasExplicitBadges && mapping->androidKey == u"disableMoltenBadges"_q) {
+				continue;
+			}
+			const auto defVal = defaults.value(mapping->desktopKey);
+			const auto val = i.value();
+			if (defVal.isBool() && val.isBool()) {
+				set(mapping->desktopKey, mapping->invertBool ? !val.toBool() : val.toBool());
+			} else if (defVal.isDouble() && val.isDouble()) {
+				const auto raw = val.toDouble();
+				if (!std::isfinite(raw)) {
+					continue;
+				}
+				const auto lo = mapping->clampInt ? double(mapping->minInt) : -1e9;
+				const auto hi = mapping->clampInt ? double(mapping->maxInt) : 1e9;
+				const auto bounded = std::clamp(raw, lo, hi);
+				auto parsed = static_cast<int>(std::llround(bounded));
+				if (mapping->clampInt) {
+					parsed = std::clamp(parsed, mapping->minInt, mapping->maxInt);
+				}
+				set(mapping->desktopKey, parsed);
+			} else if (defVal.isString() && val.isString()) {
+				set(mapping->desktopKey, val.toString());
+			}
+		}
+	};
+	for (auto i = imported.constBegin(); i != imported.constEnd(); ++i) {
+		if (i.value().isObject()) {
+			applyAndroidObject(i.value().toObject(), false);
+		}
+	}
+	applyAndroidObject(imported, true);
+	for (auto i = imported.constBegin(); i != imported.constEnd(); ++i) {
+		if (defaults.contains(i.key())) {
 			set(i.key(), i.value());
 		}
 	}
@@ -613,6 +752,26 @@ void Config::saveNow() {
 
 bool IsBoolKey(const QString &key) {
 	return Defaults().value(key).isBool();
+}
+
+bool IsSecretKey(const QString &key) {
+	const auto lower = key.toLower();
+	for (const auto &part : {
+			u"token"_q,
+			u"secret"_q,
+			u"password"_q,
+			u"passwd"_q,
+			u"api_key"_q,
+			u"apikey"_q,
+			u"_key"_q,
+			u"auth"_q,
+			u"cookie"_q,
+			u"session"_q }) {
+		if (lower.contains(part)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 #ifdef Q_OS_WIN
@@ -695,8 +854,138 @@ void InstallCrashDumps(const QString &folder) {
 		PreviousFilter = SetUnhandledExceptionFilter(WriteCrashDump);
 	}
 }
+#elif defined(__linux__) || defined(__APPLE__)
+namespace {
+
+constexpr auto kPosixCrashPathMax = size_t(4096);
+constexpr auto kPosixMaxBacktraceFrames = 64;
+char PosixCrashLogPath[kPosixCrashPathMax] = { 0 };
+std::atomic_flag PosixCrashEntered{};
+
+void WriteAllFd(int fd, const char *data, size_t len) {
+	while (len > 0) {
+		const auto written = ::write(fd, data, len);
+		if (written <= 0) {
+			if (written < 0 && errno == EINTR) {
+				continue;
+			}
+			break;
+		}
+		data += written;
+		len -= static_cast<size_t>(written);
+	}
+}
+
+void WriteStrFd(int fd, const char *str) {
+	size_t len = 0;
+	while (str[len] != '\0') {
+		++len;
+	}
+	WriteAllFd(fd, str, len);
+}
+
+void WriteIntFd(int fd, long long value) {
+	char buf[32];
+	size_t pos = sizeof(buf);
+	const auto negative = (value < 0);
+	unsigned long long v = negative
+		? (0ULL - static_cast<unsigned long long>(value))
+		: static_cast<unsigned long long>(value);
+	do {
+		buf[--pos] = static_cast<char>('0' + (v % 10ULL));
+		v /= 10ULL;
+	} while (v != 0ULL);
+	if (negative) {
+		buf[--pos] = '-';
+	}
+	WriteAllFd(fd, buf + pos, sizeof(buf) - pos);
+}
+
+const char *PosixSignalName(int sig) {
+	switch (sig) {
+	case SIGSEGV: return "SIGSEGV";
+	case SIGABRT: return "SIGABRT";
+	case SIGBUS: return "SIGBUS";
+	case SIGFPE: return "SIGFPE";
+	case SIGILL: return "SIGILL";
+	default: return "UNKNOWN";
+	}
+}
+
+void HandlePosixCrashSignal(int sig) {
+	if (!PosixCrashEntered.test_and_set(std::memory_order_acq_rel)
+		&& PosixCrashLogPath[0] != '\0') {
+		const int fd = ::open(
+			PosixCrashLogPath,
+			O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
+			0600);
+		if (fd >= 0) {
+			WriteStrFd(fd, "MoltenGram Desktop POSIX Crash Log\nSignal: ");
+			WriteStrFd(fd, PosixSignalName(sig));
+			WriteStrFd(fd, " (");
+			WriteIntFd(fd, sig);
+			WriteStrFd(fd, ")\nPID: ");
+			WriteIntFd(fd, static_cast<long long>(::getpid()));
+			WriteStrFd(fd, "\nTimestamp: ");
+			WriteIntFd(fd, static_cast<long long>(::time(nullptr)));
+			WriteStrFd(fd, "\n");
+#ifdef MOLTEN_HAS_EXECINFO
+			void *frames[kPosixMaxBacktraceFrames];
+			const int count = ::backtrace(frames, kPosixMaxBacktraceFrames);
+			WriteStrFd(fd, "Backtrace frames: ");
+			WriteIntFd(fd, count);
+			WriteStrFd(fd, "\n");
+			if (count > 0) {
+				::backtrace_symbols_fd(frames, count, fd);
+			}
+#else
+			WriteStrFd(fd, "Backtrace: unavailable (execinfo.h not present)\n");
+#endif
+			::close(fd);
+		}
+	}
+	struct sigaction sa = {};
+	sa.sa_handler = SIG_DFL;
+	::sigemptyset(&sa.sa_mask);
+	::sigaction(sig, &sa, nullptr);
+	sigset_t unblock;
+	::sigemptyset(&unblock);
+	::sigaddset(&unblock, sig);
+	::sigprocmask(SIG_UNBLOCK, &unblock, nullptr);
+	::raise(sig);
+}
+
+} // namespace
+
+void InstallCrashDumps(const QString &folder) {
+	QDir().mkpath(folder);
+	const auto fullPath = QDir(folder).filePath(u"molten-crash.log"_q);
+	const auto encoded = QFile::encodeName(fullPath);
+	if (encoded.isEmpty()
+		|| static_cast<size_t>(encoded.size()) >= kPosixCrashPathMax) {
+		return;
+	}
+	std::memcpy(
+		PosixCrashLogPath,
+		encoded.constData(),
+		static_cast<size_t>(encoded.size()));
+	PosixCrashLogPath[encoded.size()] = '\0';
+#ifdef MOLTEN_HAS_EXECINFO
+	// Preload unwind tables outside signal context to avoid lazy dlopen/malloc on crash.
+	void *warmup[1];
+	(void)::backtrace(warmup, 1);
+#endif
+	struct sigaction sa = {};
+	sa.sa_handler = HandlePosixCrashSignal;
+	::sigemptyset(&sa.sa_mask);
+	sa.sa_flags = SA_RESETHAND;
+	for (const int sig : { SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL }) {
+		::sigaction(sig, &sa, nullptr);
+	}
+}
 #else
 void InstallCrashDumps(const QString &folder) {
+	Q_UNUSED(folder);
 }
 #endif
 
@@ -713,7 +1002,7 @@ QString String(const QString &key) {
 }
 
 bool AyuEnabled(const QString &key) {
-	return Bool(key);
+	return Bool(u"ayu_features"_q) && Bool(key);
 }
 
 const QStringList &GhostKeys() {
@@ -735,30 +1024,83 @@ void SetGhostAll(bool enabled) {
 
 rpl::producer<bool> GhostActiveValue() {
 	auto list = std::vector<rpl::producer<bool>>();
+	list.push_back(Config::Instance().boolChanges(u"ayu_features"_q));
 	for (const auto &key : GhostKeys()) {
 		list.push_back(Config::Instance().boolChanges(key));
 	}
 	return rpl::combine(
 		std::move(list)
 	) | rpl::map([](const std::vector<bool> &values) {
-		return std::any_of(values.begin(), values.end(), [](bool v) { return v; });
+		if (values.empty() || !values.front()) {
+			return false;
+		}
+		return std::any_of(
+			values.begin() + 1,
+			values.end(),
+			[](bool v) { return v; });
 	}) | rpl::distinct_until_changed();
 }
 
-[[nodiscard]] std::set<uint64> &GhostReadAllowed() {
-	static auto result = std::set<uint64>();
+namespace {
+
+constexpr auto kGhostReadAllowWindow = crl::time(4000);
+
+struct GhostReadAllowance {
+	crl::time expiresAt = 0;
+	int64 maxMsgId = 0;
+};
+
+[[nodiscard]] std::map<uint64, GhostReadAllowance> &GhostReadAllowed() {
+	static auto result = std::map<uint64, GhostReadAllowance>();
 	return result;
 }
 
-void AllowGhostRead(uint64 peerId) {
-	GhostReadAllowed().emplace(peerId);
+void PruneExpiredGhostReads(crl::time now) {
+	auto &allowed = GhostReadAllowed();
+	for (auto i = allowed.begin(); i != allowed.end();) {
+		if (now > i->second.expiresAt) {
+			i = allowed.erase(i);
+		} else {
+			++i;
+		}
+	}
 }
 
-bool ConsumeGhostRead(uint64 peerId) {
-	return GhostReadAllowed().erase(peerId) > 0;
+} // namespace
+
+void AllowGhostRead(uint64 peerId, int64 maxMsgId) {
+	const auto now = crl::now();
+	PruneExpiredGhostReads(now);
+	auto &entry = GhostReadAllowed()[peerId];
+	entry.expiresAt = now + kGhostReadAllowWindow;
+	entry.maxMsgId = (maxMsgId > 0)
+		? std::max(entry.maxMsgId, maxMsgId)
+		: 0;
+}
+
+bool ConsumeGhostRead(uint64 peerId, int64 tillId) {
+	const auto now = crl::now();
+	PruneExpiredGhostReads(now);
+	auto &allowed = GhostReadAllowed();
+	const auto i = allowed.find(peerId);
+	if (i == allowed.end()) {
+		return false;
+	}
+	const auto entry = i->second;
+	allowed.erase(i);
+	if (now > entry.expiresAt) {
+		return false;
+	}
+	if (entry.maxMsgId > 0 && tillId > 0 && tillId > entry.maxMsgId) {
+		return false;
+	}
+	return true;
 }
 
 bool GhostActive() {
+	if (!Bool(u"ayu_features"_q)) {
+		return false;
+	}
 	for (const auto &key : GhostKeys()) {
 		if (Bool(key)) {
 			return true;
@@ -768,7 +1110,7 @@ bool GhostActive() {
 }
 
 [[nodiscard]] bool GhostOption(const QString &key) {
-	return Bool(key);
+	return AyuEnabled(key);
 }
 
 bool GhostRead() {
@@ -818,7 +1160,7 @@ bool GhostReadAfterAction() {
 }
 
 bool SaveDeleted() {
-	return Bool(u"ayu_keep_deleted"_q);
+	return AyuEnabled(u"ayu_keep_deleted"_q);
 }
 
 int RecentStickersLimit(int serverLimit) {

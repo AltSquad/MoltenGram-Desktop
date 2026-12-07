@@ -228,9 +228,7 @@ Application::Application()
 	) | rpl::filter([](bool enabled) {
 		return !enabled;
 	}) | rpl::on_next([] {
-		if (Extera::GhostActive()) {
-			Extera::SetGhostAll(false);
-		}
+		Extera::SetGhostAll(false);
 	}, _lifetime);
 	Extera::BadgesChanges(
 	) | rpl::on_next([=] {
@@ -242,8 +240,9 @@ Application::Application()
 			}
 		});
 	}, _lifetime);
-	Ui::SetMaterialSwitches(Extera::Bool(u"md3_switches"_q));
-	Ui::SetMutedSwitches(Extera::Bool(u"md3_switches_muted"_q));
+	const auto md3Enabled = Extera::Md3::Enabled();
+	Ui::SetMaterialSwitches(md3Enabled && Extera::Bool(u"md3_switches"_q));
+	Ui::SetMutedSwitches(md3Enabled && Extera::Bool(u"md3_switches_muted"_q));
 	Extera::Config::Instance().changes(
 	) | rpl::filter([](const QString &key) {
 		return key == u"local_premium_emoji"_q;
@@ -281,6 +280,12 @@ Application::Application()
 			u"poll_results_before_voting"_q,
 			u"translucent_deleted"_q,
 			u"disable_colorful_replies"_q,
+			u"md3_media_carousel"_q,
+			u"exd_round_size"_q,
+			u"glass_messages"_q,
+			u"glass_messages_opacity"_q,
+			u"glass_messages_stroke"_q,
+			u"exd_text_preview"_q,
 		};
 		return keys.contains(key);
 	}) | rpl::on_next([=] {
@@ -362,11 +367,31 @@ Application::Application()
 				if (Extera::GhostRead() && Extera::GhostReadAfterAction()) {
 					const auto history = item->history();
 					if (const auto topic = item->topic()) {
-						Extera::AllowGhostRead(history->peer->id.value);
-						topic->readTillEnd();
+						const auto unread = topic->chatListUnreadState();
+						if (!unread.known || unread.messages > 0) {
+							const auto maxId = std::max<int64>(
+								item->id.bare,
+								topic->lastKnownServerMessageId().bare);
+							Extera::AllowGhostRead(history->peer->id.value, maxId);
+							topic->readTillEnd();
+						}
 					} else {
-						Extera::AllowGhostRead(history->peer->id.value);
-						history->owner().histories().readInbox(history);
+						const auto ghostTill = history->owner().exdGhostReadTill(
+							history->peer->id);
+						const auto hasGhostUnread = (ghostTill > MsgId(0))
+							&& (history->inboxReadTillId() < ghostTill);
+						if (!history->unreadCountKnown()
+							|| (history->unreadCount() > 0)
+							|| hasGhostUnread) {
+							const auto last = history->lastServerMessageKnown()
+								? history->lastServerMessage()
+								: nullptr;
+							const auto maxId = std::max<int64>(
+								item->id.bare,
+								last ? last->id.bare : int64(0));
+							Extera::AllowGhostRead(history->peer->id.value, maxId);
+							history->owner().histories().readInbox(history);
+						}
 					}
 				}
 			}, session->lifetime());
@@ -378,20 +403,22 @@ Application::Application()
 	) | rpl::on_next([=](bool enabled) {
 		Ui::Emoji::SetSystemEmoji(enabled);
 	}, _lifetime);
-	Extera::Config::Instance().boolChanges(
-		u"md3_switches_muted"_q
-	) | rpl::on_next([=](bool enabled) {
-		Ui::SetMutedSwitches(enabled);
+	rpl::combine(
+		Extera::Config::Instance().boolChanges(u"md3"_q),
+		Extera::Config::Instance().boolChanges(u"md3_switches_muted"_q)
+	) | rpl::on_next([=](bool md3, bool enabled) {
+		Ui::SetMutedSwitches(md3 && enabled);
 	}, _lifetime);
 	Extera::Config::Instance().boolChanges(
 		u"streamer_mode"_q
 	) | rpl::skip(1) | rpl::on_next([] {
 		Extera::Streamer::Refresh();
 	}, _lifetime);
-	Extera::Config::Instance().boolChanges(
-		u"md3_switches"_q
-	) | rpl::on_next([=](bool enabled) {
-		Ui::SetMaterialSwitches(enabled);
+	rpl::combine(
+		Extera::Config::Instance().boolChanges(u"md3"_q),
+		Extera::Config::Instance().boolChanges(u"md3_switches"_q)
+	) | rpl::on_next([=](bool md3, bool enabled) {
+		Ui::SetMaterialSwitches(md3 && enabled);
 	}, _lifetime);
 	rpl::combine(
 		Extera::Config::Instance().intChanges(u"avatar_corners"_q),
@@ -1611,7 +1638,7 @@ bool Application::openInternalUrl(const QString &url, QVariant context) {
 }
 
 QString Application::changelogLink() const {
-	return u"https://github.com/MoltenSt4r/MoltenGram-Desktop/releases"_q;
+	return u"https://github.com/AltSquad/MoltenGram-Desktop/releases"_q;
 }
 
 bool Application::openCustomUrl(

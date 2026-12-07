@@ -102,15 +102,11 @@ public:
 	}
 
 	void saveReport();
+	void copySanitizedReport();
 	void sendReport();
 
 	void networkSettings();
 	void processContinue();
-
-	void checkingFinished();
-	void sendingError(QNetworkReply::NetworkError e);
-	void sendingFinished();
-	void sendingProgress(qint64 uploaded, qint64 total);
 
 	void updateRetry();
 	void updateSkip();
@@ -121,46 +117,33 @@ protected:
 
 private:
 	void proxyUpdated();
-	QString minidumpFileName();
 	void updateControls();
 
 	void excludeReportUsername();
 
 	QString getReportField(const QLatin1String &name, const QLatin1String &prefix);
-	void addReportFieldPart(const QLatin1String &name, const QLatin1String &prefix, QHttpMultiPart *multipart);
-
-	QByteArray _dumpraw;
+	[[nodiscard]] QString buildReportText(bool forceSanitize) const;
 
 	PreLaunchLabel _label, _pleaseSendReport, _yourReportName, _minidump;
 	PreLaunchLog _report;
-	PreLaunchButton _send, _sendSkip, _networkSettings, _continue, _showReport, _saveReport, _getApp;
+	PreLaunchButton _send, _copyReport, _sendSkip, _networkSettings, _continue, _showReport, _saveReport, _getApp;
 	PreLaunchCheckbox _includeUsername;
 
 	QString _minidumpName, _minidumpFull, _reportText;
 	QString _reportUsername, _reportTextNoUsername;
 	QByteArray getCrashReportRaw() const;
 
-	bool _reportShown, _reportSaved;
+	bool _reportShown, _reportSaved, _autoSanitize;
 
 	enum SendingState {
 		SendingNoReport,
 		SendingUpdateCheck,
 		SendingNone,
-		SendingTooOld,
-		SendingTooMany,
-		SendingUnofficial,
-		SendingProgress,
-		SendingUploading,
-		SendingFail,
 		SendingDone,
 	};
 	SendingState _sendingState;
 
 	PreLaunchLabel _updating;
-
-	QNetworkAccessManager _sendManager;
-	QNetworkReply *_checkReply = nullptr;
-	QNetworkReply *_sendReply = nullptr;
 
 	enum UpdatingState {
 		UpdatingNone,

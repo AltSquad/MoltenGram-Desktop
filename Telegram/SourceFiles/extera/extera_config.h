@@ -28,7 +28,7 @@ public:
 		const QString &key) const;
 	[[nodiscard]] rpl::producer<QString> changes() const;
 
-	[[nodiscard]] QByteArray exportJson() const;
+	[[nodiscard]] QByteArray exportJson(bool includeSecrets = false) const;
 	bool importJson(const QByteArray &data);
 	void reset();
 	void saveNow();
@@ -53,6 +53,7 @@ private:
 void InstallCrashDumps(const QString &folder);
 [[nodiscard]] bool Bool(const QString &key);
 [[nodiscard]] bool IsBoolKey(const QString &key);
+[[nodiscard]] bool IsSecretKey(const QString &key);
 [[nodiscard]] int Int(const QString &key);
 [[nodiscard]] QString String(const QString &key);
 [[nodiscard]] bool KeepLocallyFor(uint64 peerId);
@@ -63,8 +64,8 @@ void SetKeepLocallyFor(uint64 peerId, bool value);
 [[nodiscard]] const QStringList &GhostKeys();
 void SetGhostAll(bool enabled);
 [[nodiscard]] rpl::producer<bool> GhostActiveValue();
-void AllowGhostRead(uint64 peerId);
-[[nodiscard]] bool ConsumeGhostRead(uint64 peerId);
+void AllowGhostRead(uint64 peerId, int64 maxMsgId = 0);
+[[nodiscard]] bool ConsumeGhostRead(uint64 peerId, int64 tillId = 0);
 [[nodiscard]] bool GhostRead();
 [[nodiscard]] bool GhostStories();
 [[nodiscard]] bool GhostOffline();

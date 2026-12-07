@@ -3537,14 +3537,15 @@ bool HistoryItem::canStopPoll() const {
 
 bool HistoryItem::forbidsForward() const {
 	return (_flags & MessageFlag::NoForwards)
-		&& !Extera::Bool(u"ayu_bypass_protection"_q);
+		&& !Extera::AyuEnabled(u"ayu_bypass_protection"_q);
 }
 
 bool HistoryItem::forbidsSaving() const {
 	if (forbidsForward()) {
 		return true;
 	} else if (_media && _media->ttlSeconds()) {
-		return !Extera::SaveDeleted() && !Extera::Bool(u"ayu_bypass_protection"_q);
+		return !Extera::SaveDeleted()
+			&& !Extera::AyuEnabled(u"ayu_bypass_protection"_q);
 	} else if (const auto invoice = _media ? _media->invoice() : nullptr) {
 		return HasExtendedMedia(*invoice);
 	}

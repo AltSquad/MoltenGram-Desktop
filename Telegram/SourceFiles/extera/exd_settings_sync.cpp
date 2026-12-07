@@ -76,7 +76,7 @@ void WritePresets(const QJsonObject &presets) {
 
 [[nodiscard]] QJsonObject CurrentSettings(bool includeSecrets) {
 	auto result = QJsonDocument::fromJson(
-		Extera::Config::Instance().exportJson()).object();
+		Extera::Config::Instance().exportJson(includeSecrets)).object();
 	for (const auto &key : result.keys()) {
 		if (IsLocalKey(key) || (!includeSecrets && IsSecretKey(key))) {
 			result.remove(key);

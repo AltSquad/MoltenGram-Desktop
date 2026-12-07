@@ -2519,7 +2519,7 @@ void Session::exdRememberEdit(
 		FullMsgId id,
 		TimeId date,
 		const QString &text) {
-	if (!Extera::Bool(u"ayu_edit_history"_q) || !IsServerMsgId(id.msg)) {
+	if (!Extera::AyuEnabled(u"ayu_edit_history"_q) || !IsServerMsgId(id.msg)) {
 		return;
 	}
 	auto list = exdEditsFor(id);
@@ -2552,7 +2552,7 @@ bool Session::exteraSaveFor(not_null<HistoryItem*> item) const {
 		return false;
 	}
 	const auto user = item->history()->peer->asUser();
-	return !user || !user->isBot() || Extera::Bool(u"ayu_save_bots"_q);
+	return !user || !user->isBot() || Extera::AyuEnabled(u"ayu_save_bots"_q);
 }
 
 void Session::exteraRefreshAllViews() {

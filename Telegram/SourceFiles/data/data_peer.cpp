@@ -1796,7 +1796,7 @@ void PeerData::processTopics(const MTPVector<MTPForumTopic> &topics) {
 }
 
 bool PeerData::allowsForwarding() const {
-	return Extera::Bool(u"ayu_bypass_protection"_q) || allowsForwardingRaw();
+	return Extera::AyuEnabled(u"ayu_bypass_protection"_q) || allowsForwardingRaw();
 }
 
 bool PeerData::allowsForwardingRaw() const {

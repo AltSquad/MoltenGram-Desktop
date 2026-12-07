@@ -15,7 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/version.h"
 #include "window/main_window.h"
 #include "platform/platform_specific.h"
-#include "base/zlib_help.h"
+#include "extera/extera_config.h"
+#include "extera/molten_crash_sanitizer.h"
 
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QMenu>
@@ -27,6 +28,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QDesktopServices>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTimer>
+#include <QtCore/QUrl>
+#include <algorithm>
 
 namespace {
 
@@ -142,7 +145,9 @@ void PreLaunchLabel::contextMenuEvent(QContextMenuEvent *e) {
 	copy->setEnabled(hasSelectedText());
 	connect(copy, &QAction::triggered, this, [=] {
 		if (hasSelectedText()) {
-			QGuiApplication::clipboard()->setText(selectedText());
+			if (const auto clipboard = QGuiApplication::clipboard()) {
+				clipboard->setText(selectedText());
+			}
 		}
 	});
 
@@ -245,15 +250,17 @@ NotStartedWindow::NotStartedWindow()
 : _label(this)
 , _log(this)
 , _close(this) {
-	_label.setText(u"Could not start Telegram Desktop!\nYou can see complete log below:"_q);
+	_label.setText(u"Could not start MoltenGram Desktop!\nYou can see complete log below:"_q);
 
 	_log.setPlainText(Logs::full());
 
 	connect(&_close, &QPushButton::clicked, [=] { close(); });
 	_close.setText(u"CLOSE"_q);
 
-	QRect scr(QApplication::primaryScreen()->availableGeometry());
-	move(scr.x() + (scr.width() / 6), scr.y() + (scr.height() / 6));
+	if (const auto screen = QApplication::primaryScreen()) {
+		const auto scr = screen->availableGeometry();
+		move(scr.x() + (scr.width() / 6), scr.y() + (scr.height() / 6));
+	}
 	updateControls();
 	show();
 }
@@ -263,7 +270,8 @@ void NotStartedWindow::updateControls() {
 	_log.show();
 	_close.show();
 
-	QRect scr(QApplication::primaryScreen()->availableGeometry());
+	const auto screen = QApplication::primaryScreen();
+	const auto scr = screen ? screen->availableGeometry() : QRect(0, 0, 1280, 720);
 	QSize s(scr.width() / 2, scr.height() / 2);
 	if (s == size()) {
 		resizeEvent(0);
@@ -292,13 +300,13 @@ LastCrashedWindow::UpdaterData::UpdaterData(QWidget *buttonParent)
 LastCrashedWindow::LastCrashedWindow(
 	const QByteArray &crashdump,
 	Fn<void()> launch)
-: _dumpraw(crashdump)
-, _label(this)
+: _label(this)
 , _pleaseSendReport(this)
 , _yourReportName(this)
 , _minidump(this)
 , _report(this)
 , _send(this)
+, _copyReport(this)
 , _sendSkip(this, false)
 , _networkSettings(this)
 , _continue(this)
@@ -309,18 +317,24 @@ LastCrashedWindow::LastCrashedWindow(
 , _reportText(QString::fromUtf8(crashdump))
 , _reportShown(false)
 , _reportSaved(false)
+, _autoSanitize(true)
 , _sendingState(crashdump.isEmpty() ? SendingNoReport : SendingUpdateCheck)
 , _updating(this)
 , _updaterData(Core::UpdaterDisabled()
 	? nullptr
 	: std::make_unique<UpdaterData>(this))
 , _launch(std::move(launch)) {
+	if (!cWorkingDir().isEmpty()) {
+		Extera::Config::Instance().setWorkingDir(cWorkingDir());
+	}
+	_autoSanitize = Extera::Bool(u"crash_auto_sanitize"_q);
 	excludeReportUsername();
+	_includeUsername.setCheckState(Qt::Unchecked);
+	if (_autoSanitize) {
+		_reportUsername.clear();
+	}
 
-	if (!cInstallBetaVersion() && !cAlphaVersion()) {
-		// Currently accept crash reports only from testers.
-		_sendingState = SendingNoReport;
-	} else if (Core::OpenGLLastCheckFailed()) {
+	if (Core::OpenGLLastCheckFailed()) {
 		// Nothing we can do right now with graphics driver crashes in GL.
 		_sendingState = SendingNoReport;
 	}
@@ -370,17 +384,8 @@ LastCrashedWindow::LastCrashedWindow(
 				_minidumpFull = maxDumpFull;
 			}
 		}
-		if (_minidumpName.isEmpty()) { // currently don't accept crash reports without dumps from google libraries
-			_sendingState = SendingNoReport;
-		} else {
+		if (!_minidumpName.isEmpty()) {
 			_minidump.setText(u"+ %1 (%2 KB)"_q.arg(_minidumpName).arg(dumpsize / 1024));
-		}
-	}
-	if (_sendingState != SendingNoReport) {
-		QString version = getReportField(qstr("version"), qstr("Version:"));
-		QString current = cAlphaVersion() ? u"-%1"_q.arg(cAlphaVersion()) : QString::number(AppVersion);
-		if (version != current) { // currently don't accept crash reports from not current app version
-			_sendingState = SendingNoReport;
 		}
 	}
 
@@ -391,9 +396,9 @@ LastCrashedWindow::LastCrashedWindow(
 		[=] { networkSettings(); });
 
 	if (_sendingState == SendingNoReport) {
-		_label.setText(u"Last time Telegram Desktop was not closed properly."_q);
+		_label.setText(u"Last time MoltenGram Desktop was not closed properly."_q);
 	} else {
-		_label.setText(u"Last time Telegram Desktop crashed :("_q);
+		_label.setText(u"Last time MoltenGram Desktop crashed :("_q);
 	}
 
 	if (_updaterData) {
@@ -468,14 +473,23 @@ LastCrashedWindow::LastCrashedWindow(
 		}
 	}
 
-	_pleaseSendReport.setText(u"Please send us a crash report."_q);
-	_yourReportName.setText(u"Crash ID: %1"_q.arg(QString(_minidumpName).replace(".dmp", "")));
+	_pleaseSendReport.setText(u"Please copy or send the sanitized crash report to @moltengrambot."_q);
+	if (!_minidumpName.isEmpty()) {
+		_yourReportName.setText(u"Crash ID: %1"_q.arg(QString(_minidumpName).replace(u".dmp"_q, QString())));
+	} else if (_autoSanitize) {
+		_yourReportName.setText(u"Sensitive data is automatically redacted before viewing, copying, or saving."_q);
+	} else {
+		_yourReportName.setText(u"Auto-sanitize is disabled in settings; Copy/Send still redacts PII."_q);
+	}
 	_yourReportName.setCursor(style::cur_text);
 	_yourReportName.setTextInteractionFlags(Qt::TextSelectableByMouse);
 
 	_includeUsername.setText(u"Include username @%1 as your contact info"_q.arg(_reportUsername));
+	connect(&_includeUsername, &QAbstractButton::toggled, [=](bool) {
+		_report.setPlainText(buildReportText(_autoSanitize));
+	});
 
-	_report.setPlainText(_reportTextNoUsername);
+	_report.setPlainText(buildReportText(_autoSanitize));
 
 	_showReport.setText(u"VIEW REPORT"_q);
 	connect(&_showReport, &QPushButton::clicked, [=] {
@@ -484,12 +498,14 @@ LastCrashedWindow::LastCrashedWindow(
 	});
 	_saveReport.setText(u"SAVE TO FILE"_q);
 	connect(&_saveReport, &QPushButton::clicked, [=] { saveReport(); });
-	_getApp.setText(u"GET THE LATEST OFFICIAL VERSION OF TELEGRAM DESKTOP"_q);
+	_copyReport.setText(u"COPY SANITIZED"_q);
+	connect(&_copyReport, &QPushButton::clicked, [=] { copySanitizedReport(); });
+	_getApp.setText(u"GET THE LATEST VERSION OF MOLTENGRAM DESKTOP"_q);
 	connect(&_getApp, &QPushButton::clicked, [=] {
-		QDesktopServices::openUrl(u"https://desktop.telegram.org"_q);
+		QDesktopServices::openUrl(QUrl(u"https://github.com/AltSquad/MoltenGram-Desktop/releases"_q));
 	});
 
-	_send.setText(u"SEND CRASH REPORT"_q);
+	_send.setText(u"SEND TO @MOLTENGRAMBOT"_q);
 	connect(&_send, &QPushButton::clicked, [=] { sendReport(); });
 
 	_sendSkip.setText(u"SKIP"_q);
@@ -497,14 +513,20 @@ LastCrashedWindow::LastCrashedWindow(
 	_continue.setText(u"CONTINUE"_q);
 	connect(&_continue, &QPushButton::clicked, [=] { processContinue(); });
 
-	QRect scr(QApplication::primaryScreen()->availableGeometry());
-	move(scr.x() + (scr.width() / 6), scr.y() + (scr.height() / 6));
+	if (const auto screen = QApplication::primaryScreen()) {
+		const auto scr = screen->availableGeometry();
+		move(scr.x() + (scr.width() / 6), scr.y() + (scr.height() / 6));
+	}
 	updateControls();
 	show();
 }
 
 void LastCrashedWindow::saveReport() {
-	QString to = QFileDialog::getSaveFileName(0, u"Telegram Crash Report"_q, QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + u"/report.telegramcrash"_q, u"Telegram crash report (*.telegramcrash)"_q);
+	QString to = QFileDialog::getSaveFileName(
+		this,
+		u"MoltenGram Crash Report"_q,
+		QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + u"/report.moltencrash"_q,
+		u"MoltenGram crash report (*.moltencrash)"_q);
 	if (!to.isEmpty()) {
 		QFile file(to);
 		if (file.open(QIODevice::WriteOnly)) {
@@ -515,14 +537,32 @@ void LastCrashedWindow::saveReport() {
 	}
 }
 
+QString LastCrashedWindow::buildReportText(bool forceSanitize) const {
+	const auto header = Extera::CrashSanitizer::BuildMetadataHeader();
+	const auto body = (!forceSanitize
+			&& !_reportUsername.isEmpty()
+			&& _includeUsername.checkState() == Qt::Checked)
+		? _reportText
+		: _reportTextNoUsername;
+	const auto combined = header + u"\n"_q + body;
+	return forceSanitize
+		? Extera::CrashSanitizer::Sanitize(combined)
+		: combined;
+}
+
 QByteArray LastCrashedWindow::getCrashReportRaw() const {
-	auto result = _dumpraw;
-	if (!_reportUsername.isEmpty() && _includeUsername.checkState() != Qt::Checked) {
-		result.replace(
-			(u"Username: "_q + _reportUsername).toUtf8(),
-			"Username: _not_included_");
+	return buildReportText(_autoSanitize).toUtf8();
+}
+
+void LastCrashedWindow::copySanitizedReport() {
+	const auto sanitized = buildReportText(true);
+	if (const auto clipboard = QGuiApplication::clipboard()) {
+		clipboard->setText(sanitized);
+		_pleaseSendReport.setText(u"Sanitized crash report copied to clipboard."_q);
+	} else {
+		_pleaseSendReport.setText(u"Clipboard is unavailable. Use Save to File instead."_q);
 	}
-	return result;
+	updateControls();
 }
 
 void LastCrashedWindow::excludeReportUsername() {
@@ -558,143 +598,32 @@ QString LastCrashedWindow::getReportField(const QLatin1String &name, const QLati
 	return QString();
 }
 
-void LastCrashedWindow::addReportFieldPart(const QLatin1String &name, const QLatin1String &prefix, QHttpMultiPart *multipart) {
-	QString data = getReportField(name, prefix);
-	if (!data.isEmpty()) {
-		QHttpPart reportPart;
-		reportPart.setHeader(QNetworkRequest::ContentDispositionHeader, QVariant(u"form-data; name=\"%1\""_q.arg(name)));
-		reportPart.setBody(data.toUtf8());
-		multipart->append(reportPart);
-	}
-}
-
 void LastCrashedWindow::sendReport() {
-	if (_checkReply) {
-		_checkReply->deleteLater();
-		_checkReply = nullptr;
+	const auto sanitized = buildReportText(true);
+	auto copied = false;
+	if (const auto clipboard = QGuiApplication::clipboard()) {
+		clipboard->setText(sanitized);
+		copied = true;
 	}
-	if (_sendReply) {
-		_sendReply->deleteLater();
-		_sendReply = nullptr;
+	const auto deepLink = Extera::CrashSanitizer::BuildBotUrl(sanitized);
+	auto opened = QDesktopServices::openUrl(QUrl(deepLink));
+	if (!opened) {
+		const auto webLink = Extera::CrashSanitizer::BuildBotWebUrl(sanitized);
+		opened = QDesktopServices::openUrl(QUrl(webLink));
 	}
-
-	QString apiid = getReportField(qstr("apiid"), qstr("ApiId:")), version = getReportField(qstr("version"), qstr("Version:"));
-	_checkReply = _sendManager.get(QNetworkRequest(u"https://tdesktop.com/crash.php?act=query_report&apiid=%1&version=%2&dmp=%3&platform=%4"_q.arg(
-		apiid,
-		version,
-		QString::number(minidumpFileName().isEmpty() ? 0 : 1),
-		CrashReports::PlatformString())));
-
-	connect(
-		_checkReply,
-		&QNetworkReply::errorOccurred,
-		[=](QNetworkReply::NetworkError code) { sendingError(code); });
-	connect(
-		_checkReply,
-		&QNetworkReply::finished,
-		[=] { checkingFinished(); });
-
-	_pleaseSendReport.setText(u"Sending crash report..."_q);
-	_sendingState = SendingProgress;
-	_reportShown = false;
+	if (opened && copied) {
+		_pleaseSendReport.setText(u"Full sanitized report copied. Paste it into @moltengrambot."_q);
+	} else if (opened) {
+		_pleaseSendReport.setText(u"Opened @moltengrambot. Save to file if truncated."_q);
+	} else if (copied) {
+		_pleaseSendReport.setText(u"Copied to clipboard. Open @moltengrambot and paste."_q);
+	} else {
+		_pleaseSendReport.setText(u"Could not open @moltengrambot. Use Save to File instead."_q);
+	}
+	_sendingState = SendingDone;
 	updateControls();
-}
 
-QString LastCrashedWindow::minidumpFileName() {
-	QFileInfo dmpFile(_minidumpFull);
-	if (dmpFile.exists() && dmpFile.size() > 0 && dmpFile.size() < 20 * 1024 * 1024 &&
-		QRegularExpression(u"^[a-zA-Z0-9\\-]{1,64}\\.dmp$"_q).match(dmpFile.fileName()).hasMatch()) {
-		return dmpFile.fileName();
-	}
-	return QString();
-}
-
-void LastCrashedWindow::checkingFinished() {
-	if (!_checkReply || _sendReply) return;
-
-	QByteArray result = _checkReply->readAll().trimmed();
-	_checkReply->deleteLater();
-	_checkReply = nullptr;
-
-	LOG(("Crash report check for sending done, result: %1").arg(QString::fromUtf8(result)));
-
-	if (result == "Old") {
-		_pleaseSendReport.setText(u"This report is about some old version of Telegram Desktop."_q);
-		_sendingState = SendingTooOld;
-		updateControls();
-		return;
-	} else if (result == "Unofficial") {
-		_pleaseSendReport.setText(u"You use some custom version of Telegram Desktop."_q);
-		_sendingState = SendingUnofficial;
-		updateControls();
-		return;
-	} else if (result != "Report") {
-		_pleaseSendReport.setText(u"Thank you for your report!"_q);
-		_sendingState = SendingDone;
-		updateControls();
-
-		CrashReports::Restart();
-		return;
-	}
-
-	auto multipart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
-
-	addReportFieldPart(qstr("platform"), qstr("Platform:"), multipart);
-	addReportFieldPart(qstr("version"), qstr("Version:"), multipart);
-
-	QHttpPart reportPart;
-	reportPart.setHeader(QNetworkRequest::ContentTypeHeader, QVariant("application/octet-stream"));
-	reportPart.setHeader(QNetworkRequest::ContentDispositionHeader, QVariant("form-data; name=\"report\"; filename=\"report.telegramcrash\""));
-	reportPart.setBody(getCrashReportRaw());
-	multipart->append(reportPart);
-
-	QString dmpName = minidumpFileName();
-	if (!dmpName.isEmpty()) {
-		QFile file(_minidumpFull);
-		if (file.open(QIODevice::ReadOnly)) {
-			QByteArray minidump = file.readAll();
-			file.close();
-
-			QString zipName = QString(dmpName).replace(qstr(".dmp"), qstr(".zip"));
-
-			zlib::FileToWrite minidumpZip;
-
-			zip_fileinfo zfi = { { 0, 0, 0, 0, 0, 0 }, 0, 0, 0 };
-			QByteArray dmpNameUtf = dmpName.toUtf8();
-			minidumpZip.openNewFile(dmpNameUtf.constData(), &zfi, nullptr, 0, nullptr, 0, nullptr, Z_DEFLATED, Z_DEFAULT_COMPRESSION);
-			minidumpZip.writeInFile(minidump.constData(), minidump.size());
-			minidumpZip.closeFile();
-			minidumpZip.close();
-
-			if (minidumpZip.error() == ZIP_OK) {
-				QHttpPart dumpPart;
-				dumpPart.setHeader(QNetworkRequest::ContentTypeHeader, QVariant("application/octet-stream"));
-				dumpPart.setHeader(QNetworkRequest::ContentDispositionHeader, QVariant(u"form-data; name=\"dump\"; filename=\"%1\""_q.arg(zipName)));
-				dumpPart.setBody(minidumpZip.result());
-				multipart->append(dumpPart);
-
-				_minidump.setText(u"+ %1 (%2 KB)"_q.arg(zipName).arg(minidumpZip.result().size() / 1024));
-			}
-		}
-	}
-
-	_sendReply = _sendManager.post(QNetworkRequest(u"https://tdesktop.com/crash.php?act=report"_q), multipart);
-	multipart->setParent(_sendReply);
-
-	connect(
-		_sendReply,
-		&QNetworkReply::errorOccurred,
-		[=](QNetworkReply::NetworkError code) { sendingError(code); });
-	connect(
-		_sendReply,
-		&QNetworkReply::finished,
-		[=] { sendingFinished(); });
-	connect(
-		_sendReply,
-		&QNetworkReply::uploadProgress,
-		[=](qint64 sent, qint64 total) { sendingProgress(sent, total); });
-
-	updateControls();
+	CrashReports::Restart();
 }
 
 void LastCrashedWindow::updateControls() {
@@ -708,6 +637,7 @@ void LastCrashedWindow::updateControls() {
 			_updaterData->check.show();
 			_updaterData->skip.show();
 			_send.hide();
+			_copyReport.hide();
 			_sendSkip.hide();
 			_continue.hide();
 			_pleaseSendReport.hide();
@@ -720,9 +650,7 @@ void LastCrashedWindow::updateControls() {
 			_saveReport.hide();
 			h += padding + _updaterData->check.height() + padding;
 		} else {
-			if (_updaterData->state == UpdatingCheck
-				|| _sendingState == SendingFail
-				|| _sendingState == SendingProgress) {
+			if (_updaterData->state == UpdatingCheck) {
 				_networkSettings.show();
 			} else {
 				_networkSettings.hide();
@@ -741,6 +669,7 @@ void LastCrashedWindow::updateControls() {
 					_minidump.hide();
 					_saveReport.hide();
 					_send.hide();
+					_copyReport.hide();
 					_sendSkip.hide();
 					_continue.show();
 				} else {
@@ -753,67 +682,36 @@ void LastCrashedWindow::updateControls() {
 						h += _includeUsername.height() + padding;
 						_includeUsername.show();
 					}
-					if (_sendingState == SendingTooOld || _sendingState == SendingUnofficial) {
-						QString verStr = getReportField(qstr("version"), qstr("Version:"));
-						qint64 ver = verStr.isEmpty() ? 0 : verStr.toLongLong();
-						if (!ver || (ver == AppVersion) || (ver < 0 && (-ver / 1000) == AppVersion)) {
-							h += _getApp.height() + padding;
-							_getApp.show();
-							h -= _yourReportName.height() + padding; // hide report name
-							_yourReportName.hide();
-							if (!_reportUsername.isEmpty()) {
-								h -= _includeUsername.height() + padding;
-								_includeUsername.hide();
-							}
+					_getApp.hide();
+					if (_reportShown) {
+						h += (_pleaseSendReport.height() * 12.5) + padding + (_minidumpName.isEmpty() ? 0 : (_minidump.height() + padding));
+						_report.show();
+						if (_minidumpName.isEmpty()) {
+							_minidump.hide();
 						} else {
-							_getApp.hide();
+							_minidump.show();
+						}
+						if (_reportSaved) {
+							_saveReport.hide();
+						} else {
+							_saveReport.show();
 						}
 						_showReport.hide();
+					} else {
 						_report.hide();
 						_minidump.hide();
 						_saveReport.hide();
+						_showReport.show();
+					}
+					_copyReport.show();
+					if (_sendingState == SendingDone) {
 						_send.hide();
 						_sendSkip.hide();
 						_continue.show();
 					} else {
-						_getApp.hide();
-						if (_reportShown) {
-							h += (_pleaseSendReport.height() * 12.5) + padding + (_minidumpName.isEmpty() ? 0 : (_minidump.height() + padding));
-							_report.show();
-							if (_minidumpName.isEmpty()) {
-								_minidump.hide();
-							} else {
-								_minidump.show();
-							}
-							if (_reportSaved || _sendingState == SendingFail || _sendingState == SendingProgress || _sendingState == SendingUploading) {
-								_saveReport.hide();
-							} else {
-								_saveReport.show();
-							}
-							_showReport.hide();
-						} else {
-							_report.hide();
-							_minidump.hide();
-							_saveReport.hide();
-							if (_sendingState == SendingFail || _sendingState == SendingProgress || _sendingState == SendingUploading) {
-								_showReport.hide();
-							} else {
-								_showReport.show();
-							}
-						}
-						if (_sendingState == SendingTooMany || _sendingState == SendingDone) {
-							_send.hide();
-							_sendSkip.hide();
-							_continue.show();
-						} else {
-							if (_sendingState == SendingProgress || _sendingState == SendingUploading) {
-								_send.hide();
-							} else {
-								_send.show();
-							}
-							_sendSkip.show();
-							_continue.hide();
-						}
+						_send.show();
+						_sendSkip.show();
+						_continue.hide();
 					}
 				}
 			} else {
@@ -826,6 +724,7 @@ void LastCrashedWindow::updateControls() {
 				_minidump.hide();
 				_saveReport.hide();
 				_send.hide();
+				_copyReport.hide();
 				_sendSkip.hide();
 				_continue.hide();
 			}
@@ -841,6 +740,7 @@ void LastCrashedWindow::updateControls() {
 	} else {
 		h += _networkSettings.height() + padding;
 		h += padding + _send.height() + padding;
+		_networkSettings.hide();
 		if (_sendingState == SendingNoReport) {
 			_pleaseSendReport.hide();
 			_yourReportName.hide();
@@ -850,9 +750,9 @@ void LastCrashedWindow::updateControls() {
 			_minidump.hide();
 			_saveReport.hide();
 			_send.hide();
+			_copyReport.hide();
 			_sendSkip.hide();
 			_continue.show();
-			_networkSettings.hide();
 		} else {
 			h += _showReport.height() + padding + _yourReportName.height() + padding;
 			_pleaseSendReport.show();
@@ -872,7 +772,7 @@ void LastCrashedWindow::updateControls() {
 					_minidump.show();
 				}
 				_showReport.hide();
-				if (_reportSaved || _sendingState == SendingFail || _sendingState == SendingProgress || _sendingState == SendingUploading) {
+				if (_reportSaved) {
 					_saveReport.hide();
 				} else {
 					_saveReport.show();
@@ -881,29 +781,16 @@ void LastCrashedWindow::updateControls() {
 				_report.hide();
 				_minidump.hide();
 				_saveReport.hide();
-				if (_sendingState == SendingFail || _sendingState == SendingProgress || _sendingState == SendingUploading) {
-					_showReport.hide();
-				} else {
-					_showReport.show();
-				}
+				_showReport.show();
 			}
+			_copyReport.show();
 			if (_sendingState == SendingDone) {
 				_send.hide();
 				_sendSkip.hide();
 				_continue.show();
-				_networkSettings.hide();
 			} else {
-				if (_sendingState == SendingProgress || _sendingState == SendingUploading) {
-					_send.hide();
-				} else {
-					_send.show();
-				}
+				_send.show();
 				_sendSkip.show();
-				if (_sendingState == SendingFail) {
-					_networkSettings.show();
-				} else {
-					_networkSettings.hide();
-				}
 				_continue.hide();
 			}
 		}
@@ -912,7 +799,32 @@ void LastCrashedWindow::updateControls() {
 		h += _networkSettings.height() + padding;
 	}
 
-	QSize s(2 * padding + QFontMetrics(_label.font()).horizontalAdvance(u"Last time Telegram Desktop was not closed properly."_q) + padding + _networkSettings.width(), h);
+	const auto labelWidth = 2 * padding
+		+ QFontMetrics(_label.font()).horizontalAdvance(
+			u"Last time MoltenGram Desktop was not closed properly."_q)
+		+ padding
+		+ _networkSettings.width();
+	const auto actionRowWidth = (_sendingState == SendingNoReport)
+		? (2 * padding + _continue.width())
+		: (2 * padding
+			+ _sendSkip.width()
+			+ padding
+			+ _copyReport.width()
+			+ padding
+			+ std::max(_send.width(), _continue.width()));
+	const auto reportHeaderWidth = 3 * padding
+		+ _pleaseSendReport.width()
+		+ std::max(_showReport.width(), _saveReport.width());
+	const auto subtitleWidth = 2 * padding + _yourReportName.width();
+	const auto getAppWidth = 2 * padding + _getApp.width();
+	const auto w = std::max({
+		labelWidth,
+		actionRowWidth,
+		reportHeaderWidth,
+		subtitleWidth,
+		getAppWidth,
+	});
+	QSize s(w, h);
 	if (s == size()) {
 		resizeEvent(0);
 	} else {
@@ -947,9 +859,6 @@ void LastCrashedWindow::proxyUpdated() {
 		checker.stop();
 		cSetLastUpdateCheck(0);
 		checker.start();
-	} else if (_sendingState == SendingFail
-		|| _sendingState == SendingProgress) {
-		sendReport();
 	}
 	activate();
 }
@@ -1036,49 +945,6 @@ void LastCrashedWindow::processContinue() {
 	close();
 }
 
-void LastCrashedWindow::sendingError(QNetworkReply::NetworkError e) {
-	LOG(("Crash report sending error: %1").arg(e));
-
-	_pleaseSendReport.setText(u"Sending crash report failed :("_q);
-	_sendingState = SendingFail;
-	if (_checkReply) {
-		_checkReply->deleteLater();
-		_checkReply = nullptr;
-	}
-	if (_sendReply) {
-		_sendReply->deleteLater();
-		_sendReply = nullptr;
-	}
-	updateControls();
-}
-
-void LastCrashedWindow::sendingFinished() {
-	if (_sendReply) {
-		QByteArray result = _sendReply->readAll();
-		LOG(("Crash report sending done, result: %1").arg(QString::fromUtf8(result)));
-
-		_sendReply->deleteLater();
-		_sendReply = nullptr;
-		_pleaseSendReport.setText(u"Thank you for your report!"_q);
-		_sendingState = SendingDone;
-		updateControls();
-
-		CrashReports::Restart();
-	}
-}
-
-void LastCrashedWindow::sendingProgress(qint64 uploaded, qint64 total) {
-	if (_sendingState != SendingProgress && _sendingState != SendingUploading) return;
-	_sendingState = SendingUploading;
-
-	if (total < 0) {
-		_pleaseSendReport.setText(u"Sending crash report %1 KB..."_q.arg(uploaded / 1024));
-	} else {
-		_pleaseSendReport.setText(u"Sending crash report %1 / %2 KB..."_q.arg(uploaded / 1024).arg(total / 1024));
-	}
-	updateControls();
-}
-
 void LastCrashedWindow::closeEvent(QCloseEvent *e) {
 	deleteLater();
 
@@ -1094,11 +960,16 @@ void LastCrashedWindow::resizeEvent(QResizeEvent *e) {
 	_label.move(padding, padding + (_networkSettings.height() - _label.height()) / 2);
 
 	_send.move(width() - padding - _send.width(), height() - padding - _send.height());
-	if (_sendingState == SendingProgress || _sendingState == SendingUploading) {
-		_sendSkip.move(width() - padding - _sendSkip.width(), height() - padding - _sendSkip.height());
-	} else {
-		_sendSkip.move(width() - padding - _send.width() - padding - _sendSkip.width(), height() - padding - _sendSkip.height());
-	}
+	_continue.move(width() - padding - _continue.width(), height() - padding - _continue.height());
+	const auto rightButtonWidth = (_sendingState == SendingDone)
+		? _continue.width()
+		: _send.width();
+	_copyReport.move(
+		width() - padding - rightButtonWidth - padding - _copyReport.width(),
+		height() - padding - _copyReport.height());
+	_sendSkip.move(
+		_copyReport.x() - padding - _sendSkip.width(),
+		height() - padding - _sendSkip.height());
 
 	_updating.move(padding, padding * 2 + _networkSettings.height() + (_networkSettings.height() - _updating.height()) / 2);
 
@@ -1109,11 +980,7 @@ void LastCrashedWindow::resizeEvent(QResizeEvent *e) {
 		_includeUsername.move(padding, _yourReportName.y() + _yourReportName.height() + padding);
 		_getApp.move((width() - _getApp.width()) / 2, _showReport.y() + _showReport.height() + padding);
 
-		if (_sendingState == SendingFail || _sendingState == SendingProgress) {
-			_networkSettings.move(padding * 2 + _pleaseSendReport.width(), padding * 2 + _networkSettings.height() + _networkSettings.height() + padding);
-		} else {
-			_networkSettings.move(padding * 2 + _updating.width(), padding * 2 + _networkSettings.height());
-		}
+		_networkSettings.move(padding * 2 + _updating.width(), padding * 2 + _networkSettings.height());
 
 		if (_updaterData->state == UpdatingCheck
 			|| _updaterData->state == UpdatingDownload) {
@@ -1140,8 +1007,6 @@ void LastCrashedWindow::resizeEvent(QResizeEvent *e) {
 	}
 	_minidump.move(padding, _report.y() + _report.height() + padding);
 	_saveReport.move(_showReport.x(), _showReport.y());
-
-	_continue.move(width() - padding - _continue.width(), height() - padding - _continue.height());
 }
 
 NetworkSettingsWindow::NetworkSettingsWindow(QWidget *parent, QString host, quint32 port, QString username, QString password)
@@ -1174,8 +1039,10 @@ NetworkSettingsWindow::NetworkSettingsWindow(QWidget *parent, QString host, quin
 	_usernameInput.setText(username);
 	_passwordInput.setText(password);
 
-	QRect scr(QApplication::primaryScreen()->availableGeometry());
-	move(scr.x() + (scr.width() / 6), scr.y() + (scr.height() / 6));
+	if (const auto screen = QApplication::primaryScreen()) {
+		const auto scr = screen->availableGeometry();
+		move(scr.x() + (scr.width() / 6), scr.y() + (scr.height() / 6));
+	}
 	updateControls();
 	show();
 
