@@ -14,7 +14,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "ui/painter.h"
+#include "ui/power_saving.h"
 #include "ui/style/style_core.h"
+#include "ui/effects/animations.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/continuous_sliders.h"
 #include "ui/widgets/shadow.h"
@@ -33,6 +35,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_instance.h"
 #include "media/player/media_player_dropdown.h"
 #include "media/player/media_player_volume_controller.h"
+#include "extera/exd_md3.h"
+#include "extera/extera_config.h"
 #include "extera/extera_full_player.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
@@ -41,8 +45,187 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 #include "styles/style_media_player.h"
 
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QPointer>
+#include <QtCore/QTimer>
+#include <QtGui/QPainterPath>
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
 namespace Media {
 namespace Player {
+namespace {
+
+constexpr auto kMiniWaveTau = 2.0 * std::numbers::pi;
+
+struct MiniSeekbarState {
+	QPointer<Ui::RpWidget> host;
+	QPointer<Ui::FilledSlider> slider;
+	QPointer<Ui::RpWidget> overlay;
+	Extera::Md3::SeekbarStyle style;
+	QTimer waveTimer;
+	QElapsedTimer waveClock;
+	float64 waveAmplitude = 0.;
+	float64 wavePhase = 0.;
+	float64 lastValue = -1.;
+	bool lastDisabled = false;
+	bool playing = false;
+	bool hovered = false;
+	Ui::Animations::Simple overAnimation;
+	QPainterPath scratchPath;
+
+	[[nodiscard]] bool isCustom() const {
+		return style.mode != Extera::Md3::SeekbarMode::Default;
+	}
+
+	[[nodiscard]] bool waveAllowed() const {
+		return host
+			&& slider
+			&& overlay
+			&& host->isVisible()
+			&& slider->isVisible()
+			&& (style.mode == Extera::Md3::SeekbarMode::Wavy)
+			&& !PowerSaving::On(PowerSaving::kAnimations)
+			&& !anim::Disabled();
+	}
+
+	void syncGeometry() {
+		if (!host || !slider || !overlay) {
+			return;
+		}
+		const auto base = slider->geometry();
+		const auto targetH = std::max(base.height(), style::ConvertScale(10));
+		const auto bottom = base.y() + base.height();
+		const auto top = std::max(0, bottom - targetH);
+		overlay->setGeometry(base.x(), top, base.width(), bottom - top);
+		overlay->setVisible(isCustom() && slider->isVisible());
+		if (overlay->isVisible()) {
+			overlay->raise();
+		}
+	}
+
+	void syncTimer() {
+		if (!waveAllowed()) {
+			waveTimer.stop();
+			waveClock.invalidate();
+			if (waveAmplitude != 0.) {
+				waveAmplitude = 0.;
+				if (overlay && overlay->isVisible()) {
+					overlay->update();
+				}
+			}
+			return;
+		}
+		const auto active = playing
+			&& slider
+			&& !slider->isChanging()
+			&& !slider->isDisabled();
+		if (active || waveAmplitude > 0.) {
+			if (!waveTimer.isActive()) {
+				waveClock.start();
+				waveTimer.start();
+			}
+		}
+	}
+
+	void reloadStyle() {
+		style = Extera::Md3::EffectiveMiniPlayerSeekbarStyle();
+		syncGeometry();
+		if (!isCustom()) {
+			waveAmplitude = 0.;
+			waveTimer.stop();
+			waveClock.invalidate();
+		} else {
+			syncTimer();
+		}
+		if (slider) {
+			slider->update();
+		}
+		if (overlay && overlay->isVisible()) {
+			overlay->update();
+		}
+	}
+};
+
+class MiniSliderFilter final : public QObject {
+public:
+	MiniSliderFilter(QObject *parent, MiniSeekbarState *state)
+	: QObject(parent)
+	, _state(state) {
+	}
+
+	void detach() {
+		if (_state && _state->slider) {
+			_state->slider->removeEventFilter(this);
+		}
+		_state = nullptr;
+	}
+
+protected:
+	bool eventFilter(QObject *watched, QEvent *event) override {
+		if (!_state || watched != _state->slider) {
+			return false;
+		}
+		switch (event->type()) {
+		case QEvent::Paint:
+			if (_state->isCustom()) {
+				if (_state->overlay && _state->overlay->isVisible()) {
+					const auto val = _state->slider->value();
+					const auto dis = _state->slider->isDisabled();
+					if (val != _state->lastValue || dis != _state->lastDisabled) {
+						_state->overlay->update();
+					}
+				}
+				return true;
+			}
+			return false;
+		case QEvent::Move:
+		case QEvent::Resize:
+		case QEvent::Show:
+		case QEvent::Hide:
+			_state->syncGeometry();
+			_state->syncTimer();
+			return false;
+		case QEvent::Enter:
+		case QEvent::Leave: {
+			const auto over = (event->type() == QEvent::Enter);
+			if (_state->hovered != over) {
+				_state->hovered = over;
+				_state->overAnimation.start(
+					[s = _state] {
+						if (s->overlay && s->overlay->isVisible()) {
+							s->overlay->update();
+						}
+					},
+					over ? 0. : 1.,
+					over ? 1. : 0.,
+					st::mediaPlayerPlayback.duration);
+			}
+			return false;
+		}
+		case QEvent::MouseButtonPress:
+		case QEvent::MouseButtonRelease:
+		case QEvent::MouseMove:
+		case QEvent::Wheel:
+		case QEvent::KeyPress:
+			_state->syncTimer();
+			if (_state->overlay && _state->overlay->isVisible()) {
+				_state->overlay->update();
+			}
+			return false;
+		default:
+			return false;
+		}
+	}
+
+private:
+	MiniSeekbarState *_state = nullptr;
+
+};
+
+} // namespace
 
 Widget::Widget(
 	QWidget *parent,
@@ -235,6 +418,156 @@ Widget::Widget(
 
 	setType(AudioMsgId::Type::Song);
 	_playPause->finishTransform();
+
+	const auto overlay = Ui::CreateChild<Ui::RpWidget>(this);
+	overlay->setAttribute(Qt::WA_TransparentForMouseEvents);
+	overlay->setAttribute(Qt::WA_NoSystemBackground);
+	const auto miniSeek = overlay->lifetime().make_state<MiniSeekbarState>();
+	miniSeek->host = this;
+	miniSeek->slider = _playbackSlider.data();
+	miniSeek->overlay = overlay;
+	const auto filter = new MiniSliderFilter(overlay, miniSeek);
+	_playbackSlider->installEventFilter(filter);
+	overlay->lifetime().add([filter] {
+		filter->detach();
+	});
+
+	miniSeek->waveTimer.setInterval(16);
+	QObject::connect(&miniSeek->waveTimer, &QTimer::timeout, miniSeek->overlay, [=] {
+		if (!miniSeek->waveAllowed()) {
+			miniSeek->waveTimer.stop();
+			miniSeek->waveClock.invalidate();
+			if (miniSeek->waveAmplitude != 0.) {
+				miniSeek->waveAmplitude = 0.;
+				if (miniSeek->overlay && miniSeek->overlay->isVisible()) {
+					miniSeek->overlay->update();
+				}
+			}
+			return;
+		}
+		const auto dt = miniSeek->waveClock.isValid()
+			? std::min(0.05, miniSeek->waveClock.restart() / 1000.)
+			: 0.016;
+		const auto active = miniSeek->playing
+			&& miniSeek->slider
+			&& !miniSeek->slider->isChanging()
+			&& !miniSeek->slider->isDisabled();
+		const auto maxAmp = std::min(
+			float64(style::ConvertScale(3)),
+			float64(style::ConvertScale(miniSeek->style.waveAmplitude)) * 0.65);
+		const auto targetAmp = active ? maxAmp : 0.;
+		auto &amp = miniSeek->waveAmplitude;
+		amp += (targetAmp - amp) * (1. - std::pow(0.85, dt / 0.04));
+		if (std::abs(amp - targetAmp) < 0.05) {
+			amp = targetAmp;
+		}
+		if (amp > 0.) {
+			const auto speed = float64(miniSeek->style.waveSpeed);
+			miniSeek->wavePhase = std::fmod(
+				miniSeek->wavePhase + speed * dt,
+				kMiniWaveTau);
+		}
+		if (miniSeek->overlay && miniSeek->overlay->isVisible()) {
+			miniSeek->overlay->update();
+		}
+		if (amp == 0. && targetAmp == 0.) {
+			miniSeek->waveTimer.stop();
+			miniSeek->waveClock.invalidate();
+		}
+	});
+
+	miniSeek->overlay->paintRequest(
+	) | rpl::on_next([=] {
+		if (!miniSeek->isCustom() || !miniSeek->slider) {
+			return;
+		}
+		auto p = QPainter(miniSeek->overlay);
+		const auto disabled = miniSeek->slider->isDisabled();
+		const auto dragging = miniSeek->slider->isChanging();
+		const auto val = miniSeek->slider->value();
+		miniSeek->lastValue = val;
+		miniSeek->lastDisabled = disabled;
+		const auto over = disabled
+			? 0.
+			: miniSeek->overAnimation.value(miniSeek->hovered ? 1. : 0.);
+		const auto activeColor = disabled
+			? st::mediaPlayerPlayback.disabledFg->c
+			: st::mediaPlayerPlayback.activeFg->c;
+		auto inactiveColor = st::mediaPlayerPlayback.inactiveFg->c;
+		inactiveColor.setAlphaF(
+			inactiveColor.alphaF() * std::max(0.4, dragging ? 1. : over));
+		Extera::Md3::PaintCustomSeekbar(
+			p,
+			QRectF(miniSeek->overlay->rect()),
+			val,
+			0.,
+			over,
+			dragging,
+			disabled,
+			miniSeek->waveAmplitude,
+			miniSeek->wavePhase,
+			miniSeek->style,
+			activeColor,
+			QColor(0, 0, 0, 0),
+			inactiveColor,
+			activeColor,
+			miniSeek->scratchPath,
+			nullptr,
+			true);
+	}, miniSeek->overlay->lifetime());
+
+	events(
+	) | rpl::on_next([=](not_null<QEvent*> e) {
+		if (e->type() == QEvent::Show || e->type() == QEvent::Hide) {
+			miniSeek->syncTimer();
+		}
+	}, lifetime());
+
+	instance()->updatedNotifier(
+	) | rpl::on_next([=](const TrackState &state) {
+		if (state.id.type() == _type) {
+			const auto playing = ShowPauseIcon(state.state);
+			if (miniSeek->playing != playing) {
+				miniSeek->playing = playing;
+				miniSeek->syncTimer();
+			}
+			if (miniSeek->overlay && miniSeek->overlay->isVisible()) {
+				miniSeek->overlay->update();
+			}
+		}
+	}, lifetime());
+
+	instance()->stops(
+		AudioMsgId::Type::Song
+	) | rpl::on_next([=] {
+		if (_type == AudioMsgId::Type::Song && miniSeek->playing) {
+			miniSeek->playing = false;
+			miniSeek->syncTimer();
+		}
+	}, lifetime());
+
+	Extera::Config::Instance().changes(
+	) | rpl::filter([](const QString &key) {
+		return key.startsWith(u"player_wave_"_q)
+			|| key.startsWith(u"player_seekbar_"_q)
+			|| key == u"player_wavy_seekbar"_q
+			|| key == u"md3"_q
+			|| key == u"ui_style_preset"_q;
+	}) | rpl::on_next([=](const QString &key) {
+		if (key == u"md3"_q || key == u"ui_style_preset"_q) {
+			updateControlsGeometry();
+			update();
+		}
+		miniSeek->reloadStyle();
+	}, lifetime());
+
+	PowerSaving::Changes(
+	) | rpl::on_next([=] {
+		miniSeek->syncTimer();
+	}, lifetime());
+
+	miniSeek->playing = ShowPauseIcon(instance()->getState(_type).state);
+	miniSeek->reloadStyle();
 }
 
 void Widget::hidePlaylistOn(not_null<Ui::RpWidget*> widget) {

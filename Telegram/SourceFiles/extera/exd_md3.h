@@ -13,6 +13,10 @@
 
 #include <vector>
 
+namespace style {
+class palette;
+} // namespace style
+
 namespace Window {
 class SessionController;
 } // namespace Window
@@ -26,6 +30,8 @@ namespace Extera::Md3 {
 void ApplyBeforeStyles();
 
 [[nodiscard]] bool Enabled();
+[[nodiscard]] bool Icons();
+[[nodiscard]] bool Sliders();
 [[nodiscard]] bool RoundedSelection();
 [[nodiscard]] bool FloatingField();
 [[nodiscard]] bool DrawerCorners();
@@ -33,6 +39,25 @@ void ApplyBeforeStyles();
 [[nodiscard]] bool ProgressBars();
 [[nodiscard]] bool MonetDynamic();
 [[nodiscard]] QString MonetColor();
+[[nodiscard]] bool MonetTrueAmoled();
+void SetMonetTrueAmoled(bool enabled);
+[[nodiscard]] int MonetContrastLevel();
+void SetMonetContrastLevel(int level);
+[[nodiscard]] QString MonetContrastLevelName(int level, bool isRu = false);
+
+enum class UiStylePreset : int {
+	Classic = 0,
+	Md3Expressive = 1,
+	LiquidGlass = 2,
+	Custom = 3,
+};
+
+[[nodiscard]] UiStylePreset CurrentUiStylePreset();
+[[nodiscard]] QString UiStylePresetName(
+	UiStylePreset preset,
+	bool isRu = false);
+void ApplyUiStylePreset(UiStylePreset preset);
+void ShowUiStylePresetBox(not_null<Window::SessionController*> controller);
 
 struct MonetPreset {
 	QString name;
@@ -81,6 +106,53 @@ void SetMonetPalette(int style);
 	QColor seed,
 	int style,
 	bool dark);
+bool ApplyMonetThemeRoles(
+	style::palette &palette,
+	bool dark,
+	const QColor &seed);
+void ReapplyMonetTheme();
+
+enum class SeekbarMode : int {
+	FollowAudio = 0,
+	Default = 1,
+	Md3 = 2,
+	Wavy = 3,
+};
+
+enum class SeekbarIndicator : int {
+	Hidden = 0,
+	Circle = 1,
+	Bar = 2,
+};
+
+struct SeekbarStyle {
+	SeekbarMode mode = SeekbarMode::Default;
+	int waveAmplitude = 4;
+	int waveSpeed = 6;
+	int thickness = 4;
+	SeekbarIndicator indicator = SeekbarIndicator::Circle;
+};
+
+[[nodiscard]] SeekbarStyle EffectiveVideoSeekbarStyle();
+[[nodiscard]] SeekbarStyle EffectiveMiniPlayerSeekbarStyle();
+void PaintCustomSeekbar(
+	QPainter &p,
+	const QRectF &rect,
+	float64 value,
+	float64 receivedTill,
+	float64 overFactor,
+	bool dragging,
+	bool disabled,
+	float64 waveAmplitudePx,
+	float64 wavePhase,
+	const SeekbarStyle &style,
+	const QColor &activeColor,
+	const QColor &bufferedColor,
+	const QColor &inactiveColor,
+	const QColor &handleColor,
+	QPainterPath &scratchPath,
+	const std::vector<float64> *dividers = nullptr,
+	bool compactMini = false);
 
 struct LiquidGlassStyle {
 	bool enabled = false;
@@ -154,6 +226,10 @@ void PaintSquircle(
 [[nodiscard]] bool MeetsWcagAaLarge(const QColor &text, const QColor &bg);
 [[nodiscard]] QColor EnsureWcagAaBody(const QColor &text, const QColor &bg);
 [[nodiscard]] QColor EnsureWcagAaLarge(const QColor &text, const QColor &bg);
+[[nodiscard]] QColor EnsureContrastRatio(
+	const QColor &text,
+	const QColor &bg,
+	double targetRatio);
 
 // --- Material Design 3 Surface Tokens (Tonal Elevation) ---
 struct SurfaceTokens {

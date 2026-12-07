@@ -7,10 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/view/media_view_playback_controls.h"
 
+#include "extera/exd_md3.h"
+#include "extera/extera_config.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_button.h"
 #include "media/player/media_player_dropdown.h"
 #include "media/view/media_view_playback_progress.h"
+#include "ui/effects/animations.h"
+#include "ui/power_saving.h"
+#include "ui/style/style_core.h"
 #include "ui/widgets/cross_fade_label.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/continuous_sliders.h"
@@ -22,13 +27,41 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "styles/style_media_view.h"
 
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QTimer>
+#include <QtGui/QPainterPath>
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
 namespace Media {
 namespace View {
 namespace  {
 
 constexpr auto kEps = 0.005;
+constexpr auto kSeekbarWaveTau = 2.0 * std::numbers::pi;
+
+[[nodiscard]] QColor BlendColor(QColor a, QColor b, float64 k) {
+	return QColor(
+		anim::interpolate(a.red(), b.red(), k),
+		anim::interpolate(a.green(), b.green(), k),
+		anim::interpolate(a.blue(), b.blue(), k),
+		anim::interpolate(a.alpha(), b.alpha(), k));
+}
 
 } // namespace
+
+struct PlaybackControls::CustomSeekbarState {
+	Extera::Md3::SeekbarStyle style;
+	QTimer waveTimer;
+	QElapsedTimer waveClock;
+	float64 waveAmplitude = 0.;
+	float64 wavePhase = 0.;
+	bool hovered = false;
+	Ui::Animations::Simple overAnimation;
+	QPainterPath scratchPath;
+};
 
 PlaybackControls::PlaybackControls(
 	QWidget *parent,
@@ -125,18 +158,261 @@ PlaybackControls::PlaybackControls(
 	_playbackProgress->setValueChangedCallback([=](
 			float64 value,
 			float64 receivedTill) {
+		_sliderValue = value;
+		_receivedTill = receivedTill;
 		_playbackSlider->setValue(value, receivedTill);
+		if (_seekbarOverlay && _seekbarOverlay->isVisible()) {
+			_seekbarOverlay->update();
+		}
 	});
 	_playbackSlider->setChangeProgressCallback([=](float64 value) {
+		_sliderValue = value;
 		_playbackProgress->setValue(value, false);
+		updateCustomSeekbarTimer();
+		if (_seekbarOverlay && _seekbarOverlay->isVisible()) {
+			_seekbarOverlay->update();
+		}
 
 		// This may destroy PlaybackControls.
 		handleSeekProgress(value);
 	});
 	_playbackSlider->setChangeFinishedCallback([=](float64 value) {
+		_sliderValue = value;
 		_playbackProgress->setValue(value, false);
+		updateCustomSeekbarTimer();
+		if (_seekbarOverlay && _seekbarOverlay->isVisible()) {
+			_seekbarOverlay->update();
+		}
 		handleSeekFinished(value);
 	});
+
+	setupCustomSeekbar();
+}
+
+bool PlaybackControls::useCustomSeekbar() const {
+	return _seekbarState
+		&& (_seekbarState->style.mode != Extera::Md3::SeekbarMode::Default);
+}
+
+bool PlaybackControls::seekbarWaveAllowed() const {
+	return isVisible()
+		&& useCustomSeekbar()
+		&& (_seekbarState->style.mode == Extera::Md3::SeekbarMode::Wavy)
+		&& !PowerSaving::On(PowerSaving::kAnimations)
+		&& !anim::Disabled();
+}
+
+void PlaybackControls::setupCustomSeekbar() {
+	_seekbarState = std::make_unique<CustomSeekbarState>();
+	_seekbarOverlay.create(this);
+	_seekbarOverlay->setAttribute(Qt::WA_TransparentForMouseEvents);
+	_seekbarOverlay->setAttribute(Qt::WA_NoSystemBackground);
+
+	_seekbarState->waveTimer.setInterval(16);
+	connect(&_seekbarState->waveTimer, &QTimer::timeout, this, [=] {
+		if (!seekbarWaveAllowed()) {
+			_seekbarState->waveTimer.stop();
+			_seekbarState->waveClock.invalidate();
+			if (_seekbarState->waveAmplitude != 0.) {
+				_seekbarState->waveAmplitude = 0.;
+				if (_seekbarOverlay && _seekbarOverlay->isVisible()) {
+					_seekbarOverlay->update();
+				}
+			}
+			return;
+		}
+		const auto dt = _seekbarState->waveClock.isValid()
+			? std::min(0.05, _seekbarState->waveClock.restart() / 1000.)
+			: 0.016;
+		const auto scrubbing = _playbackSlider->isChanging()
+			|| (_seekPositionMs >= 0);
+		const auto maxAmp = float64(
+			style::ConvertScale(_seekbarState->style.waveAmplitude));
+		const auto targetAmp = (_isPlaying && !scrubbing && !_playbackSlider->isDisabled())
+			? maxAmp
+			: 0.;
+		auto &amp = _seekbarState->waveAmplitude;
+		amp += (targetAmp - amp) * (1. - std::pow(0.85, dt / 0.04));
+		if (std::abs(amp - targetAmp) < 0.05) {
+			amp = targetAmp;
+		}
+		if (amp > 0.) {
+			const auto speed = float64(_seekbarState->style.waveSpeed);
+			_seekbarState->wavePhase = std::fmod(
+				_seekbarState->wavePhase + speed * dt,
+				kSeekbarWaveTau);
+		}
+		if (_seekbarOverlay && _seekbarOverlay->isVisible()) {
+			_seekbarOverlay->update();
+		}
+		if (amp == 0. && targetAmp == 0.) {
+			_seekbarState->waveTimer.stop();
+			_seekbarState->waveClock.invalidate();
+		}
+	});
+
+	_seekbarOverlay->paintRequest(
+	) | rpl::on_next([=] {
+		if (!useCustomSeekbar() || _seekbarFadeOpacity <= 0.001) {
+			return;
+		}
+		auto p = QPainter(_seekbarOverlay.data());
+		p.setOpacity(_seekbarFadeOpacity);
+		const auto disabled = _playbackSlider->isDisabled();
+		const auto dragging = _playbackSlider->isChanging();
+		const auto over = disabled
+			? 0.
+			: _seekbarState->overAnimation.value(_seekbarState->hovered ? 1. : 0.);
+		const auto activeColor = disabled
+			? st::mediaviewPlayback.activeFgDisabled->c
+			: BlendColor(
+				st::mediaviewPlayback.activeFg->c,
+				st::mediaviewPlayback.activeFgOver->c,
+				dragging ? 1. : over);
+		const auto handleColor = st::mediaviewPlayback.activeFgOver->c;
+		const auto val = dragging ? _playbackSlider->value() : _sliderValue;
+		Extera::Md3::PaintCustomSeekbar(
+			p,
+			QRectF(_seekbarOverlay->rect()),
+			val,
+			_receivedTill,
+			over,
+			dragging,
+			disabled,
+			_seekbarState->waveAmplitude,
+			_seekbarState->wavePhase,
+			_seekbarState->style,
+			activeColor,
+			st::mediaviewPlayback.receivedTillFg->c,
+			disabled
+				? st::mediaviewPlayback.inactiveFgDisabled->c
+				: st::mediaviewPlayback.inactiveFg->c,
+			handleColor,
+			_seekbarState->scratchPath,
+			_timestampPositions.empty() ? nullptr : &_timestampPositions,
+			false);
+	}, _seekbarOverlay->lifetime());
+
+	_playbackSlider->events(
+	) | rpl::on_next([=](not_null<QEvent*> e) {
+		const auto type = e->type();
+		if (type == QEvent::Enter || type == QEvent::Leave) {
+			const auto over = (type == QEvent::Enter);
+			if (_seekbarState->hovered != over) {
+				_seekbarState->hovered = over;
+				_seekbarState->overAnimation.start(
+					[=] {
+						if (_seekbarOverlay && _seekbarOverlay->isVisible()) {
+							_seekbarOverlay->update();
+						}
+					},
+					over ? 0. : 1.,
+					over ? 1. : 0.,
+					st::mediaviewPlayback.duration);
+			}
+		} else if (type == QEvent::MouseButtonPress
+			|| type == QEvent::MouseButtonRelease) {
+			updateCustomSeekbarTimer();
+			if (_seekbarOverlay && _seekbarOverlay->isVisible()) {
+				_seekbarOverlay->update();
+			}
+		}
+	}, lifetime());
+
+	Extera::Config::Instance().changes(
+	) | rpl::filter([](const QString &key) {
+		return key.startsWith(u"video_"_q)
+			|| key.startsWith(u"player_wave_"_q)
+			|| key.startsWith(u"player_seekbar_"_q)
+			|| key == u"player_wavy_seekbar"_q
+			|| key == u"md3"_q
+			|| key == u"ui_style_preset"_q;
+	}) | rpl::on_next([=] {
+		updateCustomSeekbarStyle();
+	}, lifetime());
+
+	PowerSaving::Changes(
+	) | rpl::on_next([=] {
+		updateCustomSeekbarTimer();
+	}, lifetime());
+
+	updateCustomSeekbarStyle();
+}
+
+void PlaybackControls::updateCustomSeekbarStyle() {
+	if (!_seekbarState) {
+		return;
+	}
+	_seekbarState->style = Extera::Md3::EffectiveVideoSeekbarStyle();
+	const auto custom = useCustomSeekbar();
+	_playbackSlider->disablePaint(custom);
+	if (_seekbarOverlay) {
+		_seekbarOverlay->setVisible(custom);
+		if (custom) {
+			updateCustomSeekbarGeometry();
+			_seekbarOverlay->raise();
+			_seekbarOverlay->update();
+		}
+	}
+	if (!custom) {
+		_seekbarState->waveAmplitude = 0.;
+		_seekbarState->waveTimer.stop();
+		_seekbarState->waveClock.invalidate();
+		_playbackSlider->update();
+	} else {
+		updateCustomSeekbarTimer();
+	}
+}
+
+void PlaybackControls::updateCustomSeekbarGeometry() {
+	if (!_seekbarOverlay) {
+		return;
+	}
+	const auto base = _playbackSlider->geometry();
+	const auto extraPad = style::ConvertScale(5);
+	const auto top = std::max(0, base.y() - extraPad);
+	const auto bottom = std::min(height(), base.y() + base.height() + extraPad);
+	const auto h = std::max(base.height(), bottom - top);
+	_seekbarOverlay->setGeometry(base.x(), top, base.width(), h);
+}
+
+void PlaybackControls::updateCustomSeekbarTimer() {
+	if (!_seekbarState) {
+		return;
+	}
+	if (!seekbarWaveAllowed()) {
+		_seekbarState->waveTimer.stop();
+		_seekbarState->waveClock.invalidate();
+		if (_seekbarState->waveAmplitude != 0.) {
+			_seekbarState->waveAmplitude = 0.;
+			if (_seekbarOverlay && _seekbarOverlay->isVisible()) {
+				_seekbarOverlay->update();
+			}
+		}
+		return;
+	}
+	const auto scrubbing = _playbackSlider->isChanging()
+		|| (_seekPositionMs >= 0);
+	if ((_isPlaying && !scrubbing && !_playbackSlider->isDisabled())
+		|| _seekbarState->waveAmplitude > 0.) {
+		if (!_seekbarState->waveTimer.isActive()) {
+			_seekbarState->waveClock.start();
+			_seekbarState->waveTimer.start();
+		}
+	}
+}
+
+void PlaybackControls::showEvent(QShowEvent *e) {
+	RpWidget::showEvent(e);
+	updateCustomSeekbarTimer();
+}
+
+void PlaybackControls::hideEvent(QHideEvent *e) {
+	if (_seekbarState) {
+		_seekbarState->waveTimer.stop();
+		_seekbarState->waveClock.invalidate();
+	}
+	RpWidget::hideEvent(e);
 }
 
 void PlaybackControls::handleSeekProgress(float64 progress) {
@@ -176,6 +452,9 @@ void PlaybackControls::startFading(Callback start) {
 		showChildren();
 		_playbackSlider->disablePaint(true);
 		_volumeController->disablePaint(true);
+		if (_seekbarOverlay) {
+			_seekbarOverlay->hide();
+		}
 		_childrenHidden = false;
 	}
 	start();
@@ -183,7 +462,8 @@ void PlaybackControls::startFading(Callback start) {
 		for (const auto child : children()) {
 			if (child->isWidgetType()
 				&& child != _playbackSlider
-				&& child != _volumeController) {
+				&& child != _volumeController
+				&& child != _seekbarOverlay) {
 				static_cast<QWidget*>(child)->hide();
 			}
 		}
@@ -191,8 +471,12 @@ void PlaybackControls::startFading(Callback start) {
 	} else {
 		fadeFinished();
 	}
-	_playbackSlider->disablePaint(false);
+	const auto custom = useCustomSeekbar();
+	_playbackSlider->disablePaint(custom);
 	_volumeController->disablePaint(false);
+	if (_seekbarOverlay) {
+		_seekbarOverlay->setVisible(custom);
+	}
 }
 
 void PlaybackControls::showAnimated() {
@@ -212,8 +496,12 @@ void PlaybackControls::fadeFinished() {
 }
 
 void PlaybackControls::fadeUpdated(float64 opacity) {
+	_seekbarFadeOpacity = opacity;
 	_playbackSlider->setFadeOpacity(opacity);
 	_volumeController->setFadeOpacity(opacity);
+	if (_seekbarOverlay && _seekbarOverlay->isVisible()) {
+		_seekbarOverlay->update();
+	}
 }
 
 float64 PlaybackControls::speedLookup(bool lastNonDefault) const {
@@ -288,11 +576,16 @@ void PlaybackControls::setTimestamps(std::vector<TimestampData> timestamps) {
 	_playbackSlider->setDividerStyle(
 		Ui::MediaSlider::DividerStyle::Gaps);
 	_timestamps = std::move(timestamps);
+	_timestampPositions.clear();
+	_timestampPositions.reserve(_timestamps.size());
 	for (const auto &ts : _timestamps) {
 		if (ts.position > 0.) {
 			_playbackSlider->addDivider(
 				ts.position,
 				st::mediaviewPlaybackTimestamp);
+			if (ts.position < 1.) {
+				_timestampPositions.push_back(ts.position);
+			}
 		}
 	}
 	const auto hasLabels = ranges::any_of(
@@ -307,6 +600,9 @@ void PlaybackControls::setTimestamps(std::vector<TimestampData> timestamps) {
 		_timestampLabel.destroy();
 	}
 	_playbackSlider->update();
+	if (_seekbarOverlay && _seekbarOverlay->isVisible()) {
+		_seekbarOverlay->update();
+	}
 	_currentTimestampIndex = -1;
 	updateTimestampLabel();
 }
@@ -399,7 +695,12 @@ void PlaybackControls::refreshFadeCache() {
 }
 
 void PlaybackControls::updatePlayPauseResumeState(const Player::TrackState &state) {
-	auto showPause = ShowPauseIcon(state.state) || (_seekPositionMs >= 0);
+	const auto playing = ShowPauseIcon(state.state);
+	if (_isPlaying != playing) {
+		_isPlaying = playing;
+		updateCustomSeekbarTimer();
+	}
+	auto showPause = playing || (_seekPositionMs >= 0);
 	if (showPause != _showPause) {
 		_showPause = showPause;
 		_playPauseResume->setIconOverride(_showPause ? &st::mediaviewPauseIcon : nullptr, _showPause ? &st::mediaviewPauseIconOver : nullptr);
@@ -471,6 +772,7 @@ void PlaybackControls::resizeEvent(QResizeEvent *e) {
 	auto playbackWidth = width() - remove;
 	_playbackSlider->resize(playbackWidth, st::mediaviewPlayback.seekSize.height());
 	_playbackSlider->moveToLeft(textLeft + 2 * textSkip + _playedAlready->width(), st::mediaviewPlaybackTop);
+	updateCustomSeekbarGeometry();
 
 	if (_timestampLabel) {
 		_timestampLabel->resize(
@@ -525,8 +827,12 @@ void PlaybackControls::paintEvent(QPaintEvent *e) {
 	}
 	if (_childrenHidden) {
 		showChildren();
+		_seekbarFadeOpacity = 1.;
 		_playbackSlider->setFadeOpacity(1.);
 		_volumeController->setFadeOpacity(1.);
+		if (_seekbarOverlay) {
+			_seekbarOverlay->setVisible(useCustomSeekbar());
+		}
 		_childrenHidden = false;
 	}
 	Ui::FillRoundRect(p, rect(), st::mediaviewSaveMsgBg, Ui::MediaviewSaveCorners);

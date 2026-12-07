@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/themes/window_themes_embedded.h"
 
+#include "extera/exd_md3.h"
 #include "extera/extera_config.h"
 #include "base/platform/base_platform_info.h"
 #include "lang/lang_keys.h"
@@ -15,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_settings.h"
 #include "data/data_wall_paper.h"
 #include "ui/chat/chat_theme.h"
+#include "ui/style/style_core.h"
 #include "ui/style/style_palette_colorizer.h"
 #include "window/themes/window_theme.h"
 
@@ -316,10 +318,137 @@ std::optional<QColor> SystemAccentColor() {
 	return accent.isValid() ? std::make_optional(accent) : std::nullopt;
 }
 
+namespace {
+
+[[nodiscard]] bool IsDarkEmbeddedType(EmbeddedType type) {
+	return (type == EmbeddedType::Night)
+		|| (type == EmbeddedType::NightGreen);
+}
+
+[[nodiscard]] style::colorizer BuildMonetColorizer(
+		const EmbeddedScheme &scheme,
+		const QColor &seed,
+		bool useMonetPalette) {
+	const auto isDark = IsDarkEmbeddedType(scheme.type);
+	const auto paletteStyle = Extera::Md3::MonetPalette();
+	const auto contrastLevel = Extera::Md3::MonetContrastLevel();
+	const auto trueAmoled = isDark && Extera::Md3::MonetTrueAmoled();
+	const auto isCustomPalette = useMonetPalette
+		&& (paletteStyle != int(Extera::Md3::MonetPaletteStyle::FollowTheme));
+
+	auto effectiveAccent = seed.isValid() ? seed : scheme.accentColor;
+	if (isCustomPalette) {
+		const auto pal = Extera::Md3::ComputeMonetPalette(
+			effectiveAccent,
+			paletteStyle,
+			isDark);
+		effectiveAccent = pal.primary;
+	}
+
+	const auto refBg = trueAmoled
+		? QColor(0, 0, 0)
+		: isDark
+		? QColor(0x17, 0x21, 0x2b)
+		: QColor(0xff, 0xff, 0xff);
+	if (contrastLevel > 0) {
+		const auto targetRatio = (contrastLevel == 2) ? 7.0 : 5.8;
+		effectiveAccent = Extera::Md3::EnsureContrastRatio(
+			effectiveAccent,
+			refBg,
+			targetRatio);
+	} else if (isCustomPalette) {
+		effectiveAccent = Extera::Md3::EnsureWcagAaLarge(
+			effectiveAccent,
+			refBg);
+	}
+
+	auto result = ColorizerFrom(scheme, effectiveAccent);
+	if (contrastLevel > 0) {
+		if (isDark) {
+			result.lightnessMin = (contrastLevel == 2) ? 128 : 92;
+		} else {
+			result.lightnessMax = (contrastLevel == 2) ? 96 : 128;
+		}
+		ApplyColorizerAccent(result, effectiveAccent);
+	}
+	if (isCustomPalette
+		&& paletteStyle == int(Extera::Md3::MonetPaletteStyle::Monochrome)) {
+		result.now.saturation = 0;
+	}
+	return result;
+}
+
+void EnsureMonetThemeHook() {
+	const auto background = Background();
+	if (!background) {
+		return;
+	}
+	static ChatBackground *hookedBg = nullptr;
+	static rpl::lifetime hookLifetime;
+	if (hookedBg == background) {
+		return;
+	}
+	hookedBg = background;
+	hookLifetime.destroy();
+	background->updates(
+	) | rpl::on_next([](const BackgroundUpdate &update) {
+		if (update.type != BackgroundUpdate::Type::New
+			&& update.type != BackgroundUpdate::Type::TestingTheme
+			&& update.type != BackgroundUpdate::Type::RevertingTheme
+			&& update.type != BackgroundUpdate::Type::ApplyingTheme) {
+			return;
+		}
+		static auto applying = false;
+		if (applying) {
+			return;
+		}
+		const auto bg = Background();
+		if (!bg || bg->editingTheme().has_value()) {
+			return;
+		}
+		const auto embedded = CurrentEmbeddedType();
+		if (!embedded.has_value()) {
+			return;
+		}
+		const auto isDarkScheme = IsDarkEmbeddedType(*embedded);
+		const auto currentPalette = style::main_palette::get();
+		const auto bgIdx = style::internal::GetPaletteIndex(qstr("windowBg"));
+		const auto bgColor = (bgIdx > 1)
+			? currentPalette->colorAtIndex(bgIdx)->c
+			: QColor();
+		const auto dark = isDarkScheme
+			&& (!bgColor.isValid()
+				|| Extera::Md3::RelativeLuminance(bgColor) < 0.35);
+		const auto needsRoles = (dark && Extera::Md3::MonetTrueAmoled())
+			|| (Extera::Md3::MonetDynamic()
+				&& Extera::Md3::MonetPalette()
+					!= int(Extera::Md3::MonetPaletteStyle::FollowTheme))
+			|| (Extera::Md3::MonetContrastLevel() > 0);
+		if (!needsRoles) {
+			return;
+		}
+		const auto scheme = EmbeddedSchemeOf(*embedded);
+		const auto accent = SystemAccentColor().value_or(scheme.accentColor);
+		applying = true;
+		auto copy = style::palette();
+		copy.finalize();
+		copy = *currentPalette;
+		if (Extera::Md3::ApplyMonetThemeRoles(copy, dark, accent)) {
+			style::main_palette::apply(copy);
+			bg->saveAdjustableColors();
+			style::NotifyPaletteChanged();
+		}
+		applying = false;
+	}, hookLifetime);
+}
+
+} // namespace
+
 style::colorizer ColorizerForTheme(const QString &absolutePath) {
 	if (!IsEmbeddedTheme(absolutePath)) {
 		return {};
 	}
+	EnsureMonetThemeHook();
 	const auto schemes = EmbeddedThemes();
 	const auto i = ranges::find(
 		schemes,
@@ -328,20 +457,22 @@ style::colorizer ColorizerForTheme(const QString &absolutePath) {
 	if (i == end(schemes)) {
 		return {};
 	}
-	if (Extera::Bool(u"md3_monet_dynamic"_q)) {
-		if (const auto accent = SystemAccentColor()) {
-			return ColorizerFrom(*i, *accent);
-		}
+	if (Extera::Md3::MonetDynamic()) {
+		const auto seed = SystemAccentColor().value_or(i->accentColor);
+		return BuildMonetColorizer(*i, seed, true);
 	}
 	const auto &settings = Core::App().settings();
 	if (settings.systemAccentColorEnabled()) {
 		if (const auto accent = SystemAccentColor()) {
-			return ColorizerFrom(*i, *accent);
+			return BuildMonetColorizer(*i, *accent, false);
 		}
 	}
 	const auto &colors = settings.themesAccentColors();
 	if (const auto accent = colors.get(i->type)) {
-		return ColorizerFrom(*i, *accent);
+		return BuildMonetColorizer(*i, *accent, false);
+	}
+	if (Extera::Md3::MonetContrastLevel() > 0) {
+		return BuildMonetColorizer(*i, i->accentColor, false);
 	}
 	return {};
 }

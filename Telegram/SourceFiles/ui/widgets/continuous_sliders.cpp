@@ -270,11 +270,12 @@ void FilledSlider::paintEvent(QPaintEvent *e) {
 
 MediaSlider::MediaSlider(QWidget *parent, const style::MediaSlider &st) : ContinuousSlider(parent)
 , _st(st)
-, _material(Extera::Bool(u"md3_sliders"_q)
+, _material(Extera::Bool(u"md3"_q)
+	&& Extera::Bool(u"md3_sliders"_q)
 	&& (&st == &st::settingsScale
 		|| &st == &st::autoDownloadLimitSlider
 		|| &st == &st::defaultContinuousSlider))
-, _materialAuto(Extera::Bool(u"md3_sliders"_q)) {
+, _materialAuto(Extera::Bool(u"md3"_q) && Extera::Bool(u"md3_sliders"_q)) {
 }
 
 QSize MediaSlider::getSeekDecreaseSize() const {
@@ -351,7 +352,10 @@ void MediaSlider::paintEvent(QPaintEvent *e) {
 	}
 	auto p = QPainter(this);
 	PainterHighQualityEnabler hq(p);
-	if (_material && isHorizontal()) {
+	if (_material
+		&& Extera::Bool(u"md3"_q)
+		&& Extera::Bool(u"md3_sliders"_q)
+		&& isHorizontal()) {
 		const auto target = getCurrentValue();
 		if (_materialTarget != target) {
 			const auto shown = (_materialTarget < 0.)

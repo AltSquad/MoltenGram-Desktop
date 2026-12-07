@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_peer.h"
 #include "extera/extera_config.h"
-#include "extera/molten_media_carousel.h"
 #include "lang/lang_keys.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_style_radius.h"
@@ -909,20 +908,20 @@ void ShowShapePickerBox(
 					auto fill = accent;
 					fill.setAlphaF(0.16);
 					p.setBrush(fill);
-					p.setPen(QPen(accent, style::ConvertScale(2.)));
+					p.setPen(QPen(accent, style::ConvertScale(2)));
 				} else {
 					auto fill = st::windowFg->c;
 					fill.setAlphaF(btn->isOver() ? 0.08 : 0.04);
 					p.setBrush(fill);
 					p.setPen(Qt::NoPen);
 				}
-				const auto cardRadius = style::ConvertScale(16.);
+				const auto cardRadius = style::ConvertScale(16);
 				p.drawRoundedRect(r, cardRadius, cardRadius);
 
-				const auto shapeSide = style::ConvertScale(46.);
+				const auto shapeSide = style::ConvertScale(46);
 				const auto shapeRect = QRectF(
 					(btn->width() - shapeSide) * 0.5,
-					style::ConvertScale(10.),
+					style::ConvertScale(10),
 					shapeSide,
 					shapeSide);
 				QLinearGradient grad(shapeRect.topLeft(), shapeRect.bottomRight());
@@ -1032,17 +1031,6 @@ void AddSettingsRows(
 		ShowSettingsBox(controller);
 	});
 
-	const auto carouselBtn = container->add(
-		object_ptr<Ui::SettingsButton>(
-			container,
-			rpl::single(u"MD3 Media Carousel for Albums"_q),
-			st::settingsButtonNoIcon));
-	carouselBtn->toggleOn(rpl::single(MediaCarousel::Enabled()));
-	carouselBtn->toggledChanges() | rpl::on_next([](bool enabled) {
-		Config::Instance().setBool(u"md3_media_carousel"_q, enabled);
-		RepaintAllTopLevel();
-	}, carouselBtn->lifetime());
-
 	const auto glassBtn = container->add(
 		object_ptr<Ui::SettingsButton>(
 			container,
@@ -1142,7 +1130,8 @@ struct BlurredPatternCache {
 } // namespace
 
 bool Enabled() {
-	return Config::Instance().boolValue(u"glass_messages"_q);
+	return Config::Instance().boolValue(u"glass_enabled"_q)
+		&& Config::Instance().boolValue(u"glass_messages"_q);
 }
 
 int Opacity() {
@@ -1184,10 +1173,10 @@ void PaintGlassBubble(
 		p.setPen(Qt::NoPen);
 		auto shadowColor = QColor(0, 0, 0, isDark ? 42 : 24);
 		p.setBrush(shadowColor);
-		p.drawPath(path.translated(0., style::ConvertScale(1.5)));
+		p.drawPath(path.translated(0., style::ConvertScaleExact(1.5)));
 	}
 
-	p.setClipPath(path);
+	p.setClipPath(path, Qt::IntersectClip);
 
 	// 1. Blurred wallpaper / pattern backdrop when available.
 	if (simple.pattern
@@ -1244,7 +1233,7 @@ void PaintGlassBubble(
 			rimGrad.setColorAt(1.0, QColor(255, 255, 255, 115));
 		}
 		p.setBrush(Qt::NoBrush);
-		p.setPen(QPen(rimGrad, style::ConvertScale(1.)));
+		p.setPen(QPen(rimGrad, style::ConvertScale(1)));
 		p.drawPath(path);
 		p.restore();
 	}
@@ -1262,6 +1251,9 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				st::settingsButtonNoIcon));
 		enableBtn->toggleOn(rpl::single(Enabled()));
 		enableBtn->toggledChanges() | rpl::on_next([](bool value) {
+			if (value) {
+				Config::Instance().setBool(u"glass_enabled"_q, true);
+			}
 			Config::Instance().setBool(u"glass_messages"_q, value);
 			for (const auto w : QApplication::topLevelWidgets()) {
 				if (w) w->update();

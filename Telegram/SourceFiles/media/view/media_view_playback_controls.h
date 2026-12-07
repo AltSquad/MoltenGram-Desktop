@@ -86,8 +86,19 @@ protected:
 	void resizeEvent(QResizeEvent *e) override;
 	void paintEvent(QPaintEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
+	void showEvent(QShowEvent *e) override;
+	void hideEvent(QHideEvent *e) override;
 
 private:
+	struct CustomSeekbarState;
+
+	void setupCustomSeekbar();
+	void updateCustomSeekbarStyle();
+	void updateCustomSeekbarGeometry();
+	void updateCustomSeekbarTimer();
+	[[nodiscard]] bool useCustomSeekbar() const;
+	[[nodiscard]] bool seekbarWaveAllowed() const;
+
 	void handleSeekProgress(float64 progress);
 	void handleSeekFinished(float64 progress);
 
@@ -119,7 +130,11 @@ private:
 
 	bool _inFullScreen = false;
 	bool _showPause = false;
+	bool _isPlaying = false;
 	bool _childrenHidden = false;
+	float64 _sliderValue = 0.;
+	float64 _receivedTill = 0.;
+	float64 _seekbarFadeOpacity = 1.;
 	QString _timeAlready, _timeLeft;
 	crl::time _seekPositionMs = -1;
 	crl::time _lastDurationMs = 0;
@@ -141,7 +156,10 @@ private:
 	object_ptr<Ui::LabelSimple> _downloadProgress = { nullptr };
 	object_ptr<Ui::CrossFadeLabel> _timestampLabel = { nullptr };
 	std::vector<TimestampData> _timestamps;
+	std::vector<float64> _timestampPositions;
 	int _currentTimestampIndex = -1;
+	object_ptr<Ui::RpWidget> _seekbarOverlay = { nullptr };
+	std::unique_ptr<CustomSeekbarState> _seekbarState;
 	std::unique_ptr<Player::SpeedController> _speedController;
 	std::unique_ptr<Ui::FadeAnimation> _fadeAnimation;
 
