@@ -2,6 +2,7 @@
 
 #include "apiwrap.h"
 #include "core/application.h"
+#include "extera/extera_badges.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
 #include "data/data_peer.h"
@@ -12,11 +13,13 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
+#include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QSaveFile>
 #include <QtCore/QTimer>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
@@ -27,7 +30,24 @@ namespace {
 
 constexpr auto kChunk = 512 * 1024;
 constexpr auto kMaxSize = int64(8 * 1024 * 1024);
+constexpr auto kMaxHashesBytes = qint64(8 * 1024 * 1024);
 constexpr auto kRefreshInterval = 60 * 60 * 1000;
+
+[[nodiscard]] bool IsHexSha256(const QString &value) {
+	if (value.size() != 64) {
+		return false;
+	}
+	for (const auto ch : value) {
+		const auto u = ch.unicode();
+		const auto isHex = (u >= '0' && u <= '9')
+			|| (u >= 'a' && u <= 'f')
+			|| (u >= 'A' && u <= 'F');
+		if (!isHex) {
+			return false;
+		}
+	}
+	return true;
+}
 
 base::flat_set<QString> &Hashes() {
 	static auto result = base::flat_set<QString>();
@@ -54,8 +74,8 @@ bool ApplyHashes(const QByteArray &bytes) {
 	auto hashes = base::flat_set<QString>();
 	const auto list = document.object().value(u"hashes"_q).toArray();
 	for (const auto &entry : list) {
-		const auto hash = entry.toObject().value(u"sha256"_q).toString();
-		if (hash.size() == 64) {
+		const auto hash = entry.toObject().value(u"sha256"_q).toString().trimmed();
+		if (IsHexSha256(hash)) {
 			hashes.emplace(hash.toLower());
 		}
 	}
@@ -65,27 +85,44 @@ bool ApplyHashes(const QByteArray &bytes) {
 
 void RefreshHashes(QNetworkAccessManager *manager, bool fresh = false) {
 	auto request = QNetworkRequest(QUrl(fresh
-		? u"https://api.github.com/repos/MoltenSt4r/MoltenGram-Desktop/contents/trusted_hashes.json?ref=main"_q
-		: u"https://raw.githubusercontent.com/MoltenSt4r/MoltenGram-Desktop/main/trusted_hashes.json"_q));
+		? u"https://api.github.com/repos/AltSquad/MoltenGram-Desktop/contents/trusted_hashes.json?ref=main"_q
+		: u"https://raw.githubusercontent.com/AltSquad/MoltenGram-Desktop/main/trusted_hashes.json"_q));
 	request.setRawHeader("User-Agent", "MoltenGram-Desktop");
 	if (fresh) {
 		request.setRawHeader("Accept", "application/vnd.github.raw");
 		request.setRawHeader("Cache-Control", "no-cache");
 	}
 	request.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::NoLessSafeRedirectPolicy);
+	request.setAttribute(
 		QNetworkRequest::CacheLoadControlAttribute,
 		QNetworkRequest::AlwaysNetwork);
 	const auto reply = manager->get(request);
+	QObject::connect(reply, &QNetworkReply::readyRead, reply, [=] {
+		if (reply->bytesAvailable() > kMaxHashesBytes) {
+			reply->abort();
+		}
+	});
 	QObject::connect(reply, &QNetworkReply::finished, reply, [=] {
 		reply->deleteLater();
 		if (Core::Quitting() || reply->error() != QNetworkReply::NoError) {
 			return;
 		}
-		const auto bytes = reply->readAll();
+		const auto bytes = reply->read(kMaxHashesBytes + 1);
+		if (bytes.size() > kMaxHashesBytes) {
+			return;
+		}
 		if (ApplyHashes(bytes)) {
-			auto file = QFile(HashesCachePath());
+			const auto cachePath = HashesCachePath();
+			QDir().mkpath(QFileInfo(cachePath).absolutePath());
+			auto file = QSaveFile(cachePath);
 			if (file.open(QIODevice::WriteOnly)) {
-				file.write(bytes);
+				if (file.write(bytes) == bytes.size()) {
+					file.commit();
+				} else {
+					file.cancelWriting();
+				}
 			}
 		}
 	});
@@ -144,10 +181,16 @@ void Download(
 		MTP_int(kChunk)
 	)).done(crl::guard(session, [=](const MTPupload_File &result) mutable {
 		auto part = QByteArray();
+		auto cdnRedirect = false;
 		result.match([&](const MTPDupload_file &data) {
 			part = qba(data.vbytes());
-		}, [](const MTPDupload_fileCdnRedirect &) {
+		}, [&](const MTPDupload_fileCdnRedirect &) {
+			cdnRedirect = true;
 		});
+		if (cdnRedirect) {
+			done(QByteArray());
+			return;
+		}
 		collected.append(part);
 		if (part.size() == kChunk && collected.size() < kMaxSize) {
 			Download(session, document, offset + kChunk, collected, done);
@@ -266,10 +309,25 @@ void Refresh() {
 }
 
 std::vector<Source> Sources() {
-	return {
+	auto result = std::vector<Source>{
 		{ .id = 2189715950ULL, .username = u"exteraPluginsSup"_q },
 		{ .id = 3914431400ULL, .username = u"MoltenGramPlugins"_q },
 	};
+	if (const auto remote = Extera::TrustedSources()) {
+		for (const auto &source : *remote) {
+			const auto exists = ranges::contains(
+				result,
+				source.id,
+				&Source::id);
+			if (!exists) {
+				result.push_back({
+					.id = source.id,
+					.username = source.username,
+				});
+			}
+		}
+	}
+	return result;
 }
 
 std::vector<uint64> TrustedChannels() {
@@ -281,7 +339,7 @@ std::vector<uint64> TrustedChannels() {
 }
 
 DocumentId TrustedEmoji() {
-	return DocumentId();
+	return Extera::BadgeTypeEmoji(u"trusted"_q);
 }
 
 bool IsTrustedChannel(not_null<PeerData*> peer) {
@@ -302,7 +360,9 @@ QString Sha256(const QString &path) {
 		return QString();
 	}
 	auto hash = QCryptographicHash(QCryptographicHash::Sha256);
-	hash.addData(&file);
+	if (!hash.addData(&file)) {
+		return QString();
+	}
 	return QString::fromLatin1(hash.result().toHex());
 }
 

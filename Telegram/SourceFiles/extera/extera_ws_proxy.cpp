@@ -8,6 +8,7 @@
 #include "platform/platform_specific.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDir>
 #include <QtCore/QProcess>
 #include <QtCore/QFile>
 #include <QtCore/QStandardPaths>
@@ -37,13 +38,35 @@ State &Instance() {
 }
 
 [[nodiscard]] QString PythonDir() {
-#ifdef Q_OS_MAC
+#ifdef Q_OS_WIN
+	return cExeDir() + u"python/"_q;
+#elif defined(Q_OS_MAC)
 	const auto resources = cExeDir() + u"../Resources/python/"_q;
 	if (QFile::exists(resources + u"tgws/exd_tgws.py"_q)) {
 		return resources;
 	}
-#endif
 	return cExeDir() + u"python/"_q;
+#else
+	const auto localToExe = cExeDir() + u"python/"_q;
+	if (QFile::exists(localToExe + u"tgws/exd_tgws.py"_q)) {
+		return localToExe;
+	}
+	const auto appData = QStandardPaths::writableLocation(
+		QStandardPaths::AppLocalDataLocation) + u"/python/"_q;
+	if (QFile::exists(appData + u"tgws/exd_tgws.py"_q)) {
+		return appData;
+	}
+	const auto localShare = QDir::homePath()
+		+ u"/.local/share/MoltenGram-Desktop/python/"_q;
+	if (QFile::exists(localShare + u"tgws/exd_tgws.py"_q)) {
+		return localShare;
+	}
+	const auto systemShare = u"/usr/share/MoltenGram-Desktop/python/"_q;
+	if (QFile::exists(systemShare + u"tgws/exd_tgws.py"_q)) {
+		return systemShare;
+	}
+	return QFile::exists(localToExe) ? localToExe : appData;
+#endif
 }
 
 [[nodiscard]] QString Interpreter() {
@@ -191,16 +214,18 @@ void Launch() {
 	state.process = process;
 	process->setWorkingDirectory(PythonDir());
 	const auto interpreter = Interpreter();
-#ifndef Q_OS_WIN
 	auto environment = QProcessEnvironment::systemEnvironment();
+#ifndef Q_OS_WIN
 	// Avoid poisoning a system python3 with launcher PYTHONHOME from an unrelated runtime.
 	if (!interpreter.startsWith(PythonDir())) {
 		environment.remove(u"PYTHONHOME"_q);
 		environment.remove(u"PYTHONNOUSERSITE"_q);
 	}
 	environment.insert(u"EXD_TGWS_LIB"_q, psAppDataPath() + u"tgws-lib"_q);
-	process->setProcessEnvironment(environment);
 #endif
+	// Pass MTProto secret via process environment instead of argv so it stays out of ps/cmdline.
+	environment.insert(u"EXD_TGWS_SECRET"_q, secret);
+	process->setProcessEnvironment(environment);
 	process->setProgram(interpreter);
 	process->setArguments(QStringList{
 		u"-I"_q,
@@ -208,8 +233,6 @@ void Launch() {
 		QString::number(QCoreApplication::applicationPid()),
 		u"--port"_q,
 		QString::number(port),
-		u"--secret"_q,
-		secret,
 	} + extra);
 	process->setStandardOutputFile(QProcess::nullDevice());
 	process->setStandardErrorFile(QProcess::nullDevice());

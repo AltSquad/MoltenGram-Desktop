@@ -14,15 +14,21 @@
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QMutex>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QSaveFile>
+#include <QtCore/QStandardPaths>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
 
+#include <limits>
+#include <set>
+#include <vector>
 #include <zlib.h>
 
 namespace Exd::PluginGuard {
@@ -37,6 +43,39 @@ const auto kModelBase = u"https://raw.githubusercontent.com/"
 const auto kVectorsFile = u"norm_vectors_8bit.npz"_q;
 const auto kMetaFile = u"norm_metadata_8bit.json"_q;
 constexpr auto kCheckInterval = 24 * 60 * 60;
+constexpr auto kMaxModelDim = 8192;
+constexpr auto kMaxCompressedModelBytes = qint64(64) * 1024 * 1024;
+constexpr auto kMaxMetaBytes = qint64(2) * 1024 * 1024;
+constexpr auto kMaxNpyFileBytes = 32 * 1024 * 1024;
+constexpr auto kMaxTotalModelFloats = size_t(16) * 1024 * 1024; // 64 MB decoded floats
+
+[[nodiscard]] bool IsHexSha256(const QString &value) {
+	if (value.size() != 64) {
+		return false;
+	}
+	for (const auto ch : value) {
+		const auto u = ch.unicode();
+		const auto isHex = (u >= '0' && u <= '9')
+			|| (u >= 'a' && u <= 'f')
+			|| (u >= 'A' && u <= 'F');
+		if (!isHex) {
+			return false;
+		}
+	}
+	return true;
+}
+
+[[nodiscard]] bool WriteAtomic(const QString &path, const QByteArray &data) {
+	auto file = QSaveFile(path);
+	if (!file.open(QIODevice::WriteOnly)) {
+		return false;
+	}
+	if (file.write(data) != data.size()) {
+		file.cancelWriting();
+		return false;
+	}
+	return file.commit();
+}
 
 struct Provider {
 	QString endpoint;
@@ -146,7 +185,7 @@ struct Model {
 	return result;
 }
 
-[[nodiscard]] Matrix ParseNpy(const QByteArray &raw, int dim);
+[[nodiscard]] Matrix ParseNpy(const QByteArray &raw, int dim, size_t maxFloats);
 
 [[nodiscard]] std::shared_ptr<const Model> LoadModelSnapshot() {
 	{
@@ -157,9 +196,12 @@ struct Model {
 	}
 	auto model = std::make_shared<Model>();
 	auto meta = QFile(ModelDir() + kMetaFile);
-	if (meta.open(QIODevice::ReadOnly)) {
+	if (meta.open(QIODevice::ReadOnly) && meta.size() <= kMaxMetaBytes) {
 		const auto object = QJsonDocument::fromJson(meta.readAll()).object();
-		model->dim = std::max(1, object.value(u"dim"_q).toInt(384));
+		model->dim = std::clamp(
+			object.value(u"dim"_q).toInt(384),
+			1,
+			kMaxModelDim);
 		model->threshold = object.value(u"threshold"_q).toDouble(0.649);
 		model->malwareThreshold = object.value(
 			u"malware_threshold"_q).toDouble(0.78);
@@ -167,18 +209,23 @@ struct Model {
 			u"min_contrast_diff"_q).toDouble(0.04);
 	}
 	auto file = QFile(ModelDir() + kVectorsFile);
-	if (!file.open(QIODevice::ReadOnly)) {
+	if (!file.open(QIODevice::ReadOnly)
+		|| file.size() <= 0
+		|| file.size() > kMaxCompressedModelBytes) {
 		return nullptr;
 	}
 	auto zip = zlib::FileToRead(file.readAll());
-	const auto clean = zip.readFileContent("vectors.npy", 0, 256 * 1024 * 1024);
+	const auto clean = zip.readFileContent("vectors.npy", 0, kMaxNpyFileBytes);
 	zip.clearError();
 	const auto malware = zip.readFileContent(
 		"malware_vectors.npy",
 		0,
-		256 * 1024 * 1024);
-	model->clean = ParseNpy(clean, model->dim);
-	model->malware = ParseNpy(malware, model->dim);
+		kMaxNpyFileBytes);
+	model->clean = ParseNpy(clean, model->dim, kMaxTotalModelFloats);
+	const auto remaining = (model->clean.values.size() < kMaxTotalModelFloats)
+		? (kMaxTotalModelFloats - model->clean.values.size())
+		: size_t(0);
+	model->malware = ParseNpy(malware, model->dim, remaining);
 	model->loaded = (model->clean.rows > 0);
 	QMutexLocker lock(&ModelMutex());
 	if (!LoadedSnapshot() || !LoadedSnapshot()->loaded) {
@@ -214,37 +261,55 @@ struct Model {
 	return result;
 }
 
-[[nodiscard]] Matrix ParseNpy(const QByteArray &raw, int dim) {
+[[nodiscard]] Matrix ParseNpy(const QByteArray &raw, int dim, size_t maxFloats) {
 	auto result = Matrix();
-	if (dim <= 0 || raw.size() < 12 || !raw.startsWith("\x93NUMPY")) {
+	if (dim <= 0
+		|| dim > kMaxModelDim
+		|| maxFloats == 0
+		|| raw.size() < 12
+		|| !raw.startsWith("\x93NUMPY")) {
 		return result;
 	}
 	const auto major = uchar(raw[6]);
-	auto offset = 0;
-	auto headerLength = 0;
+	const auto prefix = int64((major == 1) ? 10 : 12);
+	uint32 headerLength = 0;
 	if (major == 1) {
-		headerLength = uchar(raw[8]) | (uchar(raw[9]) << 8);
-		offset = 10 + headerLength;
+		headerLength = uint32(uchar(raw[8]))
+			| (uint32(uchar(raw[9])) << 8);
 	} else {
-		headerLength = uchar(raw[8])
-			| (uchar(raw[9]) << 8)
-			| (uchar(raw[10]) << 16)
-			| (uchar(raw[11]) << 24);
-		offset = 12 + headerLength;
+		headerLength = uint32(uchar(raw[8]))
+			| (uint32(uchar(raw[9])) << 8)
+			| (uint32(uchar(raw[10])) << 16)
+			| (uint32(uchar(raw[11])) << 24);
 	}
-	if (offset < 10 || offset > raw.size()) {
+	const auto offset = prefix + int64(headerLength);
+	const auto rawSize = int64(raw.size());
+	if (offset < prefix || offset > rawSize) {
 		return result;
 	}
-	const auto header = QString::fromLatin1(raw.mid(0, offset));
-	const auto bytes = header.contains(u"<f2"_q) ? 2 : 1;
-	const auto step = dim * bytes;
-	result.rows = (raw.size() - offset) / step;
-	result.values.resize(size_t(result.rows) * dim);
+	const auto header = QString::fromLatin1(raw.constData(), int(offset));
+	const auto bytes = int64(header.contains(u"<f2"_q) ? 2 : 1);
+	const auto step = int64(dim) * bytes;
+	if (step <= 0) {
+		return result;
+	}
+	const auto payloadBytes = rawSize - offset;
+	const auto rows64 = payloadBytes / step;
+	const auto dimSize = size_t(dim);
+	if (rows64 <= 0
+		|| rows64 > int64(std::numeric_limits<int>::max())
+		|| size_t(rows64) > (maxFloats / dimSize)) {
+		return result;
+	}
+	result.rows = int(rows64);
+	const auto total = size_t(result.rows) * dimSize;
+	result.values.resize(total);
 	const auto data = reinterpret_cast<const uchar*>(raw.constData() + offset);
-	for (auto i = 0; i != result.rows * dim; ++i) {
+	for (size_t i = 0; i != total; ++i) {
 		result.values[i] = (bytes == 1)
 			? (data[i] / 255.f)
-			: HalfToFloat(uint16(data[i * 2] | (data[i * 2 + 1] << 8)));
+			: HalfToFloat(uint16(
+				uint32(data[i * 2]) | (uint32(data[i * 2 + 1]) << 8)));
 	}
 	return result;
 }
@@ -557,6 +622,9 @@ void Arbitrate(
 		QNetworkRequest::ContentTypeHeader,
 		u"application/json"_q);
 	request.setRawHeader("Authorization", "Bearer " + key.toUtf8());
+	request.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::NoLessSafeRedirectPolicy);
 	request.setTransferTimeout(30000);
 	auto body = QJsonObject{
 		{ u"model"_q, model },
@@ -580,12 +648,31 @@ void Arbitrate(
 	const auto reply = Network()->post(
 		request,
 		QJsonDocument(body).toJson(QJsonDocument::Compact));
+	const auto oversized = std::make_shared<bool>(false);
+	QObject::connect(reply, &QNetworkReply::downloadProgress, reply, [=](
+			qint64 received,
+			qint64 total) {
+		if (received > kMaxMetaBytes || total > kMaxMetaBytes) {
+			*oversized = true;
+			reply->abort();
+		}
+	});
 	QObject::connect(reply, &QNetworkReply::finished, reply, [=]() mutable {
 		reply->deleteLater();
 		if (Core::Quitting()) {
 			return;
 		}
-		const auto data = reply->readAll();
+		if (*oversized || reply->bytesAvailable() > kMaxMetaBytes) {
+			report.llmError = u"Response too large"_q;
+			done(std::move(report));
+			return;
+		}
+		const auto data = reply->read(kMaxMetaBytes + 1);
+		if (data.size() > kMaxMetaBytes) {
+			report.llmError = u"Response too large"_q;
+			done(std::move(report));
+			return;
+		}
 		const auto object = QJsonDocument::fromJson(data).object();
 		const auto choices = object.value(u"choices"_q).toArray();
 		const auto content = !choices.isEmpty()
@@ -615,10 +702,6 @@ void Arbitrate(
 				return (finding.level == u"CRITICAL"_q)
 					|| (finding.level == u"HIGH"_q);
 			});
-		const auto hard = ranges::any_of(report.findings, [](
-				const Finding &finding) {
-			return finding.level == u"CRITICAL"_q;
-		});
 		if (report.llmVerdict == u"MALICIOUS"_q
 			&& confidence >= 0.7
 			&& (supported || report.decoded)) {
@@ -629,39 +712,16 @@ void Arbitrate(
 			});
 			report.level = u"high"_q;
 			report.score = std::min(report.score, 20);
-		} else if (report.llmVerdict == u"SAFE"_q
-			&& confidence >= 0.7
-			&& report.similarityBlock
-			&& !hard
-			&& !report.decoded) {
-			report.similarityBlock = false;
-			report.level = u"medium"_q;
-			report.score = std::max(report.score, 50);
-		} else if (report.decoded
-			&& report.level != u"high"_q
-			&& report.llmVerdict == u"SAFE"_q
-			&& confidence >= 0.7) {
-			report.decodedApproved = true;
 		} else if (report.llmVerdict == u"MALICIOUS"_q
 			|| report.llmVerdict == u"SUSPICIOUS"_q) {
 			if (report.level == u"clean"_q || report.level == u"low"_q) {
 				report.level = u"medium"_q;
 				report.score = std::min(report.score, 64);
 			}
-		} else if (report.llmVerdict == u"SAFE"_q
-			&& confidence >= 0.7
-			&& report.level != u"high"_q) {
-			const auto severe = ranges::any_of(report.findings, [](
-					const Finding &finding) {
-				return (finding.level == u"CRITICAL"_q)
-					|| (finding.level == u"HIGH"_q
-						&& finding.rule != u"SUSPICIOUS_SIGNATURE_MATCH"_q);
-			});
-			if (!severe) {
-				report.level = u"clean"_q;
-				report.score = std::max(report.score, 80);
-			}
 		}
+		// Never let an LLM "SAFE" verdict clear similarityBlock, set
+		// decodedApproved, or downgrade static/vector findings (prompt-injection
+		// defense). The verdict/reason remain populated for display only.
 		done(std::move(report));
 	});
 }
@@ -677,6 +737,9 @@ void EnsureModel(Fn<void()> done) {
 	}
 	const auto get = [](const QString &name) {
 		auto request = QNetworkRequest(QUrl(kModelBase + name));
+		request.setAttribute(
+			QNetworkRequest::RedirectPolicyAttribute,
+			QNetworkRequest::NoLessSafeRedirectPolicy);
 		request.setTransferTimeout(100000);
 		return Network()->get(request);
 	};
@@ -686,50 +749,126 @@ void EnsureModel(Fn<void()> done) {
 		if (Core::Quitting()) {
 			return;
 		}
-		const auto remote = QString::fromUtf8(version->readAll()).trimmed();
+		const auto remote = QString::fromUtf8(version->read(256)).trimmed();
 		if (version->error() != QNetworkReply::NoError || remote.isEmpty()) {
 			done();
 			return;
 		}
-		Config::Instance().setInt(u"guard_model_check"_q, int(now));
 		if (exists && remote == String(u"guard_model_version"_q)) {
+			Config::Instance().setInt(u"guard_model_check"_q, int(now));
 			done();
 			return;
 		}
 		const auto meta = get(kMetaFile);
+		QObject::connect(meta, &QNetworkReply::readyRead, meta, [=] {
+			if (meta->bytesAvailable() > kMaxMetaBytes) {
+				meta->abort();
+			}
+		});
 		QObject::connect(meta, &QNetworkReply::finished, meta, [=] {
 			meta->deleteLater();
 			if (Core::Quitting()) {
 				return;
 			}
-			const auto metaBytes = meta->readAll();
+			const auto metaBytes = meta->read(kMaxMetaBytes + 1);
+			const auto metaDoc = QJsonDocument::fromJson(metaBytes);
 			if (meta->error() != QNetworkReply::NoError
-				|| !QJsonDocument::fromJson(metaBytes).isObject()) {
+				|| metaBytes.size() > kMaxMetaBytes
+				|| !metaDoc.isObject()) {
+				done();
+				return;
+			}
+			const auto metaObj = metaDoc.object();
+			auto expectedSha = metaObj.value(u"vectors_sha256"_q).toString().trimmed();
+			if (expectedSha.isEmpty()) {
+				expectedSha = metaObj.value(u"sha256"_q).toString().trimmed();
+			}
+			if (expectedSha.startsWith(u"sha256:"_q, Qt::CaseInsensitive)) {
+				expectedSha = expectedSha.mid(7).trimmed();
+			}
+			if (!expectedSha.isEmpty() && !IsHexSha256(expectedSha)) {
+				done();
+				return;
+			}
+			expectedSha = expectedSha.toLower();
+
+			struct StreamState {
+				std::unique_ptr<QSaveFile> file;
+				QCryptographicHash hash{ QCryptographicHash::Sha256 };
+				QByteArray prefix;
+				qint64 received = 0;
+				bool failed = false;
+			};
+			const auto stream = std::make_shared<StreamState>();
+			stream->file = std::make_unique<QSaveFile>(ModelDir() + kVectorsFile);
+			if (!stream->file->open(QIODevice::WriteOnly)) {
 				done();
 				return;
 			}
 			const auto vectors = get(kVectorsFile);
+			QObject::connect(vectors, &QNetworkReply::downloadProgress, vectors, [=](
+					qint64 received,
+					qint64 total) {
+				if (received > kMaxCompressedModelBytes
+					|| total > kMaxCompressedModelBytes) {
+					stream->failed = true;
+					vectors->abort();
+				}
+			});
+			const auto drain = [=] {
+				if (stream->failed) {
+					return;
+				}
+				while (vectors->bytesAvailable() > 0) {
+					const auto chunk = vectors->read(256 * 1024);
+					if (chunk.isEmpty()) {
+						break;
+					}
+					stream->received += chunk.size();
+					if (stream->received > kMaxCompressedModelBytes) {
+						stream->failed = true;
+						vectors->abort();
+						return;
+					}
+					if (stream->prefix.size() < 2) {
+						stream->prefix.append(chunk.left(2 - stream->prefix.size()));
+					}
+					if (stream->file->write(chunk) != chunk.size()) {
+						stream->failed = true;
+						vectors->abort();
+						return;
+					}
+					stream->hash.addData(chunk);
+				}
+			};
+			QObject::connect(vectors, &QNetworkReply::readyRead, vectors, drain);
 			QObject::connect(vectors, &QNetworkReply::finished, vectors, [=] {
 				vectors->deleteLater();
 				if (Core::Quitting()) {
+					stream->file->cancelWriting();
 					return;
 				}
-				const auto bytes = vectors->readAll();
-				if (vectors->error() == QNetworkReply::NoError
-					&& bytes.startsWith("PK")
-					&& bytes.size() < 64 * 1024 * 1024) {
-					auto file = QFile(ModelDir() + kVectorsFile);
-					auto metaFile = QFile(ModelDir() + kMetaFile);
-					if (file.open(QIODevice::WriteOnly)
-						&& metaFile.open(QIODevice::WriteOnly)) {
-						file.write(bytes);
-						metaFile.write(metaBytes);
-						Config::Instance().setString(
-							u"guard_model_version"_q,
-							remote);
-						QMutexLocker lock(&ModelMutex());
-						LoadedSnapshot().reset();
-					}
+				drain();
+				const auto digest = QString::fromLatin1(
+					stream->hash.result().toHex()).toLower();
+				const auto digestOk = expectedSha.isEmpty()
+					|| (digest == expectedSha);
+				if (!stream->failed
+					&& vectors->error() == QNetworkReply::NoError
+					&& stream->received > 0
+					&& stream->received <= kMaxCompressedModelBytes
+					&& stream->prefix == "PK"
+					&& digestOk
+					&& stream->file->commit()
+					&& WriteAtomic(ModelDir() + kMetaFile, metaBytes)) {
+					Config::Instance().setString(
+						u"guard_model_version"_q,
+						remote);
+					Config::Instance().setInt(u"guard_model_check"_q, int(now));
+					QMutexLocker lock(&ModelMutex());
+					LoadedSnapshot().reset();
+				} else {
+					stream->file->cancelWriting();
 				}
 				done();
 			});
@@ -757,30 +896,47 @@ QString FileHash(const QString &path) {
 		return QString();
 	}
 	auto hash = QCryptographicHash(QCryptographicHash::Sha256);
-	hash.addData(&file);
+	if (!hash.addData(&file)) {
+		return QString();
+	}
 	return QString::fromLatin1(hash.result().toHex());
 }
 
 bool IsBlocked(const QString &sha256) {
-	return !sha256.isEmpty() && Blocked().contains(sha256);
+	const auto normalized = sha256.trimmed().toLower();
+	if (normalized.isEmpty()) {
+		return false;
+	}
+	for (const auto &entry : Blocked()) {
+		if (entry.trimmed().compare(normalized, Qt::CaseInsensitive) == 0) {
+			return true;
+		}
+	}
+	return false;
 }
 
 void MarkBlocked(const QString &sha256) {
-	if (sha256.isEmpty() || IsBlocked(sha256)) {
+	const auto normalized = sha256.trimmed().toLower();
+	if (normalized.isEmpty() || IsBlocked(normalized)) {
 		return;
 	}
 	auto list = Blocked();
-	list.push_back(sha256);
+	list.push_back(normalized);
 	Config::Instance().setString(u"plugins_guard_blocked"_q, list.join(','));
 }
 
 void Unblock(const QString &sha256) {
-	if (sha256.isEmpty() || !IsBlocked(sha256)) {
+	const auto normalized = sha256.trimmed().toLower();
+	if (normalized.isEmpty() || !IsBlocked(normalized)) {
 		return;
 	}
-	auto list = Blocked();
-	list.removeAll(sha256);
-	Config::Instance().setString(u"plugins_guard_blocked"_q, list.join(','));
+	auto updated = QStringList();
+	for (const auto &entry : Blocked()) {
+		if (entry.trimmed().compare(normalized, Qt::CaseInsensitive) != 0) {
+			updated.push_back(entry);
+		}
+	}
+	Config::Instance().setString(u"plugins_guard_blocked"_q, updated.join(','));
 }
 
 void Scan(const QString &path, Fn<void(Report)> done) {
@@ -812,10 +968,11 @@ void Scan(const QString &path, Fn<void(Report)> done) {
 		report.decodedLayers = scan.value(u"decoded_layers"_q).toInt();
 		const auto chunks = scan.value(u"chunks"_q).toArray();
 		const auto entropy = scan.value(u"entropy"_q).toString();
+		const auto modelVersion = String(u"guard_model_version"_q);
 		crl::async([=, report = std::move(report)]() mutable {
 			const auto stats = ScanVectors(chunks);
 			report.modelUsed = stats.used;
-			report.modelVersion = String(u"guard_model_version"_q);
+			report.modelVersion = modelVersion;
 			report.cleanVectors = stats.cleanRows;
 			report.malwareVectors = stats.malwareRows;
 			report.meanSimilarity = stats.meanAvg;
@@ -840,6 +997,9 @@ void Scan(const QString &path, Fn<void(Report)> done) {
 			}
 			Score(report, stats, entropy);
 			crl::on_main([=, report = std::move(report)]() mutable {
+				if (Core::Quitting()) {
+					return;
+				}
 				Arbitrate(std::move(report), scan, [=](Report result) {
 					if (result.decoded) {
 						const auto inherent = [](const QString &rule) {
@@ -967,6 +1127,485 @@ QString Summary(const Report &report) {
 		lines.push_back(report.llmReason);
 	}
 	return lines.join('\n');
+}
+
+namespace {
+
+[[nodiscard]] Qt::CaseSensitivity PathCase() {
+#if defined(Q_OS_WIN) || defined(Q_OS_MAC)
+	return Qt::CaseInsensitive;
+#else
+	return Qt::CaseSensitive;
+#endif
+}
+
+[[nodiscard]] bool IsSafePluginId(const QString &pluginId) {
+	if (pluginId.isEmpty()
+		|| pluginId == u"<unknown>"_q
+		|| pluginId == u"__unsandboxed__"_q
+		|| pluginId == u"."_q
+		|| pluginId == u".."_q) {
+		return false;
+	}
+	for (const auto ch : pluginId) {
+		if (ch == QChar(0) || ch == '/' || ch == '\\') {
+			return false;
+		}
+	}
+	return !pluginId.contains(u".."_q);
+}
+
+[[nodiscard]] bool PathInside(const QString &path, const QString &root) {
+	if (path.isEmpty() || root.isEmpty()) {
+		return false;
+	}
+	auto cleanRoot = root;
+	while (cleanRoot.size() > 1 && cleanRoot.endsWith('/')) {
+		cleanRoot.chop(1);
+	}
+	const auto cs = PathCase();
+	if (path.compare(cleanRoot, cs) == 0) {
+		return true;
+	}
+	return path.startsWith(cleanRoot + '/', cs);
+}
+
+[[nodiscard]] QString PluginsDataRoot() {
+	if (cWorkingDir().isEmpty()) {
+		return CanonicalizePath(
+			QStandardPaths::writableLocation(
+				QStandardPaths::AppLocalDataLocation) + u"/plugins"_q);
+	}
+	return CanonicalizePath(cWorkingDir() + u"tdata/plugins"_q);
+}
+
+[[nodiscard]] QString TdataRoot(const QString &filesRoot) {
+	if (!cWorkingDir().isEmpty()) {
+		return CanonicalizePath(cWorkingDir() + u"tdata"_q);
+	}
+	if (!filesRoot.isEmpty() && QFileInfo(filesRoot).fileName() == u"plugins"_q) {
+		return QFileInfo(filesRoot).path();
+	}
+	return filesRoot;
+}
+
+[[nodiscard]] bool HasBlockedWriteSuffix(const QString &fileName) {
+	auto plain = fileName.section(':', 0, 0).trimmed().toLower();
+	while (plain.endsWith('.')) {
+		plain.chop(1);
+	}
+	static const auto kSuffixes = std::vector<QString>{
+		u".pyd"_q, u".so"_q, u".dll"_q, u".dylib"_q, u".exe"_q, u".com"_q,
+		u".scr"_q, u".bat"_q, u".cmd"_q, u".ps1"_q, u".vbs"_q, u".vbe"_q,
+		u".js"_q, u".jse"_q, u".wsf"_q, u".wsh"_q, u".msi"_q, u".msc"_q,
+		u".lnk"_q, u".pif"_q, u".hta"_q, u".cpl"_q, u".reg"_q, u".sh"_q,
+		u".command"_q, u".app"_q, u".pth"_q,
+	};
+	for (const auto &suffix : kSuffixes) {
+		if (plain.endsWith(suffix)) {
+			return true;
+		}
+	}
+	return plain.contains(u".so."_q);
+}
+
+[[nodiscard]] bool IsSensitiveFileName(const QString &fileName) {
+	const auto low = fileName.toLower();
+	static const auto kExact = std::set<QString>{
+		u"extera.json"_q,
+		u"extera_config.json"_q,
+		u"molten.json"_q,
+		u"_sandbox.json"_q,
+		u"_state.json"_q,
+		u"_trusted.json"_q,
+		u"dev_token"_q,
+		u"dev_token.txt"_q,
+		u"dev_server.token"_q,
+		u"dev_server_token"_q,
+		u".dev_token"_q,
+		u"key_datas"_q,
+		u"key_data"_q,
+		u"key_data_s"_q,
+		u"usertag"_q,
+		u"settings0"_q,
+		u"settings1"_q,
+		u"settingss"_q,
+		u"map0"_q,
+		u"map1"_q,
+		u"maps"_q,
+		u"id_rsa"_q,
+		u"id_ed25519"_q,
+		u"id_ecdsa"_q,
+		u"id_dsa"_q,
+		u"authorized_keys"_q,
+		u"known_hosts"_q,
+		u".netrc"_q,
+		u".git-credentials"_q,
+		u".env"_q,
+		u".pypirc"_q,
+		u".npmrc"_q,
+		u"login data"_q,
+		u"local state"_q,
+		u"cookies"_q,
+	};
+	if (kExact.contains(low)) {
+		return true;
+	}
+	if (low.contains(u"dev_token"_q)
+		|| low.contains(u"dev-token"_q)
+		|| low.contains(u"dev_server_token"_q)) {
+		return true;
+	}
+	for (const auto &ext : {
+			u".db"_q, u".sqlite"_q, u".sqlite3"_q,
+			u".db-wal"_q, u".db-shm"_q,
+			u".sqlite-wal"_q, u".sqlite-shm"_q,
+			u".sqlite3-wal"_q, u".sqlite3-shm"_q }) {
+		if (low.endsWith(ext)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+[[nodiscard]] bool HasSensitivePathMarker(const QString &canonical) {
+	const auto low = canonical.toLower();
+	const auto parts = low.split('/', Qt::SkipEmptyParts);
+	static const auto kSegments = std::set<QString>{
+		u"tdata"_q,
+		u"dumps"_q,
+		u"telegram desktop"_q,
+		u"ayugram"_q,
+		u".ssh"_q,
+		u".gnupg"_q,
+		u".aws"_q,
+		u".kube"_q,
+		u".docker"_q,
+		u"chromium"_q,
+		u"bravesoftware"_q,
+		u"opera software"_q,
+		u"vivaldi"_q,
+		u"mozilla"_q,
+		u"firefox"_q,
+		u"discord"_q,
+		u"exodus"_q,
+		u"electrum"_q,
+		u"atomic"_q,
+		u"ethereum"_q,
+		u"bitcoin"_q,
+		u"monero"_q,
+		u"metamask"_q,
+		u"trust wallet"_q,
+		u"ledger live"_q,
+		u"keepass"_q,
+		u"1password"_q,
+		u"bitwarden"_q,
+		u"filezilla"_q,
+		u"winscp"_q,
+		u"putty"_q,
+		u"openvpn"_q,
+		u"wireguard"_q,
+		u"keychains"_q,
+	};
+	for (const auto &seg : parts) {
+		if (kSegments.contains(seg)) {
+			return true;
+		}
+	}
+	const auto padded = u"/"_q + parts.join('/') + u"/"_q;
+	for (const auto &multi : {
+			u"/google/chrome/"_q,
+			u"/microsoft/edge/"_q,
+			u"/yandex/yandexbrowser/"_q,
+			u"/microsoft/credentials/"_q,
+			u"/microsoft/protect/"_q,
+			u"/microsoft/vault/"_q,
+			u"/steam/config/"_q }) {
+		if (padded.contains(multi)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+[[nodiscard]] bool IsOwnPluginPath(
+		const QString &canonical,
+		const QString &pluginId,
+		const QString &filesRoot,
+		bool write) {
+	if (filesRoot.isEmpty() || !IsSafePluginId(pluginId)) {
+		return false;
+	}
+	const auto pluginsRoot = filesRoot + u"/plugins"_q;
+	const auto settingsRoot = filesRoot + u"/settings"_q;
+	if (PathInside(canonical, pluginsRoot + u"/.data/"_q + pluginId)
+		|| PathInside(canonical, pluginsRoot + u"/.cache/"_q + pluginId)
+		|| PathInside(canonical, filesRoot + u"/plugin_tmp/"_q + pluginId)) {
+		return true;
+	}
+	if (canonical.compare(
+			settingsRoot + '/' + pluginId + u".json"_q,
+			PathCase()) == 0) {
+		return true;
+	}
+	if (!write) {
+		for (const auto &ext : { u".plugin"_q, u".elyx"_q, u".eaf"_q }) {
+			if (canonical.compare(
+					pluginsRoot + '/' + pluginId + ext,
+					PathCase()) == 0) {
+				return true;
+			}
+		}
+		if (PathInside(canonical, pluginsRoot + u"/elyxplugins/"_q + pluginId)
+			|| PathInside(canonical, filesRoot + u"/elyx_local_libs/"_q + pluginId)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+[[nodiscard]] QString NormalizePermissionName(const QString &permission) {
+	const auto key = permission.trimmed().toLower();
+	if (key == u"messages.send"_q) {
+		return u"msg_send"_q;
+	} else if (key == u"messages.edit"_q) {
+		return u"msg_edit"_q;
+	} else if (key == u"messages.delete"_q) {
+		return u"msg_delete"_q;
+	} else if (key == u"files.read"_q) {
+		return u"files_read"_q;
+	} else if (key == u"files.write"_q) {
+		return u"files_write"_q;
+	} else if (key == u"internet"_q) {
+		return u"network"_q;
+	}
+	return key;
+}
+
+} // namespace
+
+QString CanonicalizePath(const QString &path) {
+	if (path.isEmpty() || path.contains(QChar(0))) {
+		return QString();
+	}
+	const auto rawBack = QString(path).replace('/', '\\');
+	const auto lowBack = rawBack.toLower();
+	if (lowBack == u"\\\\.\\nul"_q || lowBack == u"\\\\.\\con"_q) {
+		return lowBack;
+	}
+	if (rawBack.startsWith(u"\\\\.\\"_q)
+		|| rawBack.startsWith(u"\\\\?\\"_q)
+		|| rawBack.startsWith(u"\\\\"_q)) {
+		return QString();
+	}
+	const auto absPath = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+	if (absPath.isEmpty()) {
+		return QString();
+	}
+	auto probe = absPath;
+	auto tail = QStringList();
+	auto resolvedBase = QString();
+	for (auto depth = 0; depth < 128; ++depth) {
+		const auto info = QFileInfo(probe);
+		if (info.exists() || info.isSymLink()) {
+			const auto canon = info.canonicalFilePath();
+			if (!canon.isEmpty()) {
+				resolvedBase = QDir::fromNativeSeparators(canon);
+				break;
+			}
+			// Broken symlink: fail closed rather than trusting the symlink location.
+			if (info.isSymLink()) {
+				return QString();
+			}
+		}
+		const auto parentDir = info.path();
+		const auto leaf = info.fileName();
+		if (parentDir == probe || leaf.isEmpty()) {
+			resolvedBase = QDir::fromNativeSeparators(probe);
+			break;
+		}
+		tail.prepend(leaf);
+		probe = parentDir;
+	}
+	if (resolvedBase.isEmpty()) {
+		return QString();
+	}
+	auto combined = resolvedBase;
+	for (const auto &segment : tail) {
+		if (segment == u".."_q || segment.contains(QChar(0))) {
+			return QString();
+		}
+		if (!combined.endsWith('/')) {
+			combined += '/';
+		}
+		combined += segment;
+	}
+	combined = QDir::cleanPath(QDir::fromNativeSeparators(combined));
+	const auto finalSegs = combined.split('/', Qt::SkipEmptyParts);
+	if (finalSegs.contains(u".."_q)) {
+		return QString();
+	}
+	return combined;
+}
+
+bool IsPathHardBlocked(const QString &path, const QString &pluginId) {
+	if (!IsSafePluginId(pluginId)) {
+		return true;
+	}
+	const auto canonical = CanonicalizePath(path);
+	if (canonical.isEmpty()) {
+		return true;
+	}
+#ifdef Q_OS_WIN
+	if (canonical == u"\\\\.\\nul"_q || canonical == u"\\\\.\\con"_q) {
+		return false;
+	}
+#else
+	if (canonical == u"/dev/null"_q) {
+		return false;
+	}
+#endif
+	const auto filesRoot = PluginsDataRoot();
+	const auto tdataRoot = TdataRoot(filesRoot);
+	if (IsOwnPluginPath(canonical, pluginId, filesRoot, false)) {
+		return false;
+	}
+	if (PathInside(canonical, filesRoot) || PathInside(canonical, tdataRoot)) {
+		return true;
+	}
+	const auto fileName = QFileInfo(canonical).fileName();
+	if (IsSensitiveFileName(fileName) || HasSensitivePathMarker(canonical)) {
+		return true;
+	}
+#ifdef Q_OS_WIN
+	for (const auto &envVar : {
+			"SYSTEMROOT", "WINDIR", "PROGRAMDATA",
+			"PROGRAMFILES", "PROGRAMFILES(X86)" }) {
+		const auto val = qEnvironmentVariable(envVar);
+		if (!val.isEmpty() && PathInside(canonical, CanonicalizePath(val))) {
+			return true;
+		}
+	}
+	const auto homeDir = CanonicalizePath(QDir::homePath());
+	if (!homeDir.isEmpty() && PathInside(canonical, homeDir + u"/AppData"_q)) {
+		return true;
+	}
+#else
+	for (const auto &root : {
+			u"/proc"_q, u"/sys"_q, u"/dev"_q, u"/etc"_q, u"/var"_q,
+			u"/boot"_q, u"/root"_q, u"/run"_q,
+			u"/private/etc"_q, u"/private/var"_q,
+			u"/Library/Keychains"_q, u"/System/Library/Keychains"_q }) {
+		if (PathInside(canonical, root)) {
+			return true;
+		}
+	}
+	const auto homeDir = CanonicalizePath(QDir::homePath());
+	if (!homeDir.isEmpty()
+		&& PathInside(canonical, homeDir)
+		&& canonical.size() > homeDir.size() + 1
+		&& canonical.at(homeDir.size() + 1) == '.') {
+		return true;
+	}
+#endif
+	return false;
+}
+
+bool IsPathBlockedForPlugin(
+		const QString &path,
+		const QString &pluginId,
+		bool write) {
+	if (!IsSafePluginId(pluginId)) {
+		return true;
+	}
+	const auto canonical = CanonicalizePath(path);
+	if (canonical.isEmpty()) {
+		return true;
+	}
+#ifdef Q_OS_WIN
+	if (canonical == u"\\\\.\\nul"_q || canonical == u"\\\\.\\con"_q) {
+		return false;
+	}
+#else
+	if (canonical == u"/dev/null"_q) {
+		return false;
+	}
+#endif
+	if (write && HasBlockedWriteSuffix(QFileInfo(canonical).fileName())) {
+		return true;
+	}
+	const auto filesRoot = PluginsDataRoot();
+	if (IsOwnPluginPath(canonical, pluginId, filesRoot, write)) {
+		return false;
+	}
+	if (IsPathHardBlocked(canonical, pluginId)) {
+		return true;
+	}
+	// Default-OFF (0/7 safe baseline): outside plugin's own data/cache dir,
+	// require explicit files_write / files_read permission.
+	return !CheckNativePermission(
+		pluginId,
+		write ? u"files_write"_q : u"files_read"_q);
+}
+
+bool CheckNativePermission(
+		const QString &pluginId,
+		const QString &permission) {
+	if (!IsSafePluginId(pluginId) || !Extera::Plugins::Started()) {
+		return false;
+	}
+	const auto key = NormalizePermissionName(permission);
+	if (key.isEmpty()) {
+		return false;
+	}
+	if (key == u"network"_q) {
+		const auto perms = Extera::Plugins::SandboxQuery(
+			u"permissions"_q,
+			pluginId).toObject();
+		for (const auto &entry : perms.value(u"net"_q).toArray()) {
+			const auto item = entry.toObject();
+			if (item.value(u"key"_q).toString() == u"*"_q) {
+				return item.value(u"rule"_q).toString() == u"allow"_q;
+			}
+		}
+		return false;
+	}
+	if (key == u"process"_q) {
+		if (Int(u"plugins_guard_level"_q) < 1) {
+			return false;
+		}
+		return Extera::Plugins::SandboxQuery(
+			u"extra_allowed"_q,
+			pluginId,
+			u"process"_q).toBool();
+	}
+	if (key == u"native"_q) {
+		if (Int(u"plugins_guard_level"_q) < 2) {
+			return false;
+		}
+		return Extera::Plugins::SandboxQuery(
+			u"extra_allowed"_q,
+			pluginId,
+			u"native"_q).toBool();
+	}
+	static const auto kKnownExtra = std::set<QString>{
+		u"hooks"_q,
+		u"msg_send"_q,
+		u"msg_edit"_q,
+		u"msg_delete"_q,
+		u"files_read"_q,
+		u"files_write"_q,
+		u"clipboard"_q,
+		u"links"_q,
+		u"notify"_q,
+	};
+	if (!kKnownExtra.contains(key)) {
+		return false;
+	}
+	return Extera::Plugins::SandboxQuery(
+		u"extra_allowed"_q,
+		pluginId,
+		key).toBool();
 }
 
 } // namespace Exd::PluginGuard

@@ -366,7 +366,7 @@ void RequestOpenAICompat(
 		request.setRawHeader("Authorization", ("Bearer " + key).toUtf8());
 	}
 	if (baseUrl.contains(u"openrouter.ai"_q)) {
-		request.setRawHeader("HTTP-Referer", "https://github.com/MoltenSt4r/MoltenGram-Desktop");
+		request.setRawHeader("HTTP-Referer", "https://github.com/AltSquad/MoltenGram-Desktop");
 		request.setRawHeader("X-Title", "MoltenGram Desktop");
 	}
 

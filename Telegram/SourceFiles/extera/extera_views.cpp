@@ -37,6 +37,8 @@
 #include <QParallelAnimationGroup>
 #include <QPropertyAnimation>
 
+#include <deque>
+
 namespace Extera::Views {
 namespace {
 
@@ -80,8 +82,37 @@ struct SheetEntry {
 
 std::map<int64, SheetEntry> Sheets;
 std::map<int64, QPointer<QWidget>> Widgets;
+constexpr auto kMaxCanvasRequestDim = 4096;
+constexpr auto kMaxCanvasStoredDim = 2048;
+constexpr auto kMaxCanvasEntries = size_t(64);
+constexpr auto kMaxCanvasCacheBytes = size_t(64) * 1024 * 1024;
+
 QMutex CanvasMutex;
 std::map<int64, QImage> Canvases;
+std::deque<int64> CanvasOrder;
+size_t CanvasCacheBytes = 0;
+
+[[nodiscard]] double EstimateTextWidth(const QString &text, int sizePx, bool bold) {
+	const auto px = double(std::max(1, sizePx));
+	const auto factor = bold ? 1.06 : 1.0;
+	auto total = 0.;
+	for (const auto ch : text) {
+		const auto u = ch.unicode();
+		if (u == ' ' || u == '\t') {
+			total += px * 0.28;
+		} else if (u == 'i' || u == 'l' || u == 'I' || u == '!' || u == '.'
+			|| u == ',' || u == ':' || u == ';' || u == '|' || u == '\'') {
+			total += px * 0.28;
+		} else if (u == 'm' || u == 'w' || u == 'M' || u == 'W') {
+			total += px * 0.82;
+		} else if (u >= 0x2E80) {
+			total += px * 1.0;
+		} else {
+			total += px * 0.56;
+		}
+	}
+	return total * factor;
+}
 QMutex MetricsMutex;
 double DpScale = 0.;
 int WidthPx = 0;
@@ -748,11 +779,6 @@ void EnsureMetrics() {
 }
 
 void PaintOps(QPainter &p, const QJsonArray &ops) {
-	auto baseFamily = QString();
-	{
-		QMutexLocker lock(&MetricsMutex);
-		baseFamily = CachedFontFamily;
-	}
 	for (const auto &value : ops) {
 		const auto op = value.toObject();
 		const auto paint = op.value(u"paint"_q).toObject();
@@ -816,11 +842,16 @@ void PaintOps(QPainter &p, const QJsonArray &ops) {
 				int(op.value(u"start"_q).toDouble() * 16.),
 				int(op.value(u"sweep"_q).toDouble() * 16.));
 		} else if (name == u"text"_q) {
-			auto font = IsMainGuiThread()
-				? QGuiApplication::font()
-				: (baseFamily.isEmpty() ? QFont() : QFont(baseFamily));
-			font.setPixelSize(std::max(1, int(paint.value(u"text_size"_q).toDouble(16.))));
-			font.setBold(paint.value(u"bold"_q).toBool(false));
+			if (!IsMainGuiThread()) {
+				continue;
+			}
+			const auto textPx = std::max(
+				1,
+				int(paint.value(u"text_size"_q).toDouble(16.)));
+			const auto bold = paint.value(u"bold"_q).toBool(false);
+			auto font = QGuiApplication::font();
+			font.setPixelSize(textPx);
+			font.setBold(bold);
 			p.setFont(font);
 			p.setPen(color);
 			const auto text = op.value(u"text"_q).toString();
@@ -1005,34 +1036,80 @@ void DismissSheet(int64 id) {
 }
 
 void RenderCanvas(int64 id, int width, int height, const QString &ops) {
-	if (width <= 0 || height <= 0 || width > 8192 || height > 8192) {
+	if (width <= 0
+		|| height <= 0
+		|| width > kMaxCanvasRequestDim
+		|| height > kMaxCanvasRequestDim) {
 		return;
 	}
-	auto image = QImage(width, height, QImage::Format_ARGB32_Premultiplied);
+	auto targetW = width;
+	auto targetH = height;
+	auto scale = 1.;
+	const auto maxSide = std::max(width, height);
+	if (maxSide > kMaxCanvasStoredDim) {
+		scale = double(kMaxCanvasStoredDim) / double(maxSide);
+		targetW = std::max(1, int(std::lround(width * scale)));
+		targetH = std::max(1, int(std::lround(height * scale)));
+	}
+	auto image = QImage(targetW, targetH, QImage::Format_ARGB32_Premultiplied);
+	if (image.isNull()) {
+		return;
+	}
+	const auto imageBytes = size_t(image.sizeInBytes());
+	if (imageBytes > kMaxCanvasCacheBytes) {
+		return;
+	}
 	image.fill(Qt::transparent);
 	{
 		QPainter p(&image);
+		if (!p.isActive()) {
+			return;
+		}
 		p.setRenderHint(QPainter::Antialiasing);
+		if (scale < 1.) {
+			p.scale(scale, scale);
+		}
 		PaintOps(p, QJsonDocument::fromJson(ops.toUtf8()).array());
 	}
 	QMutexLocker lock(&CanvasMutex);
-	Canvases[id] = std::move(image);
-	if (Canvases.size() > 128) {
-		Canvases.erase(Canvases.begin());
+	if (const auto existing = Canvases.find(id); existing != Canvases.end()) {
+		const auto prevBytes = size_t(existing->second.sizeInBytes());
+		CanvasCacheBytes = (CanvasCacheBytes > prevBytes)
+			? (CanvasCacheBytes - prevBytes)
+			: 0;
+		existing->second = std::move(image);
+	} else {
+		Canvases.emplace(id, std::move(image));
+		CanvasOrder.push_back(id);
+	}
+	CanvasCacheBytes += imageBytes;
+	while ((Canvases.size() > kMaxCanvasEntries
+		|| CanvasCacheBytes > kMaxCanvasCacheBytes)
+		&& !CanvasOrder.empty()) {
+		const auto oldestId = CanvasOrder.front();
+		CanvasOrder.pop_front();
+		if (oldestId == id && Canvases.size() == 1) {
+			CanvasOrder.push_back(oldestId);
+			break;
+		}
+		if (const auto it = Canvases.find(oldestId); it != Canvases.end()) {
+			const auto bytes = size_t(it->second.sizeInBytes());
+			CanvasCacheBytes = (CanvasCacheBytes > bytes)
+				? (CanvasCacheBytes - bytes)
+				: 0;
+			Canvases.erase(it);
+		}
 	}
 }
 
 double MeasureText(const QString &text, int sizePx, bool bold) {
-	EnsureMetrics();
-	auto baseFamily = QString();
-	{
-		QMutexLocker lock(&MetricsMutex);
-		baseFamily = CachedFontFamily;
+	const auto px = std::max(1, sizePx);
+	if (!IsMainGuiThread()) {
+		return EstimateTextWidth(text, px, bold);
 	}
-	auto font = IsMainGuiThread()
-		? QGuiApplication::font()
-		: (baseFamily.isEmpty() ? QFont() : QFont(baseFamily));
-	font.setPixelSize(std::max(1, sizePx));
+	EnsureMetrics();
+	auto font = QGuiApplication::font();
+	font.setPixelSize(px);
 	font.setBold(bold);
 	return QFontMetricsF(font).horizontalAdvance(text);
 }

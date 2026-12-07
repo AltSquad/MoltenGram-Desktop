@@ -2,6 +2,8 @@ import sys
 import enum
 import json
 import os
+import re
+import shutil
 import socket
 import tempfile
 import threading
@@ -41,12 +43,15 @@ def _on_main(fn, timeout=30.0):
     return box.get("value")
 
 
+_SAFE_PLUGIN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+
 def _require_host():
     try:
         import extera_host
-        owner = extera_host.current_plugin_id()
+        owner = extera_host.owner_now() or extera_host.current_plugin_id()
     except Exception:
-        owner = None
+        owner = "<unknown>"
     if owner:
         raise PermissionError("dev server can be started only by exDesktop, not by plugin %s" % owner)
 
@@ -260,33 +265,39 @@ class DevServer:
         content = message.get("content")
         if not plugin_id or not isinstance(content, str):
             raise ValueError("plugin_id and content are required")
+        if not _SAFE_PLUGIN_ID.match(plugin_id) or ".." in plugin_id:
+            raise ValueError("invalid plugin_id")
+        import extera_host
         import plugin_guard
         folder = tempfile.mkdtemp(prefix="exd_dev_")
-        path = os.path.join(folder, plugin_id + ".plugin")
-        with open(path, "w", encoding="utf-8") as tmp_file:
-            tmp_file.write(content)
-            tmp_file.flush()
-            os.fsync(tmp_file.fileno())
-        _log("Plugin content written to temporary file: %s" % path)
-        report = plugin_guard.scan(path)
-        dangerous = [f for f in report.get("findings") or ()
-                     if str(f.get("level")).upper() in ("CRITICAL", "HIGH")]
-        if dangerous:
-            raise PermissionError("blocked by PluginGuard: %s" % ", ".join(
-                str(f.get("rule", "?")) for f in dangerous))
+        try:
+            path = os.path.join(folder, plugin_id + ".plugin")
+            with open(path, "w", encoding="utf-8") as tmp_file:
+                tmp_file.write(content)
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
+            _log("Plugin content written to temporary file: %s" % path)
+            report = plugin_guard.scan(path)
+            dangerous = [f for f in report.get("findings") or ()
+                         if str(f.get("level")).upper() in ("CRITICAL", "HIGH")]
+            if dangerous:
+                raise PermissionError("blocked by PluginGuard: %s" % ", ".join(
+                    str(f.get("rule", "?")) for f in dangerous))
 
-        def activate():
-            import extera_host
-            info = extera_host._install({"path": path})
-            try:
-                _extera = sys.modules["_extera"]
-                _extera.plugins_changed()
-            except Exception:
-                pass
-            return info
-        info = _on_main(activate)
-        _log("Plugin '%s' written successfully" % plugin_id)
-        return {"plugin": info}
+            def activate():
+                info = extera_host._install({"path": path})
+                try:
+                    _extera = sys.modules["_extera"]
+                    _extera.plugins_changed()
+                except Exception:
+                    pass
+                return info
+
+            info = _on_main(activate)
+            _log("Plugin '%s' written successfully" % plugin_id)
+            return {"plugin": info}
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
 
     @classmethod
     def _reload_plugin(cls, plugin_id):

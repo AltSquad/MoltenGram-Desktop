@@ -39,10 +39,14 @@
 #include <QtWidgets/QFileDialog>
 
 #include <atomic>
+#include <condition_variable>
 #include <mutex>
 #include <thread>
 
 #ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif // NOMINMAX
 #include <windows.h>
 #endif
 
@@ -388,6 +392,9 @@ void InjectKey(UINT vk, Qt::KeyboardModifiers modifiers) {
 
 std::atomic<DWORD> HookThreadId = 0;
 std::atomic<bool> HookStopping = false;
+std::mutex HookStateMutex;
+std::condition_variable HookStateCv;
+bool HookThreadReady = false;
 
 LRESULT CALLBACK LowLevelKeyboard(int code, WPARAM wParam, LPARAM lParam) {
 	if (code == HC_ACTION && !HookStopping.load() && lParam) {
@@ -469,32 +476,58 @@ void EnsureHook() {
 	if (std::exchange(started, true)) {
 		return;
 	}
-	HookStopping = false;
+	{
+		std::lock_guard lock(HookStateMutex);
+		HookStopping = false;
+		HookThreadReady = false;
+		HookThreadId = 0;
+	}
 	static auto thread = std::make_shared<std::thread>();
 	*thread = std::thread([] {
-		HookThreadId = GetCurrentThreadId();
-		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-		const auto hook = SetWindowsHookExW(
-			WH_KEYBOARD_LL,
-			LowLevelKeyboard,
-			GetModuleHandleW(nullptr),
-			0);
-		if (!hook) {
-			HookThreadId = 0;
-			return;
-		}
+		const auto tid = GetCurrentThreadId();
 		auto message = MSG();
-		while (!HookStopping.load() && GetMessageW(&message, nullptr, 0, 0) > 0) {
-			TranslateMessage(&message);
-			DispatchMessageW(&message);
+		// Ensure Win32 message queue exists before exposing tid to PostThreadMessageW.
+		PeekMessageW(&message, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
+		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+		HHOOK hook = nullptr;
+		auto shouldRun = false;
+		{
+			std::lock_guard lock(HookStateMutex);
+			HookThreadId = tid;
+			if (!HookStopping.load()) {
+				hook = SetWindowsHookExW(
+					WH_KEYBOARD_LL,
+					LowLevelKeyboard,
+					GetModuleHandleW(nullptr),
+					0);
+				shouldRun = (hook != nullptr);
+			}
+			HookThreadReady = true;
 		}
-		UnhookWindowsHookEx(hook);
-		HookThreadId = 0;
+		HookStateCv.notify_all();
+		if (shouldRun) {
+			while (!HookStopping.load()
+				&& GetMessageW(&message, nullptr, 0, 0) > 0) {
+				TranslateMessage(&message);
+				DispatchMessageW(&message);
+			}
+			UnhookWindowsHookEx(hook);
+		}
+		{
+			std::lock_guard lock(HookStateMutex);
+			HookThreadId = 0;
+		}
 	});
 	if (qApp) {
 		QObject::connect(qApp, &QCoreApplication::aboutToQuit, [] {
-			HookStopping = true;
-			if (const auto tid = HookThreadId.load()) {
+			DWORD tid = 0;
+			{
+				std::unique_lock lock(HookStateMutex);
+				HookStopping = true;
+				HookStateCv.wait(lock, [] { return HookThreadReady; });
+				tid = HookThreadId.load();
+			}
+			if (tid) {
 				PostThreadMessageW(tid, WM_QUIT, 0, 0);
 			}
 			if (thread && thread->joinable()) {

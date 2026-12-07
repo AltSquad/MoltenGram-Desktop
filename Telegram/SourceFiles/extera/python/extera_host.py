@@ -59,6 +59,12 @@ def _plugin_context(plugin_id):
 
 
 def owner_now():
+    sbx_owner = globals().get("_exd_sandbox_owner")
+    if sbx_owner is not None:
+        try:
+            return sbx_owner()
+        except Exception:
+            return "<unknown>"
     owner = _sbx_owner
     if owner is None:
         return current_plugin_id() or ""
@@ -68,7 +74,39 @@ def owner_now():
         return "<unknown>"
 
 
+def _require_host(action="host action"):
+    owner = owner_now()
+    if owner:
+        raise PermissionError(f"exDesktop sandbox: plugin '{owner}' cannot invoke {action}")
+
+
+def _require_self_or_host(plugin_id, action="plugin action"):
+    owner = owner_now()
+    if owner and owner != plugin_id:
+        raise PermissionError(f"exDesktop sandbox: plugin '{owner}' cannot access '{plugin_id}' ({action})")
+
+
+def has_permission(plugin_id, permission):
+    checker = globals().get("_exd_sandbox_check_perm")
+    if checker is None:
+        return not globals().get("_exd_sandbox_installed", False)
+    try:
+        return bool(checker(str(plugin_id or ""), str(permission or "")))
+    except Exception:
+        return False
+
+
+def _set_native_loading(active):
+    fn = getattr(_extera, "set_loading", None)
+    if fn is not None:
+        try:
+            fn(1 if active else 0)
+        except Exception:
+            pass
+
+
 def owner_scope(owner):
+    _require_host("owner_scope")
     return _plugin_context(owner if owner else "<unknown>")
 
 
@@ -85,32 +123,34 @@ def read_metadata(path):
 # Settings
 
 def get_setting(plugin_id, key, default=None):
+    _require_self_or_host(plugin_id, "get_setting")
     import plugin_settings
     return plugin_settings.get_setting(plugin_id, key, default)
 
 
 def set_setting(plugin_id, key, value, reload_settings=False):
+    _require_self_or_host(plugin_id, "set_setting")
     import plugin_settings
     plugin_settings.set_setting(plugin_id, key, value, reload_settings)
 
 
 def export_settings(plugin_id):
+    _require_self_or_host(plugin_id, "export_settings")
     import plugin_settings
     return plugin_settings.get_settings(plugin_id)
 
 
 def import_settings(plugin_id, data, reload_settings=True):
+    _require_self_or_host(plugin_id, "import_settings")
     base = _base()
     record = _records.get(plugin_id)
     instance = record.instance if record else None
     if instance is not None:
-        _plugin_context(plugin_id).__enter__()
-        try:
-            instance.import_settings(data or {}, reload_settings)
-        except Exception:
-            log(f"[{plugin_id}] import_settings failed:\n{traceback.format_exc(limit=4)}")
-        finally:
-            _plugin_stack.pop()
+        with _plugin_context(plugin_id):
+            try:
+                instance.import_settings(data or {}, reload_settings)
+            except Exception:
+                log(f"[{plugin_id}] import_settings failed:\n{traceback.format_exc(limit=4)}")
     else:
         import plugin_settings
         plugin_settings.invalidate(plugin_id)
@@ -121,24 +161,33 @@ def import_settings(plugin_id, data, reload_settings=True):
 
 
 def reload_settings(plugin_id):
+    _require_self_or_host(plugin_id, "reload_settings")
     _extera.settings_changed(plugin_id)
 
 
 # Registrations
 
 def add_send_hook(plugin_id, priority=0):
+    _require_self_or_host(plugin_id, "add_send_hook")
+    if owner_now() and not has_permission(plugin_id, "hooks"):
+        raise PermissionError("exDesktop sandbox: permission 'hooks' is disabled for the plugin")
     _send_hooks[plugin_id] = priority
 
 
 def remove_send_hook(plugin_id):
+    _require_self_or_host(plugin_id, "remove_send_hook")
     _send_hooks.pop(plugin_id, None)
 
 
 def add_request_hook(plugin_id, name, match_substring, priority):
+    _require_self_or_host(plugin_id, "add_request_hook")
+    if owner_now() and not has_permission(plugin_id, "hooks"):
+        raise PermissionError("exDesktop sandbox: permission 'hooks' is disabled for the plugin")
     _request_hooks.setdefault(plugin_id, {})[name] = (match_substring, priority)
 
 
 def remove_request_hook(plugin_id, name):
+    _require_self_or_host(plugin_id, "remove_request_hook")
     _request_hooks.get(plugin_id, {}).pop(name, None)
 
 
@@ -483,11 +532,15 @@ def _install_requirements(record, requirements):
     log(f"plugin {record.id} installing requirements: {', '.join(map(str, requirements))}")
 
     def work():
-        import requirements_installer
+        _set_native_loading(True)
         try:
-            problems = requirements_installer.ensure(requirements)
-        except Exception as e:
-            problems = [repr(e)]
+            import requirements_installer
+            try:
+                problems = requirements_installer.ensure(requirements)
+            except Exception as e:
+                problems = [repr(e)]
+        finally:
+            _set_native_loading(False)
 
         def finish():
             record.installing = False
@@ -604,6 +657,8 @@ def _send_hook(args):
     ordered = sorted(_send_hooks.items(), key=lambda x: -x[1])
     modified = False
     for plugin_id, _ in ordered:
+        if not has_permission(plugin_id, "hooks"):
+            continue
         record = _records.get(plugin_id)
         if not record or not record.instance:
             continue
@@ -839,6 +894,8 @@ def _menu_click(args):
 def _matching_request_plugins(name):
     matches = []
     for plugin_id, hooks in _request_hooks.items():
+        if not has_permission(plugin_id, "hooks"):
+            continue
         best = None
         for hook_name, (match_substring, priority) in hooks.items():
             if hook_name == name or (match_substring and hook_name in name):
@@ -860,7 +917,7 @@ def _run_virtual(kind, this, name, args=(), original=None, account=0, records=No
     base = _base()
     entries = []
     for record in records if records is not None else list(_records.values()):
-        if not record.instance:
+        if not record.instance or not has_permission(record.id, "hooks"):
             continue
         for handler in list(record.instance.__dict__.get("_exd_virtual_" + kind) or ()):
             entries.append({"plugin": record.id, "handler": handler,
@@ -888,10 +945,15 @@ def _fire_app_create(record):
 
 
 def sync_ui_hooks(exclude=None):
+    owner = owner_now()
+    if owner and not has_permission(owner, "hooks"):
+        return
     base = _base()
     kinds = set()
     for record in list(_records.values()):
         if not record.instance or record.id == exclude:
+            continue
+        if not has_permission(record.id, "hooks"):
             continue
         for kind, target in base._HOST_KINDS.items():
             if record.instance.__dict__.get("_exd_virtual_" + kind):
@@ -1468,6 +1530,7 @@ def _view_progress(args):
 
 
 def _install(args):
+    _require_host("install")
     import shutil
     import capability_scan
     path = args["path"]
@@ -1501,6 +1564,7 @@ def _install(args):
 
 
 def _delete(args):
+    _require_host("delete")
     record = _records.pop(args["id"], None)
     if not record:
         return False
@@ -1513,6 +1577,7 @@ def _delete(args):
 
 
 def _set_enabled(args):
+    _require_host("set_enabled")
     record = _records.get(args["id"])
     if record is not None:
         try:
@@ -1602,6 +1667,7 @@ def _alert_click(args):
 
 
 def _trust(args):
+    _require_host("trust")
     path = args.get("path")
     digest = args.get("hash") or (file_sha256(path) if path else None)
     if digest:
@@ -1614,6 +1680,7 @@ def _is_trusted(args):
 
 
 def _set_unknown_sources(args):
+    _require_host("unknown_sources")
     global _unknown_allowed
     _unknown_allowed = bool(args.get("enabled"))
     for record in list(_records.values()):
@@ -1633,6 +1700,7 @@ def _capability_lines(args):
 
 
 def _source(args):
+    _require_host("source")
     path = args.get("path")
     if not path and args.get("id") in _records:
         path = _records[args["id"]].path
@@ -1709,6 +1777,7 @@ def _init(args):
 
 
 def _set_safe_mode(args):
+    _require_host("safe_mode")
     global _safe_mode
     enabled = bool(args.get("enabled"))
     if enabled == _safe_mode:
@@ -1723,6 +1792,7 @@ def _set_safe_mode(args):
 
 
 def _reload(args):
+    _require_host("reload")
     record = _records.get(args["id"])
     if not record:
         return False
@@ -1733,6 +1803,7 @@ def _reload(args):
 
 
 def _shutdown(args):
+    _require_host("shutdown")
     for record in list(_records.values()):
         _deactivate(record)
     return True
@@ -1842,6 +1913,7 @@ _METHODS.update({
 
 
 def dispatch(method, payload):
+    _require_host("dispatch")
     try:
         args = json.loads(payload) if payload else {}
         with _lock:

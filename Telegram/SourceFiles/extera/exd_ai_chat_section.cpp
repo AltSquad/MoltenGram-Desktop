@@ -330,8 +330,10 @@ void Bubble::mousePressEvent(QMouseEvent *e) {
 	if (e->button() == Qt::LeftButton
 		&& hasCopy()
 		&& copyRect().contains(e->pos())) {
-		QGuiApplication::clipboard()->setText(_message.text);
-		Ui::Toast::Show(window(), tr::lng_text_copied(tr::now));
+		if (const auto clipboard = QGuiApplication::clipboard()) {
+			clipboard->setText(_message.text);
+			Ui::Toast::Show(window(), tr::lng_text_copied(tr::now));
+		}
 		return;
 	}
 	if (e->button() != Qt::RightButton || _typing) {
@@ -342,7 +344,9 @@ void Bubble::mousePressEvent(QMouseEvent *e) {
 		st::popupMenuWithIcons);
 	const auto text = _message.text;
 	_menu->addAction(tr::lng_context_copy_text(tr::now), [=] {
-		QGuiApplication::clipboard()->setText(text);
+		if (const auto clipboard = QGuiApplication::clipboard()) {
+			clipboard->setText(text);
+		}
 	}, &st::menuIconCopy);
 	_menu->popup(e->globalPos());
 }

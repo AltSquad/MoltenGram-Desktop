@@ -24,7 +24,11 @@ def watch(pid):
 
 def run():
     pid = int(sys.argv[1])
-    sys.argv = ['tg-ws-proxy'] + sys.argv[2:]
+    args = sys.argv[2:]
+    env_secret = os.environ.pop('EXD_TGWS_SECRET', '')
+    if env_secret and '--secret' not in args and not any(a.startswith('--secret=') for a in args):
+        args.extend(['--secret', env_secret])
+    sys.argv = ['tg-ws-proxy'] + args
     threading.Thread(target=watch, args=(pid,), daemon=True).start()
     from proxy.tg_ws_proxy import main
     main()

@@ -51,12 +51,9 @@
 #include "boxes/translate_box.h"
 #include "data/data_user.h"
 #include "ui/wrap/slide_wrap.h"
-#include "extera/extera_config.h"
 #include "base/timer.h"
 #include "settings.h"
 #include "core/click_handler_types.h"
-#include "ui/effects/animations.h"
-#include "ui/boxes/confirm_box.h"
 #include "styles/style_layers.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "ui/emoji_config.h"
@@ -584,12 +581,12 @@ void FillPermissions(
 	const auto permissions = PluginPermissions(id);
 	Ui::AddSkip(container);
 	Ui::AddSubsectionTitle(container, tr::lng_exd_plugin_permissions());
-	auto internet = true;
+	auto internet = false;
 	auto extra = std::map<QString, QString>();
 	for (const auto &entry : permissions.value(u"net"_q).toArray()) {
 		const auto item = entry.toObject();
 		if (item.value(u"key"_q).toString() == u"*"_q) {
-			internet = (item.value(u"rule"_q).toString() != u"deny"_q);
+			internet = (item.value(u"rule"_q).toString() == u"allow"_q);
 		}
 	}
 	for (const auto &entry : permissions.value(u"extra"_q).toArray()) {
@@ -609,25 +606,28 @@ void FillPermissions(
 				u"set_rule"_q,
 				id,
 				u"net"_q,
-				enabled ? u"*="_q : u"*=deny"_q);
+				enabled ? u"*=allow"_q : u"*=deny"_q);
 		});
 	const auto level = Extera::Int(u"plugins_guard_level"_q);
-	const auto addDenyToggle = [&](
+	// Default-OFF (0/7 safe baseline): every dangerous permission starts unchecked
+	// until explicitly granted ("allow") by the user.
+	const auto addAllowToggle = [&](
 			rpl::producer<QString> title,
 			const QString &key) {
 		AddPermissionToggle(
 			container,
 			std::move(title),
-			extra[key] != u"deny"_q,
+			extra[key] == u"allow"_q,
 			[=](bool enabled) {
-				setExtra(key, enabled ? QString() : u"deny"_q);
+				setExtra(key, enabled ? u"allow"_q : u"deny"_q);
 			});
 	};
-	addDenyToggle(tr::lng_exd_plugin_perm_files_read(), u"files_read"_q);
-	addDenyToggle(tr::lng_exd_plugin_perm_files_write(), u"files_write"_q);
-	addDenyToggle(tr::lng_exd_plugin_perm_msg_send(), u"msg_send"_q);
-	addDenyToggle(tr::lng_exd_plugin_perm_msg_edit(), u"msg_edit"_q);
-	addDenyToggle(tr::lng_exd_plugin_perm_msg_delete(), u"msg_delete"_q);
+	addAllowToggle(tr::lng_extera_plugins_perm_hooks(), u"hooks"_q);
+	addAllowToggle(tr::lng_exd_plugin_perm_files_read(), u"files_read"_q);
+	addAllowToggle(tr::lng_exd_plugin_perm_files_write(), u"files_write"_q);
+	addAllowToggle(tr::lng_exd_plugin_perm_msg_send(), u"msg_send"_q);
+	addAllowToggle(tr::lng_exd_plugin_perm_msg_edit(), u"msg_edit"_q);
+	addAllowToggle(tr::lng_exd_plugin_perm_msg_delete(), u"msg_delete"_q);
 	const auto addLevelToggle = [&](
 			rpl::producer<QString> title,
 			const QString &key,
@@ -650,27 +650,9 @@ void FillPermissions(
 	};
 	addLevelToggle(tr::lng_exd_plugin_perm_process(), u"process"_q, 1);
 	addLevelToggle(tr::lng_exd_plugin_perm_native(), u"native"_q, 2);
-	AddPermissionToggle(
-		container,
-		tr::lng_exd_plugin_perm_clipboard(),
-		extra[u"clipboard"_q] != u"deny"_q,
-		[=](bool enabled) {
-			setExtra(u"clipboard"_q, enabled ? QString() : u"deny"_q);
-		});
-	AddPermissionToggle(
-		container,
-		tr::lng_exd_plugin_perm_notify(),
-		extra[u"notify"_q] != u"deny"_q,
-		[=](bool enabled) {
-			setExtra(u"notify"_q, enabled ? QString() : u"deny"_q);
-		});
-	AddPermissionToggle(
-		container,
-		tr::lng_exd_plugin_perm_links(),
-		extra[u"links"_q] == u"allow"_q,
-		[=](bool enabled) {
-			setExtra(u"links"_q, enabled ? u"allow"_q : QString());
-		});
+	addAllowToggle(tr::lng_exd_plugin_perm_clipboard(), u"clipboard"_q);
+	addAllowToggle(tr::lng_exd_plugin_perm_notify(), u"notify"_q);
+	addAllowToggle(tr::lng_exd_plugin_perm_links(), u"links"_q);
 	const auto revoke = [=](QString kind, QString key, QString target) {
 		controller->show(Ui::MakeConfirmBox({
 			.text = tr::lng_exd_plugin_perm_revoke_sure(
@@ -816,8 +798,10 @@ void ShowPluginCode(
 		label->setMarkedText(text);
 		label->setSelectable(true);
 		box->addButton(tr::lng_extera_plugins_copy_code(), [=] {
-			QGuiApplication::clipboard()->setText(code);
-			controller->showToast(tr::lng_text_copied(tr::now));
+			if (const auto clipboard = QGuiApplication::clipboard()) {
+				clipboard->setText(code);
+				controller->showToast(tr::lng_text_copied(tr::now));
+			}
 		});
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
@@ -1217,6 +1201,16 @@ void AddInstallIcon(
 void ShowPluginSettings(
 		not_null<Window::SessionController*> controller,
 		const QString &id) {
+	if (IsLoadingPlugins()) {
+		controller->showToast(tr::lng_contacts_loading(tr::now));
+		const auto weak = base::make_weak(controller);
+		RunAfterPluginsLoaded([weak, id] {
+			if (const auto strong = weak.get()) {
+				ShowPluginSettings(strong, id);
+			}
+		});
+		return;
+	}
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		auto title = id;
 		for (const auto &entry : Call(u"list"_q).toArray()) {
@@ -1247,6 +1241,16 @@ void ShowPluginPermissions(
 		not_null<Window::SessionController*> controller,
 		const QString &id,
 		const QString &name) {
+	if (IsLoadingPlugins()) {
+		controller->showToast(tr::lng_contacts_loading(tr::now));
+		const auto weak = base::make_weak(controller);
+		RunAfterPluginsLoaded([weak, id, name] {
+			if (const auto strong = weak.get()) {
+				ShowPluginPermissions(strong, id, name);
+			}
+		});
+		return;
+	}
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(rpl::single(name));
 		box->setWidth(st::boxWideWidth);
@@ -1273,38 +1277,209 @@ void RunGuard(
 	const QString &path,
 	const QString &id);
 
+namespace {
+
+[[nodiscard]] int ScoreSearchToken(
+		const QString &token,
+		const QString &id,
+		const QString &name,
+		const QStringList &nameWords,
+		const QString &author,
+		const QString &description,
+		const QStringList &categories) {
+	if (token.isEmpty()) {
+		return 1;
+	}
+	const auto len = token.size();
+	// Exact ID / name match.
+	if (id == token) {
+		return 1000;
+	}
+	if (name == token) {
+		return 950;
+	}
+	// Prefix match on ID / name (never reverse-prefix query.startsWith(field)).
+	if (id.startsWith(token)) {
+		return 800;
+	}
+	if (name.startsWith(token)) {
+		return 750;
+	}
+	for (const auto &word : nameWords) {
+		if (word.startsWith(token)) {
+			return 650;
+		}
+	}
+	// Suppress noisy substring / reverse-prefix matches on 1-2 character queries.
+	if (len <= 1) {
+		return 0;
+	}
+	if (id.contains(token)) {
+		return 500;
+	}
+	if (name.contains(token)) {
+		return 450;
+	}
+	if (author == token || author.startsWith(token)) {
+		return 300;
+	}
+	for (const auto &cat : categories) {
+		if (cat == token || cat.startsWith(token)) {
+			return 280;
+		}
+	}
+	if (len <= 2) {
+		return 0;
+	}
+	if (author.contains(token)) {
+		return 180;
+	}
+	if (description.contains(token)) {
+		return 120;
+	}
+	for (const auto &cat : categories) {
+		if (cat.contains(token)) {
+			return 100;
+		}
+	}
+	return 0;
+}
+
+} // namespace
+
+int ScorePluginSearch(const QJsonObject &info, const QString &query) {
+	const auto cleaned = query.trimmed().toLower();
+	if (cleaned.isEmpty()) {
+		return 1;
+	}
+	static const auto kWordSep = QRegularExpression(u"[\\s_\\-./:]+"_q);
+	const auto id = info.value(u"id"_q).toString().trimmed().toLower();
+	const auto name = info.value(u"name"_q).toString().trimmed().toLower();
+	const auto author = info.value(u"author"_q).toString().trimmed().toLower();
+	const auto description = info.value(u"description"_q).toString().toLower();
+	const auto nameWords = name.split(kWordSep, Qt::SkipEmptyParts);
+	auto categories = QStringList();
+	const auto catSingle = info.value(u"category"_q).toString().trimmed().toLower();
+	if (!catSingle.isEmpty()) {
+		categories.push_back(catSingle);
+	}
+	for (const auto &field : { u"categories"_q, u"tags"_q }) {
+		for (const auto &item : info.value(field).toArray()) {
+			const auto value = item.toString().trimmed().toLower();
+			if (!value.isEmpty()) {
+				categories.push_back(value);
+			}
+		}
+	}
+	// Whole-query exact/prefix bonuses (exact ID/name > prefix > substring > description/author).
+	auto bonus = 0;
+	if (id == cleaned) {
+		bonus = 2000;
+	} else if (name == cleaned) {
+		bonus = 1900;
+	} else if (id.startsWith(cleaned)) {
+		bonus = 1400;
+	} else if (name.startsWith(cleaned)) {
+		bonus = 1300;
+	}
+	const auto tokens = cleaned.split(QRegularExpression(u"\\s+"_q), Qt::SkipEmptyParts);
+	if (tokens.isEmpty()) {
+		return 1;
+	}
+	auto total = bonus;
+	for (const auto &token : tokens) {
+		const auto part = ScoreSearchToken(
+			token, id, name, nameWords, author, description, categories);
+		if (part <= 0) {
+			return 0;
+		}
+		total += part;
+	}
+	return total;
+}
+
 void FillPluginsList(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller) {
-	const auto fill = [=] {
-		container->clear();
-		auto list = Call(u"list"_q).toArray().toVariantList();
-		const auto pinned = PinnedPlugins();
-		std::stable_sort(list.begin(), list.end(), [&](
-				const QVariant &a,
-				const QVariant &b) {
-			const auto idA = a.toMap().value(u"id"_q).toString();
-			const auto idB = b.toMap().value(u"id"_q).toString();
-			const auto indexA = pinned.indexOf(idA);
-			const auto indexB = pinned.indexOf(idB);
-			if (indexA >= 0 && indexB >= 0) {
-				return indexA < indexB;
-			}
-			return (indexA >= 0) && (indexB < 0);
-		});
-		if (list.isEmpty()) {
-			container->add(
+	// Cancellable, relevance-ranked search across all plugin categories.
+	const auto searchField = container->add(
+		object_ptr<Ui::InputField>(
+			container,
+			st::defaultInputField,
+			Ui::InputField::Mode::SingleLine,
+			tr::lng_dlg_filter()),
+		st::exteraPluginCardMargin);
+	const auto listWrap = container->add(
+		object_ptr<Ui::VerticalLayout>(container));
+	const auto searchGeneration = std::make_shared<uint64>(0);
+	const auto debounce = container->lifetime().make_state<base::Timer>();
+	const auto renderList = [=](uint64 expectedGen) {
+		if (expectedGen != *searchGeneration) {
+			return;
+		}
+		listWrap->clear();
+		if (IsLoadingPlugins()) {
+			listWrap->add(
 				object_ptr<Ui::FlatLabel>(
-					container,
+					listWrap,
+					tr::lng_contacts_loading(),
+					st::exteraAbout),
+				st::exteraAboutPadding);
+			const auto guard = QPointer<Ui::VerticalLayout>(listWrap);
+			RunAfterPluginsLoaded([=] {
+				if (guard && expectedGen == *searchGeneration) {
+					notifyListChanged();
+				}
+			});
+			listWrap->resizeToWidth(container->width());
+			return;
+		}
+		const auto query = searchField->getLastText().trimmed();
+		auto rawList = Call(u"list"_q).toArray();
+		if (expectedGen != *searchGeneration) {
+			return;
+		}
+		struct RankedEntry {
+			QJsonObject info;
+			int score = 0;
+			int pinnedIndex = -1;
+		};
+		const auto pinned = PinnedPlugins();
+		auto ranked = std::vector<RankedEntry>();
+		ranked.reserve(rawList.size());
+		for (const auto &entry : rawList) {
+			const auto info = entry.toObject();
+			const auto score = ScorePluginSearch(info, query);
+			if (score <= 0) {
+				continue;
+			}
+			const auto id = info.value(u"id"_q).toString();
+			ranked.push_back({ info, score, int(pinned.indexOf(id)) });
+		}
+		std::stable_sort(ranked.begin(), ranked.end(), [&](
+				const RankedEntry &a,
+				const RankedEntry &b) {
+			if (!query.isEmpty() && a.score != b.score) {
+				return a.score > b.score;
+			}
+			if (a.pinnedIndex >= 0 && b.pinnedIndex >= 0) {
+				return a.pinnedIndex < b.pinnedIndex;
+			}
+			return (a.pinnedIndex >= 0) && (b.pinnedIndex < 0);
+		});
+		if (ranked.empty()) {
+			listWrap->add(
+				object_ptr<Ui::FlatLabel>(
+					listWrap,
 					tr::lng_extera_plugins_empty(),
 					st::exteraAbout),
 				st::exteraAboutPadding);
 		}
-		for (const auto &entry : list) {
-			const auto info = QJsonObject::fromVariantMap(entry.toMap());
+		for (const auto &item : ranked) {
+			const auto &info = item.info;
 			const auto id = info.value(u"id"_q).toString();
-			const auto card = container->add(
-				object_ptr<Ui::VerticalLayout>(container),
+			const auto card = listWrap->add(
+				object_ptr<Ui::VerticalLayout>(listWrap),
 				st::exteraPluginCardMargin);
 			card->paintRequest() | rpl::on_next([=] {
 				auto p = QPainter(card);
@@ -1533,17 +1708,29 @@ void FillPluginsList(
 			}, actions->lifetime());
 			Ui::AddSkip(card, st::exteraPluginCardSkip);
 		}
-		container->showChildren();
-		for (const auto child : container->findChildren<QWidget*>()) {
+		listWrap->showChildren();
+		for (const auto child : listWrap->findChildren<QWidget*>()) {
 			if (!child->testAttribute(Qt::WA_WState_ExplicitShowHide)) {
 				child->show();
 			}
 		}
+		listWrap->resizeToWidth(container->width());
 		container->resizeToWidth(container->width());
 	};
-	fill();
+	const auto triggerNow = [=] {
+		debounce->cancel();
+		const auto gen = ++(*searchGeneration);
+		renderList(gen);
+	};
+	searchField->changes() | rpl::on_next([=] {
+		// Increment generation immediately to cancel any in-flight search pass.
+		const auto gen = ++(*searchGeneration);
+		debounce->setCallback([=] { renderList(gen); });
+		debounce->callOnce(120);
+	}, searchField->lifetime());
+	triggerNow();
 	listChanges(
-	) | rpl::on_next(fill, container->lifetime());
+	) | rpl::on_next(triggerNow, container->lifetime());
 }
 
 namespace {
@@ -3422,8 +3609,10 @@ void ShowSourceBox(
 		}
 		label->setSelectable(true);
 		box->addButton(tr::lng_exd_plugin_code_copy(), [=] {
-			QGuiApplication::clipboard()->setText(source);
-			controller->showToast(tr::lng_exd_plugin_code_copied(tr::now));
+			if (const auto clipboard = QGuiApplication::clipboard()) {
+				clipboard->setText(source);
+				controller->showToast(tr::lng_exd_plugin_code_copied(tr::now));
+			}
 		});
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));

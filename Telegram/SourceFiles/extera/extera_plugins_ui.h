@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QtCore/QJsonObject>
+
 class PeerData;
 class HistoryItem;
 
@@ -13,6 +15,10 @@ class SessionController;
 } // namespace Window
 
 namespace Extera::Plugins {
+
+[[nodiscard]] int ScorePluginSearch(
+	const QJsonObject &info,
+	const QString &query);
 
 void FillPluginsList(
 	not_null<Ui::VerticalLayout*> container,

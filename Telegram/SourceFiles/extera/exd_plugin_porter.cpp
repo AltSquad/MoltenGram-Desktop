@@ -113,14 +113,39 @@ struct Settings {
 		int(kProviders.size()) - 1);
 }
 
+[[nodiscard]] bool IsLoopbackHost(const QString &endpointWithoutScheme) {
+	const auto slash = endpointWithoutScheme.indexOf('/');
+	const auto authority = (slash >= 0)
+		? endpointWithoutScheme.left(slash)
+		: endpointWithoutScheme;
+	const auto at = authority.lastIndexOf('@');
+	const auto hostPort = (at >= 0) ? authority.mid(at + 1) : authority;
+	auto host = hostPort;
+	if (hostPort.startsWith('[')) {
+		const auto close = hostPort.indexOf(']');
+		host = (close > 0) ? hostPort.left(close + 1) : hostPort;
+	} else {
+		const auto colon = hostPort.indexOf(':');
+		if (colon >= 0) {
+			host = hostPort.left(colon);
+		}
+	}
+	const auto lower = host.toLower();
+	return lower == u"localhost"_q
+		|| lower == u"127.0.0.1"_q
+		|| lower == u"[::1]"_q
+		|| lower == u"::1"_q;
+}
+
 [[nodiscard]] QString NormalizeEndpoint(QString endpoint, bool anthropic) {
 	endpoint = endpoint.trimmed();
 	if (endpoint.isEmpty()) {
 		return endpoint;
 	}
-	if (!endpoint.startsWith(u"http://"_q)
-		&& !endpoint.startsWith(u"https://"_q)) {
-		endpoint = u"http://"_q + endpoint;
+	if (!endpoint.startsWith(u"http://"_q, Qt::CaseInsensitive)
+		&& !endpoint.startsWith(u"https://"_q, Qt::CaseInsensitive)) {
+		endpoint = (IsLoopbackHost(endpoint) ? u"http://"_q : u"https://"_q)
+			+ endpoint;
 	}
 	while (endpoint.endsWith('/')) {
 		endpoint.chop(1);
@@ -168,6 +193,9 @@ struct Settings {
 	request.setHeader(
 		QNetworkRequest::ContentTypeHeader,
 		u"application/json"_q);
+	request.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::NoLessSafeRedirectPolicy);
 	request.setTransferTimeout(settings.provider.local ? 900000 : 300000);
 	auto body = QJsonObject();
 	if (settings.provider.anthropic) {
@@ -238,9 +266,11 @@ struct Settings {
 			const auto list = QJsonDocument::fromJson(data).array();
 			value = list.at(0).toObject().value(u"error"_q);
 		}
-		*error = value.isObject()
-			? value.toObject().value(u"message"_q).toString()
-			: value.toString();
+		if (error) {
+			*error = value.isObject()
+				? value.toObject().value(u"message"_q).toString()
+				: value.toString();
+		}
 	}
 	return result;
 }
@@ -377,12 +407,16 @@ std::shared_ptr<Job> Run(
 		{ u"path"_q, path },
 	}).toObject();
 	if (prepared.isEmpty()) {
-		*error = u"bad"_q;
+		if (error) {
+			*error = u"bad"_q;
+		}
 		return nullptr;
 	}
 	if (const auto key = prepared.value(u"error"_q).toString();
 		!key.isEmpty()) {
-		*error = key;
+		if (error) {
+			*error = key;
+		}
 		return nullptr;
 	}
 	const auto job = std::make_shared<Job>();
@@ -448,6 +482,17 @@ std::shared_ptr<Job> Run(
 			strong->system,
 			strong->messages);
 		strong->reply = reply;
+		constexpr auto kMaxLlmResponseBytes = qint64(2) * 1024 * 1024;
+		const auto oversized = std::make_shared<bool>(false);
+		QObject::connect(reply, &QNetworkReply::downloadProgress, reply, [=](
+				qint64 received,
+				qint64 total) {
+			if (received > kMaxLlmResponseBytes
+				|| total > kMaxLlmResponseBytes) {
+				*oversized = true;
+				reply->abort();
+			}
+		});
 		QObject::connect(reply, &QNetworkReply::finished, reply, [=] {
 			reply->deleteLater();
 			if (Core::Quitting()) {
@@ -458,7 +503,17 @@ std::shared_ptr<Job> Run(
 				return;
 			}
 			job->progress.elapsed = int(crl::now() - job->requested);
-			const auto data = reply->readAll();
+			if (*oversized || reply->bytesAvailable() > kMaxLlmResponseBytes) {
+				job->progress.error = u"Response too large"_q;
+				finish(Progress::Stage::Failed);
+				return;
+			}
+			const auto data = reply->read(kMaxLlmResponseBytes + 1);
+			if (data.size() > kMaxLlmResponseBytes) {
+				job->progress.error = u"Response too large"_q;
+				finish(Progress::Stage::Failed);
+				return;
+			}
 			auto error = QString();
 			const auto answer = ParseAnswer(
 				data,

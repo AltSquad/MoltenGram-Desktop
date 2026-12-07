@@ -224,22 +224,95 @@ def extract(path, plugin_id):
     return root
 
 
+_MAX_WHEEL_MEMBERS = 4096
+_MAX_WHEEL_EXTRACTED_BYTES = 64 * 1024 * 1024
+_WHEEL_CHUNK = 65536
+_WHEEL_BLOCKED_EXTS = (".so", ".pyd", ".dll", ".dylib", ".pth")
+
+
+def _extract_wheel_safe(wheel_path, target):
+    tmp_target = target + ".tmp"
+    if os.path.exists(tmp_target):
+        shutil.rmtree(tmp_target, ignore_errors=True)
+    os.makedirs(tmp_target, exist_ok=True)
+    real_target = os.path.realpath(tmp_target)
+    total_bytes = 0
+    try:
+        with zipfile.ZipFile(wheel_path) as wheel:
+            infos = wheel.infolist()
+            if len(infos) > _MAX_WHEEL_MEMBERS:
+                raise ElyxError("bundled wheel contains too many entries: %s" % os.path.basename(wheel_path))
+            for info in infos:
+                mode = (info.external_attr >> 16) & 0o170000
+                if mode == 0o120000:
+                    raise ElyxError("bundled wheel contains symlink: %s" % info.filename)
+                raw_name = info.filename
+                if "\x00" in raw_name:
+                    raise ElyxError("bundled wheel contains NUL byte in filename")
+                name = raw_name.replace("\\", "/")
+                if name.startswith("/") or ":" in name:
+                    raise ElyxError("bundled wheel contains unsafe path: %s" % raw_name)
+                parts = [p for p in name.split("/") if p and p != "."]
+                if any(p == ".." for p in parts):
+                    raise ElyxError("bundled wheel contains path traversal: %s" % raw_name)
+                if not parts:
+                    continue
+                base_lower = parts[-1].lower()
+                if base_lower.endswith(_WHEEL_BLOCKED_EXTS) or ".so." in base_lower:
+                    raise ElyxError("bundled wheel contains blocked file: %s" % raw_name)
+                dest = os.path.realpath(os.path.join(real_target, *parts))
+                try:
+                    if os.path.commonpath([real_target, dest]) != real_target:
+                        raise ElyxError("bundled wheel path escapes target: %s" % raw_name)
+                except ValueError:
+                    raise ElyxError("bundled wheel path escapes target: %s" % raw_name)
+                if name.endswith("/") or info.is_dir():
+                    os.makedirs(dest, exist_ok=True)
+                    continue
+                if dest == real_target:
+                    continue
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with wheel.open(info, "r") as source, open(dest, "wb") as out:
+                    while True:
+                        chunk = source.read(_WHEEL_CHUNK)
+                        if not chunk:
+                            break
+                        total_bytes += len(chunk)
+                        if total_bytes > _MAX_WHEEL_EXTRACTED_BYTES:
+                            raise ElyxError("bundled wheel exceeds max extracted size: %s" % os.path.basename(wheel_path))
+                        out.write(chunk)
+        os.replace(tmp_target, target)
+    except Exception:
+        shutil.rmtree(tmp_target, ignore_errors=True)
+        raise
+
+
 def _install_wheels(context):
     folder = context["wheels_dir"]
     if not folder or not os.path.isdir(folder):
         return
-    libs = os.path.join(os.path.dirname(_host.PLUGINS_DIR), "elyx_local_libs", context["id"])
+    plugin_id = str(context.get("id") or "")
+    if not plugin_id or "/" in plugin_id or "\\" in plugin_id or plugin_id in (".", "..") or "\x00" in plugin_id:
+        raise ElyxError("invalid plugin id for wheel install: %s" % plugin_id)
+    libs_root = os.path.realpath(os.path.join(os.path.dirname(_host.PLUGINS_DIR), "elyx_local_libs"))
+    os.makedirs(libs_root, exist_ok=True)
+    libs = os.path.realpath(os.path.join(libs_root, plugin_id))
+    if os.path.commonpath([libs_root, libs]) != libs_root or libs == libs_root:
+        raise ElyxError("unsafe wheel library root for plugin: %s" % plugin_id)
     os.makedirs(libs, exist_ok=True)
     wanted = set()
     for name in sorted(os.listdir(folder)):
         if not name.lower().endswith(".whl"):
             continue
         stem = name[:-4]
+        if not stem or stem in (".", "..") or "/" in stem or "\\" in stem or "\x00" in stem:
+            raise ElyxError("unsafe wheel filename: %s" % name)
         wanted.add(stem)
-        target = os.path.join(libs, stem)
+        target = os.path.realpath(os.path.join(libs, stem))
+        if os.path.commonpath([libs, target]) != libs or target == libs:
+            raise ElyxError("unsafe wheel target directory: %s" % name)
         if not os.path.isdir(target):
-            with zipfile.ZipFile(os.path.join(folder, name)) as wheel:
-                wheel.extractall(target)
+            _extract_wheel_safe(os.path.join(folder, name), target)
         if target not in sys.path:
             sys.path.append(target)
     for name in os.listdir(libs):

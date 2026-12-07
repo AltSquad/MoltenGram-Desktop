@@ -51,4 +51,17 @@ void Scan(const QString &path, Fn<void(Report)> done);
 [[nodiscard]] QString RuleTitle(const QString &rule);
 [[nodiscard]] QString Summary(const Report &report);
 
+// Layer 2 native C++/Qt sandbox guard helpers (defense-in-depth alongside exd_sandbox.py).
+[[nodiscard]] QString CanonicalizePath(const QString &path);
+[[nodiscard]] bool IsPathHardBlocked(
+	const QString &path,
+	const QString &pluginId);
+[[nodiscard]] bool IsPathBlockedForPlugin(
+	const QString &path,
+	const QString &pluginId,
+	bool write = false);
+[[nodiscard]] bool CheckNativePermission(
+	const QString &pluginId,
+	const QString &permission);
+
 } // namespace Exd::PluginGuard

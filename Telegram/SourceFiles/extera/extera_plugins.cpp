@@ -23,6 +23,7 @@
 #include "data/data_user.h"
 #include "extera/extera_config.h"
 #include "extera/extera_views.h"
+#include "extera/exd_plugin_guard.h"
 #include "extera/exd_plugin_webview.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -66,12 +67,14 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <deque>
 #include <map>
 #include <mutex>
 #include <set>
 #include <string_view>
 #include <thread>
+#include <unordered_set>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QFile>
@@ -80,6 +83,9 @@
 #include <QtCore/QUrlQuery>
 
 #ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif // NOMINMAX
 #include <windows.h>
 #endif // Q_OS_WIN
 #include <QtCore/QJsonArray>
@@ -160,6 +166,65 @@ std::deque<std::pair<TimeId, QString>> LoginCodes;
 std::atomic<crl::time> CallStarted = 0;
 std::atomic<bool> HangReported = false;
 std::atomic<bool> WatchdogRunning = false;
+// Lock / GIL ordering invariant (prevents _PyImport_AcquireLock ABBA deadlocks):
+//   1. LoadingDepth (lock-free atomic check on GUI thread before entering Python).
+//   2. Python GIL (PyGILState_Ensure) -> never block waiting on the Qt GUI thread
+//      while holding the GIL or CPython's import lock (_PyImport_AcquireLock).
+//   3. extera_host._lock (Python RLock, acquired inside dispatch()).
+//   4. SandboxMutex / SecretsMutex / DeferredUiMutex (leaf C++ mutexes only).
+// Background worker threads (e.g. exd-requirements, dev_server) must increment
+// LoadingDepth via set_loading and post UI callbacks asynchronously via crl::on_main.
+std::atomic<int> LoadingDepth = 0;
+std::mutex DeferredUiMutex;
+std::vector<Fn<void()>> DeferredUiCallbacks;
+void StopWatchdog();
+
+void DrainDeferredUiCalls() {
+	auto callbacks = std::vector<Fn<void()>>();
+	{
+		std::lock_guard lock(DeferredUiMutex);
+		if (DeferredUiCallbacks.empty()) {
+			return;
+		}
+		callbacks.swap(DeferredUiCallbacks);
+	}
+	crl::on_main([callbacks = std::move(callbacks)]() mutable {
+		if (Core::Quitting()) {
+			return;
+		}
+		for (auto &fn : callbacks) {
+			if (fn) {
+				fn();
+			}
+		}
+	});
+}
+
+class ScopedLoadingGuard final {
+public:
+	ScopedLoadingGuard() {
+		LoadingDepth.fetch_add(1, std::memory_order_acq_rel);
+	}
+	~ScopedLoadingGuard() {
+		if (LoadingDepth.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+			DrainDeferredUiCalls();
+		}
+	}
+
+	ScopedLoadingGuard(const ScopedLoadingGuard &) = delete;
+	ScopedLoadingGuard &operator=(const ScopedLoadingGuard &) = delete;
+};
+
+struct WatchdogShutdownGuard {
+	~WatchdogShutdownGuard() {
+		StopWatchdog();
+	}
+};
+
+std::mutex WatchdogMutex;
+std::condition_variable WatchdogCv;
+std::thread WatchdogThread;
+WatchdogShutdownGuard WatchdogGuard;
 
 State &Instance() {
 	static auto result = State();
@@ -265,26 +330,55 @@ void EnterAutoSafeMode(bool hang) {
 	ShowAutoSafeModeBox(hang);
 }
 
+void StopWatchdog() {
+	auto thread = std::thread();
+	{
+		std::lock_guard lock(WatchdogMutex);
+		if (!WatchdogRunning.exchange(false) && !WatchdogThread.joinable()) {
+			return;
+		}
+		thread = std::move(WatchdogThread);
+	}
+	WatchdogCv.notify_all();
+	if (thread.joinable()) {
+		if (thread.get_id() == std::this_thread::get_id()) {
+			thread.detach();
+		} else {
+			thread.join();
+		}
+	}
+}
+
 void StartWatchdog() {
+	std::lock_guard lock(WatchdogMutex);
 	if (WatchdogRunning.exchange(true)) {
 		return;
 	}
 	const auto path = HangMarkerPath();
-	std::thread([path] {
+	WatchdogThread = std::thread([path] {
+		std::unique_lock waitLock(WatchdogMutex);
 		while (WatchdogRunning.load()) {
-			std::this_thread::sleep_for(std::chrono::milliseconds(500));
+			WatchdogCv.wait_for(
+				waitLock,
+				std::chrono::milliseconds(500),
+				[] { return !WatchdogRunning.load(); });
+			if (!WatchdogRunning.load()) {
+				break;
+			}
 			const auto started = CallStarted.load();
 			if (started
 				&& !HangReported.load()
 				&& (crl::now() - started) > kHangTimeout) {
 				HangReported = true;
+				waitLock.unlock();
 				auto marker = QFile(path);
 				if (marker.open(QIODevice::WriteOnly)) {
 					marker.write("1");
 				}
+				waitLock.lock();
 			}
 		}
-	}).detach();
+	});
 }
 
 [[nodiscard]] QString FromPy(PyObject *object) {
@@ -693,10 +787,21 @@ PyObject *NativeLog(PyObject *self, PyObject *args) {
 	return Py_BuildValue("");
 }
 
+// Forward declarations for Layer 2 native C++/Qt guard helpers.
+[[nodiscard]] QString SandboxOwnerNow();
+[[nodiscard]] bool IsCallerInTrustedEngineFrame();
+[[nodiscard]] bool RequireNativePermission(const QString &perm, const char *action);
+[[nodiscard]] bool RequireTrustedHost(const char *action);
+
 PyObject *NativeToast(PyObject *self, PyObject *args) {
 	const char *text = nullptr;
 	if (!PyArg_ParseTuple(args, "s", &text)) {
 		return nullptr;
+	}
+	const auto owner = SandboxOwnerNow();
+	if (!owner.isEmpty()
+		&& !Exd::PluginGuard::CheckNativePermission(owner, u"notify"_q)) {
+		return Py_BuildValue("");
 	}
 	const auto value = QString::fromUtf8(text);
 	crl::on_main([=] { ShowToast(value); });
@@ -731,12 +836,14 @@ thread_local std::vector<SandboxEntry> SandboxOwners;
 }
 
 [[nodiscard]] bool SandboxWatched(std::string_view event) {
-	static const auto exact = std::set<std::string_view>{
-		"open", "os.listdir", "os.scandir", "glob.glob", "os.remove",
+	// O(1) zero-allocation hash lookup + first-char prefix gate before calling Python.
+	static const auto exact = std::unordered_set<std::string_view>{
+		"open", "os.listdir", "os.scandir", "os.stat", "os.lstat",
+		"os.readlink", "glob.glob", "os.remove",
 		"os.rmdir", "os.mkdir", "os.chmod", "os.chown", "os.utime",
 		"os.truncate", "os.mkfifo", "os.mknod", "os.setxattr",
 		"os.removexattr", "shutil.rmtree", "shutil.chown", "os.symlink",
-		"os.link", "os.rename", "shutil.move", "shutil.copyfile",
+		"os.link", "os.rename", "os.replace", "shutil.move", "shutil.copyfile",
 		"shutil.copytree", "shutil.copymode", "shutil.copystat",
 		"shutil.make_archive", "shutil.unpack_archive", "tempfile.mkstemp",
 		"tempfile.mkdtemp", "subprocess.Popen", "os.system", "os.exec",
@@ -750,27 +857,28 @@ thread_local std::vector<SandboxEntry> SandboxOwners;
 		"socket.sendto", "socket.sendmsg", "urllib.Request",
 		"http.client.connect", "ftplib.connect", "smtplib.connect",
 		"poplib.connect", "imaplib.open", "nntplib.connect",
-		"telnetlib.Telnet.open", "code.__new__", "marshal.loads",
-		"marshal.load", "sys.settrace", "sys.setprofile", "gc.get_objects",
-		"gc.get_referrers", "gc.get_referents", "sys._current_frames",
-		"sys.addaudithook", "cpython.PyInterpreterState_Clear", "os.chdir",
+		"telnetlib.Telnet.open", "webbrowser.open", "code.__new__",
+		"marshal.loads", "marshal.load", "sys.settrace", "sys.setprofile",
+		"gc.get_objects", "gc.get_referrers", "gc.get_referents",
+		"sys._current_frames", "sys._getframe", "sys.addaudithook",
+		"object.__getattr__", "cpython.PyInterpreterState_Clear", "os.chdir",
 		"os.chroot", "os.add_dll_directory", "os.putenv", "os.unsetenv",
 	};
 	if (exact.contains(event)) {
 		return true;
 	}
-	for (const auto prefix : {
-			std::string_view("ctypes."),
-			std::string_view("winreg."),
-			std::string_view("_winapi."),
-			std::string_view("msvcrt."),
-			std::string_view("fcntl."),
-			std::string_view("exd.") }) {
-		if (event.starts_with(prefix)) {
-			return true;
-		}
+	if (event.empty()) {
+		return false;
 	}
-	return false;
+	switch (event[0]) {
+	case 'c': return event.starts_with("ctypes.");
+	case 'w': return event.starts_with("winreg.");
+	case '_': return event.starts_with("_winapi.");
+	case 'm': return event.starts_with("msvcrt.");
+	case 'f': return event.starts_with("fcntl.");
+	case 'e': return event.starts_with("exd.");
+	default: return false;
+	}
 }
 
 [[nodiscard]] QByteArray SandboxVerdict(const char *event, PyObject *args) {
@@ -811,8 +919,33 @@ void SandboxRaise(const QByteArray &verdict) {
 }
 
 int SandboxAudit(const char *event, PyObject *args, void *data) {
-	if (!SandboxDecide || SandboxDepth > 0 || !SandboxWatched(event)) {
+	if (!SandboxDecide || SandboxDepth > 0 || !event) {
 		return 0;
+	}
+	const auto view = std::string_view(event);
+	if (!SandboxWatched(view)) {
+		return 0;
+	}
+	if (view == "object.__getattr__") {
+		if (!args || !PyTuple_Check(args) || PyTuple_GET_SIZE(args) < 2) {
+			return 0;
+		}
+		PyObject *attr = PyTuple_GET_ITEM(args, 1);
+		if (!PyUnicode_Check(attr)) {
+			return 0;
+		}
+		const auto attrUtf = PyUnicode_AsUTF8(attr);
+		if (!attrUtf) {
+			PyErr_Clear();
+			return 0;
+		}
+		const auto attrView = std::string_view(attrUtf);
+		if (attrView != "__closure__"
+			&& attrView != "__globals__"
+			&& attrView != "__code__"
+			&& attrView != "__subclasses__") {
+			return 0;
+		}
 	}
 	const auto verdict = SandboxVerdict(event, args);
 	if (verdict.isEmpty()) {
@@ -844,6 +977,110 @@ int SandboxAudit(const char *event, PyObject *args, void *data) {
 	PyErr_Restore(type, value, trace);
 	--SandboxDepth;
 	return result;
+}
+
+void SetPermissionError(const QString &message) {
+	const auto utf = message.toUtf8();
+	PyErr_SetString(
+		SandboxPermissionError ? SandboxPermissionError : PyExc_PermissionError,
+		utf.constData());
+}
+
+[[nodiscard]] bool IsCallerInTrustedEngineFrame() {
+	PyFrameObject *frame = PyEval_GetFrame();
+	if (!frame) {
+		return false;
+	}
+#if PY_VERSION_HEX >= 0x03090000
+	PyCodeObject *code = PyFrame_GetCode(frame);
+#else
+	PyCodeObject *code = frame->f_code;
+	Py_XINCREF(code);
+#endif
+	if (!code) {
+		return false;
+	}
+	auto filename = QString();
+	if (code->co_filename && PyUnicode_Check(code->co_filename)) {
+		if (const auto utf = PyUnicode_AsUTF8(code->co_filename)) {
+			filename = QString::fromUtf8(utf);
+		}
+	}
+	Py_DECREF(code);
+	if (filename.isEmpty() || filename.startsWith('<')) {
+		return false;
+	}
+	const auto canonFile = Exd::PluginGuard::CanonicalizePath(filename);
+	const auto engineRoot = Exd::PluginGuard::CanonicalizePath(
+		RuntimePath() + u"extera"_q);
+	if (canonFile.isEmpty() || engineRoot.isEmpty()) {
+		return false;
+	}
+#if defined(Q_OS_WIN) || defined(Q_OS_MAC)
+	const auto cs = Qt::CaseInsensitive;
+#else
+	const auto cs = Qt::CaseSensitive;
+#endif
+	return canonFile.startsWith(engineRoot + '/', cs);
+}
+
+[[nodiscard]] bool RequireTrustedHost(const char *action) {
+	if (!SandboxDecide) {
+		return true;
+	}
+	const auto owner = SandboxOwnerNow();
+	if (owner.isEmpty() && IsCallerInTrustedEngineFrame()) {
+		return true;
+	}
+	SetPermissionError(
+		u"MoltenGram Desktop sandbox: %1 is restricted to trusted host code"_q
+			.arg(QString::fromUtf8(action)));
+	return false;
+}
+
+[[nodiscard]] bool RequireNativePermission(
+		const QString &perm,
+		const char *action) {
+	if (!SandboxDecide) {
+		return true;
+	}
+	const auto owner = SandboxOwnerNow();
+	if (owner.isEmpty()) {
+		return true;
+	}
+	if (owner == u"<unknown>"_q
+		|| !Exd::PluginGuard::CheckNativePermission(owner, perm)) {
+		SetPermissionError(
+			u"MoltenGram Desktop sandbox: permission '%1' required for %2"_q
+				.arg(perm, QString::fromUtf8(action)));
+		return false;
+	}
+	return true;
+}
+
+PyObject *NativeSetLoading(PyObject *self, PyObject *args) {
+	if (!RequireTrustedHost("set_loading")) {
+		return nullptr;
+	}
+	int active = 0;
+	if (!PyArg_ParseTuple(args, "p", &active)) {
+		return nullptr;
+	}
+	if (active) {
+		LoadingDepth.fetch_add(1, std::memory_order_acq_rel);
+	} else {
+		auto current = LoadingDepth.load(std::memory_order_acquire);
+		while (current > 0
+			&& !LoadingDepth.compare_exchange_weak(
+				current,
+				current - 1,
+				std::memory_order_acq_rel)) {
+		}
+		if (current == 1) {
+			DrainDeferredUiCalls();
+		}
+	}
+	return Py_BuildValue("");
 }
 
 void SandboxPushOwner(const QString &owner, uint64 token) {
@@ -887,6 +1124,10 @@ void SandboxAnswerCall(const QString &token, const QString &value) {
 }
 
 PyObject *NativeSbxInstall(PyObject *self, PyObject *args) {
+	if (SandboxDecide) {
+		SetPermissionError(u"MoltenGram Desktop sandbox: already installed"_q);
+		return nullptr;
+	}
 	PyObject *decide = nullptr;
 	PyObject *owner = nullptr;
 	PyObject *query = nullptr;
@@ -941,13 +1182,17 @@ PyObject *NativeSbxState(PyObject *self, PyObject *args) {
 }
 
 PyObject *NativeSbxPush(PyObject *self, PyObject *args) {
+	if (SandboxDecide && !IsCallerInTrustedEngineFrame()) {
+		SetPermissionError(u"MoltenGram Desktop sandbox: sbx_push is restricted to engine"_q);
+		return nullptr;
+	}
 	const char *owner = nullptr;
 	if (!PyArg_ParseTuple(args, "s", &owner)) {
 		return nullptr;
 	}
 	const auto value = QString::fromUtf8(owner);
 	if (value.isEmpty()) {
-		PyErr_SetString(SandboxPermissionError, "MoltenGram Desktop sandbox: invalid owner");
+		SetPermissionError(u"MoltenGram Desktop sandbox: invalid owner"_q);
 		return nullptr;
 	}
 	const auto token = SandboxToken();
@@ -956,6 +1201,10 @@ PyObject *NativeSbxPush(PyObject *self, PyObject *args) {
 }
 
 PyObject *NativeSbxPop(PyObject *self, PyObject *args) {
+	if (SandboxDecide && !IsCallerInTrustedEngineFrame()) {
+		SetPermissionError(u"MoltenGram Desktop sandbox: sbx_pop is restricted to engine"_q);
+		return nullptr;
+	}
 	unsigned long long token = 0;
 	if (!PyArg_ParseTuple(args, "K", &token)) {
 		return nullptr;
@@ -1112,6 +1361,10 @@ void RememberLoginCode(not_null<HistoryItem*> item) {
 }
 
 PyObject *NativeSbxSecrets(PyObject *self, PyObject *args) {
+	if (SandboxDecide && !IsCallerInTrustedEngineFrame()) {
+		SetPermissionError(u"MoltenGram Desktop sandbox: sbx_secrets is restricted to engine"_q);
+		return nullptr;
+	}
 	auto json = QByteArray();
 	{
 		QMutexLocker lock(&SecretsMutex);
@@ -1121,6 +1374,10 @@ PyObject *NativeSbxSecrets(PyObject *self, PyObject *args) {
 }
 
 PyObject *NativeSbxPrompt(PyObject *self, PyObject *args) {
+	if (SandboxDecide && !IsCallerInTrustedEngineFrame()) {
+		SetPermissionError(u"MoltenGram Desktop sandbox: sbx_prompt is restricted to engine"_q);
+		return nullptr;
+	}
 	const char *kind = nullptr;
 	const char *plugin = nullptr;
 	const char *target = nullptr;
@@ -1177,6 +1434,10 @@ PyObject *NativeSbxPrompt(PyObject *self, PyObject *args) {
 }
 
 PyObject *NativeSbxToast(PyObject *self, PyObject *args) {
+	if (SandboxDecide && !IsCallerInTrustedEngineFrame()) {
+		SetPermissionError(u"MoltenGram Desktop sandbox: sbx_toast is restricted to engine"_q);
+		return nullptr;
+	}
 	const char *text = nullptr;
 	const char *plugin = nullptr;
 	if (!PyArg_ParseTuple(args, "ss", &text, &plugin)) {
@@ -1286,11 +1547,20 @@ PyObject *NativeOpenUrl(PyObject *self, PyObject *args) {
 	if (!PyArg_ParseTuple(args, "s", &text)) {
 		return nullptr;
 	}
-	const auto value = QString::fromUtf8(text);
+	if (!RequireNativePermission(u"links"_q, "open_url")) {
+		return nullptr;
+	}
+	const auto value = QString::fromUtf8(text).trimmed();
+	const auto parsed = QUrl(value);
+	const auto scheme = parsed.scheme().toLower();
+	if (!parsed.isValid()
+		|| (scheme != u"https"_q && scheme != u"http"_q && scheme != u"tg"_q)) {
+		SetPermissionError(u"MoltenGram Desktop sandbox: unsupported URL scheme"_q);
+		return nullptr;
+	}
 	const auto owner = SandboxOwnerNow();
-	const auto trusted = !owner.isEmpty()
-		&& owner != u"<unknown>"_q
-		&& SandboxQuery(u"extra_allowed"_q, owner, u"links"_q).toBool();
+	const auto trusted = owner.isEmpty()
+		|| Exd::PluginGuard::CheckNativePermission(owner, u"links"_q);
 	crl::on_main([=] {
 		Instance().urlFromPlugin = true;
 		if (trusted) {
@@ -1317,12 +1587,20 @@ PyObject *NativePickFile(PyObject *self, PyObject *args) {
 	const auto owner = SandboxOwnerNow();
 	crl::on_main([=] {
 		const auto finish = [=](QStringList paths) {
+			auto safePaths = QStringList();
 			auto list = QJsonArray();
 			for (const auto &path : paths) {
+				if (!owner.isEmpty()
+					&& Exd::PluginGuard::IsPathHardBlocked(path, owner)) {
+					continue;
+				}
+				safePaths.push_back(path);
 				list.push_back(path);
 			}
-			if (!owner.isEmpty() && owner != u"<unknown>"_q && !paths.isEmpty()) {
-				SandboxQuery(u"grant"_q, owner, QString(), QString(), paths);
+			if (!owner.isEmpty()
+				&& owner != u"<unknown>"_q
+				&& !safePaths.isEmpty()) {
+				SandboxQuery(u"grant"_q, owner, QString(), QString(), safePaths);
 			}
 			Call(u"file_picked"_q, QJsonObject{
 				{ u"token"_q, tokenValue },
@@ -1365,6 +1643,9 @@ PyObject *NativeCopy(PyObject *self, PyObject *args) {
 	if (!PyArg_ParseTuple(args, "s", &text)) {
 		return nullptr;
 	}
+	if (!RequireNativePermission(u"clipboard"_q, "copy")) {
+		return nullptr;
+	}
 	const auto value = QString::fromUtf8(text);
 	crl::on_main([=] {
 		if (const auto clipboard = QGuiApplication::clipboard()) {
@@ -1380,6 +1661,9 @@ PyObject *NativeSendMessage(PyObject *self, PyObject *args) {
 	const char *entities = nullptr;
 	long long reply = 0;
 	if (!PyArg_ParseTuple(args, "LssL", &dialog, &text, &entities, &reply)) {
+		return nullptr;
+	}
+	if (!RequireNativePermission(u"msg_send"_q, "send_message")) {
 		return nullptr;
 	}
 	const auto textValue = QString::fromUtf8(text);
@@ -1460,18 +1744,18 @@ PyObject *NativeWebviewOpen(PyObject *self, PyObject *args) {
 		return nullptr;
 	}
 	auto data = QJsonDocument::fromJson(QByteArray(payload)).object();
-	const auto owner = SandboxOwnerNow();
-	auto netOff = owner.isEmpty() || owner == u"<unknown>"_q;
-	if (!netOff) {
-		const auto rules = SandboxQuery(u"permissions"_q, owner).toString();
-		const auto net = QJsonDocument::fromJson(rules.toUtf8()).object().value(u"net"_q).toArray();
-		for (const auto &rule : net) {
-			const auto entry = rule.toObject();
-			if (entry.value(u"key"_q).toString() == u"*"_q
-				&& entry.value(u"rule"_q).toString() == u"deny"_q) {
-				netOff = true;
-			}
-		}
+	const auto rawOwner = SandboxOwnerNow();
+	const auto owner = SandboxOwnerFn ? rawOwner : u"__unsandboxed__"_q;
+	// Default-OFF (0/7 safe baseline): SandboxQuery("permissions") returns a QJsonObject,
+	// checked cleanly via Exd::PluginGuard::CheckNativePermission(..., "network").
+	const auto netAllowed = !rawOwner.isEmpty()
+		&& rawOwner != u"<unknown>"_q
+		&& Exd::PluginGuard::CheckNativePermission(rawOwner, u"network"_q);
+	const auto netOff = !netAllowed;
+	if (netOff && !data.value(u"url"_q).toString().trimmed().isEmpty()) {
+		SetPermissionError(
+			u"MoltenGram Desktop sandbox: permission 'network' required for remote webview URL"_q);
+		return nullptr;
 	}
 	data.insert(u"owner"_q, owner);
 	data.insert(u"net_off"_q, netOff);
@@ -1487,7 +1771,7 @@ PyObject *NativeWebviewEval(PyObject *self, PyObject *args) {
 		return nullptr;
 	}
 	const auto value = QString::fromUtf8(script);
-	const auto owner = SandboxOwnerNow();
+	const auto owner = SandboxOwnerFn ? SandboxOwnerNow() : u"__unsandboxed__"_q;
 	crl::on_main([=] {
 		if (Extera::PluginWeb::Owns(int64(id), owner)) {
 			Extera::PluginWeb::Eval(int64(id), value);
@@ -1501,7 +1785,7 @@ PyObject *NativeWebviewClose(PyObject *self, PyObject *args) {
 	if (!PyArg_ParseTuple(args, "L", &id)) {
 		return nullptr;
 	}
-	const auto owner = SandboxOwnerNow();
+	const auto owner = SandboxOwnerFn ? SandboxOwnerNow() : u"__unsandboxed__"_q;
 	crl::on_main([=] {
 		if (Extera::PluginWeb::Owns(int64(id), owner)) {
 			Extera::PluginWeb::Close(int64(id));
@@ -1516,6 +1800,9 @@ int UiHooksGeneration = 1;
 PyObject *NativeSetUiHooks(PyObject *self, PyObject *args) {
 	const char *payload = nullptr;
 	if (!PyArg_ParseTuple(args, "s", &payload)) {
+		return nullptr;
+	}
+	if (!RequireNativePermission(u"hooks"_q, "set_ui_hooks")) {
 		return nullptr;
 	}
 	auto kinds = base::flat_set<QString>();
@@ -1596,12 +1883,22 @@ PyObject *NativeDialogFilters(PyObject *self, PyObject *args) {
 }
 
 PyObject *NativeComposeGet(PyObject *self, PyObject *args) {
+	const auto owner = SandboxOwnerNow();
+	if (!owner.isEmpty()
+		&& !Exd::PluginGuard::CheckNativePermission(owner, u"hooks"_q)) {
+		return Py_BuildValue("s", "");
+	}
 	const auto field = ActiveComposeField();
 	const auto text = field ? field->get() : QString();
 	return Py_BuildValue("s", text.toUtf8().constData());
 }
 
 PyObject *NativeComposeInfo(PyObject *self, PyObject *args) {
+	const auto owner = SandboxOwnerNow();
+	if (!owner.isEmpty()
+		&& !Exd::PluginGuard::CheckNativePermission(owner, u"hooks"_q)) {
+		return Py_BuildValue("s", "[]");
+	}
 	auto list = QJsonArray();
 	for (const auto &field : ComposeFields()) {
 		const auto widget = qobject_cast<QWidget*>(field.guard.data());
@@ -1619,6 +1916,9 @@ PyObject *NativeComposeSet(PyObject *self, PyObject *args) {
 	const char *text = nullptr;
 	int append = 0;
 	if (!PyArg_ParseTuple(args, "s|i", &text, &append)) {
+		return nullptr;
+	}
+	if (!RequireNativePermission(u"msg_send"_q, "compose_set")) {
 		return nullptr;
 	}
 	const auto value = QString::fromUtf8(text);
@@ -1674,6 +1974,9 @@ PyObject *NativePlayerAction(PyObject *self, PyObject *args) {
 	double value = 0.;
 	long long dialog = 0;
 	if (!PyArg_ParseTuple(args, "s|dL", &name, &value, &dialog)) {
+		return nullptr;
+	}
+	if (!RequireNativePermission(u"hooks"_q, "player_action")) {
 		return nullptr;
 	}
 	const auto action = QString::fromUtf8(name);
@@ -1741,6 +2044,12 @@ PyObject *NativeSettingsChanged(PyObject *self, PyObject *args) {
 		return nullptr;
 	}
 	const auto value = QString::fromUtf8(id);
+	const auto owner = SandboxOwnerNow();
+	if (!owner.isEmpty() && owner != value) {
+		SetPermissionError(
+			u"MoltenGram Desktop sandbox: settings_changed restricted to plugin's own ID"_q);
+		return nullptr;
+	}
 	crl::on_main([=] { Instance().settingsChanges.fire_copy(value); });
 	return Py_BuildValue("");
 }
@@ -1751,6 +2060,12 @@ PyObject *NativeOpenPluginSettings(PyObject *self, PyObject *args) {
 		return nullptr;
 	}
 	const auto value = QString::fromUtf8(id);
+	const auto owner = SandboxOwnerNow();
+	if (!owner.isEmpty() && owner != value) {
+		SetPermissionError(
+			u"MoltenGram Desktop sandbox: open_plugin_settings restricted to plugin's own ID"_q);
+		return nullptr;
+	}
 	crl::on_main([=] {
 		if (const auto controller = ActiveController()) {
 			ShowPluginSettings(controller, value);
@@ -1760,6 +2075,9 @@ PyObject *NativeOpenPluginSettings(PyObject *self, PyObject *args) {
 }
 
 PyObject *NativePluginsChanged(PyObject *self, PyObject *args) {
+	if (!RequireTrustedHost("plugins_changed")) {
+		return nullptr;
+	}
 	crl::on_main([] { notifyListChanged(); });
 	return Py_BuildValue("");
 }
@@ -1804,19 +2122,27 @@ PyObject *NativePeerInfo(PyObject *self, PyObject *args) {
 		{ u"name"_q, peer->name() },
 		{ u"username"_q, peer->username() },
 	};
+	// Compatibility balance: harmless read-only in-memory display name & basic peer
+	// metadata stay available at 0/7 permissions; strip phone & access_hash for plugins.
+	const auto callerOwner = SandboxOwnerNow();
+	const auto isPluginCaller = !callerOwner.isEmpty();
 	if (const auto user = peer->asUser()) {
-		info.insert(u"phone"_q, user->phone());
+		if (!isPluginCaller) {
+			info.insert(u"phone"_q, user->phone());
+			info.insert(u"access_hash"_q, QString::number(user->accessHash()));
+		}
 		info.insert(u"bot"_q, user->isBot());
 		info.insert(u"premium"_q, user->isPremium());
 		info.insert(u"verified"_q, user->isVerified());
 		info.insert(u"scam"_q, user->isScam());
 		info.insert(u"contact"_q, user->isContact());
 		info.insert(u"bare_id"_q, QString::number(peerToUser(peer->id).bare));
-		info.insert(u"access_hash"_q, QString::number(user->accessHash()));
 		info.insert(u"self"_q, user->isSelf());
 	} else if (const auto channel = peer->asChannel()) {
 		info.insert(u"bare_id"_q, QString::number(peerToChannel(peer->id).bare));
-		info.insert(u"access_hash"_q, QString::number(channel->accessHash()));
+		if (!isPluginCaller) {
+			info.insert(u"access_hash"_q, QString::number(channel->accessHash()));
+		}
 		info.insert(u"megagroup"_q, channel->isMegagroup());
 		info.insert(u"forum"_q, channel->isForum());
 		info.insert(u"verified"_q, channel->isVerified());
@@ -1837,6 +2163,11 @@ PyObject *NativeGetHistory(PyObject *self, PyObject *args) {
 	int limit = 20;
 	if (!PyArg_ParseTuple(args, "L|i", &dialog, &limit)) {
 		return nullptr;
+	}
+	const auto owner = SandboxOwnerNow();
+	if (!owner.isEmpty()
+		&& !Exd::PluginGuard::CheckNativePermission(owner, u"hooks"_q)) {
+		return Py_BuildValue("s", "[]");
 	}
 	limit = std::clamp(limit, 1, 500);
 	auto &state = Instance();
@@ -1864,8 +2195,18 @@ PyObject *NativeSendMedia(PyObject *self, PyObject *args) {
 			&dialog, &kind, &path, &caption, &entities, &reply, &highQuality)) {
 		return nullptr;
 	}
+	if (!RequireNativePermission(u"msg_send"_q, "send_media")) {
+		return nullptr;
+	}
 	const auto kindValue = QString::fromUtf8(kind);
 	const auto pathValue = QString::fromUtf8(path);
+	const auto owner = SandboxOwnerNow();
+	if (!owner.isEmpty()
+		&& Exd::PluginGuard::IsPathBlockedForPlugin(pathValue, owner, false)) {
+		SetPermissionError(
+			u"MoltenGram Desktop sandbox: media path is blocked for plugin"_q);
+		return nullptr;
+	}
 	const auto captionValue = QString::fromUtf8(caption);
 	const auto entitiesValue = QString::fromUtf8(entities);
 	crl::on_main([=] {
@@ -1922,6 +2263,9 @@ PyObject *NativeEditMessage(PyObject *self, PyObject *args) {
 	const char *text = nullptr;
 	const char *entities = nullptr;
 	if (!PyArg_ParseTuple(args, "LLss", &dialog, &msgId, &text, &entities)) {
+		return nullptr;
+	}
+	if (!RequireNativePermission(u"msg_edit"_q, "edit_message")) {
 		return nullptr;
 	}
 	const auto textValue = QString::fromUtf8(text);
@@ -2004,6 +2348,9 @@ PyObject *NativeSendRawRequest(PyObject *self, PyObject *args) {
 	if (!PyArg_ParseTuple(args, "ss", &encoded, &callbackId)) {
 		return nullptr;
 	}
+	if (!RequireNativePermission(u"network"_q, "send_raw_request")) {
+		return nullptr;
+	}
 	const auto bytes = QByteArray::fromBase64(QByteArray(encoded));
 	const auto callback = QString::fromUtf8(callbackId);
 	if (bytes.size() < 4 || (bytes.size() % 4) != 0) {
@@ -2064,6 +2411,9 @@ PyObject *NativeSendRequest(PyObject *self, PyObject *args) {
 	const char *requestJson = nullptr;
 	const char *callbackId = nullptr;
 	if (!PyArg_ParseTuple(args, "ss", &requestJson, &callbackId)) {
+		return nullptr;
+	}
+	if (!RequireNativePermission(u"msg_send"_q, "send_request")) {
 		return nullptr;
 	}
 	const auto payload = QJsonDocument::fromJson(
@@ -2237,6 +2587,7 @@ PyMethodDef NativeMethods[] = {
 	{ "measure_text", NativeMeasureText, METH_VARARGS, nullptr },
 	{ "ui_metrics", NativeUiMetrics, METH_VARARGS, nullptr },
 	{ "theme_color", NativeThemeColor, METH_VARARGS, nullptr },
+	{ "set_loading", NativeSetLoading, METH_VARARGS, nullptr },
 	{ "sbx_install", NativeSbxInstall, METH_VARARGS, nullptr },
 	{ "sbx_state", NativeSbxState, METH_NOARGS, nullptr },
 	{ "sbx_push", NativeSbxPush, METH_VARARGS, nullptr },
@@ -2439,6 +2790,29 @@ bool Started() {
 	return Instance().started;
 }
 
+bool IsLoadingPlugins() {
+	return LoadingDepth.load(std::memory_order_acquire) > 0;
+}
+
+void RunAfterPluginsLoaded(Fn<void()> callback) {
+	if (!callback) {
+		return;
+	}
+	if (!IsLoadingPlugins()) {
+		crl::on_main(std::move(callback));
+		return;
+	}
+	{
+		std::lock_guard lock(DeferredUiMutex);
+		if (DeferredUiCallbacks.size() < 256) {
+			DeferredUiCallbacks.push_back(std::move(callback));
+		}
+	}
+	if (!IsLoadingPlugins()) {
+		DrainDeferredUiCalls();
+	}
+}
+
 QString RuntimeError() {
 	return Instance().error;
 }
@@ -2480,6 +2854,7 @@ void Start() {
 		state.error = tr::lng_extera_plugins_runtime_missing(tr::now);
 		return;
 	}
+	auto loadingGuard = ScopedLoadingGuard();
 	static auto initialized = false;
 	if (!initialized) {
 #ifdef Q_OS_WIN
@@ -2611,10 +2986,14 @@ void Shutdown() {
 		{ u"name"_q, u"app_stop"_q },
 	});
 	Call(u"shutdown"_q);
-	WatchdogRunning = false;
+	StopWatchdog();
 	state.started = false;
 	state.lifetime.destroy();
 	state.pendingEvents.clear();
+	{
+		std::lock_guard lock(DeferredUiMutex);
+		DeferredUiCallbacks.clear();
+	}
 	QFile::remove(StartMarkerPath());
 }
 
@@ -2629,6 +3008,15 @@ QJsonValue Call(const QString &method, const QJsonObject &args) {
 	if (outer) {
 		CallStarted = crl::now();
 	}
+	const auto isLoadMethod = (method == u"init"_q
+		|| method == u"install"_q
+		|| method == u"reload"_q
+		|| method == u"set_enabled"_q
+		|| method == u"safe_mode"_q
+		|| method == u"unknown_sources"_q);
+	const auto loadGuard = isLoadMethod
+		? std::make_unique<ScopedLoadingGuard>()
+		: std::unique_ptr<ScopedLoadingGuard>();
 	const auto callStart = crl::now();
 	{
 		auto gil = Gil();
@@ -2743,7 +3131,7 @@ SendResult OnSendMessage(
 		not_null<History*> history,
 		const QString &text,
 		MsgId replyTo) {
-	if (!Instance().started || BypassFlag) {
+	if (!Instance().started || BypassFlag || IsLoadingPlugins()) {
 		return {};
 	}
 	const auto dialog = DialogId(history->peer);
@@ -2769,6 +3157,9 @@ SendResult OnSendMessage(
 
 std::vector<MenuItem> MenuItems(const QString &type) {
 	auto result = std::vector<MenuItem>();
+	if (!Instance().started || IsLoadingPlugins()) {
+		return result;
+	}
 	const auto list = Call(u"menu_list"_q, QJsonObject{
 		{ u"type"_q, type },
 	}).toArray();
@@ -2785,6 +3176,13 @@ std::vector<MenuItem> MenuItems(const QString &type) {
 void ClickMenuItem(const QString &id, QJsonObject context) {
 	if (context.contains(u"peer"_q)) {
 		CurrentDialog = int64(context.value(u"peer"_q).toDouble());
+	}
+	if (IsLoadingPlugins()) {
+		ShowToast(tr::lng_contacts_loading(tr::now));
+		RunAfterPluginsLoaded([id, context = std::move(context)]() mutable {
+			ClickMenuItem(id, std::move(context));
+		});
+		return;
 	}
 	Call(u"menu_click"_q, QJsonObject{
 		{ u"id"_q, id },
@@ -2971,7 +3369,7 @@ void FlushEvents() {
 	auto &state = Instance();
 	state.flushScheduled = false;
 	while (state.started && !state.pendingEvents.empty()) {
-		if (state.eventInFlight) {
+		if (state.eventInFlight || IsLoadingPlugins()) {
 			QueueFlush();
 			return;
 		}
@@ -3056,7 +3454,7 @@ void NotifyAppEvent(const QString &name) {
 
 bool InterceptUrl(const QString &url) {
 	auto &state = Instance();
-	if (!state.started || state.urlInFlight || state.urlFromPlugin) {
+	if (!state.started || state.urlInFlight || state.urlFromPlugin || IsLoadingPlugins()) {
 		return false;
 	}
 	state.urlInFlight = true;
@@ -3069,7 +3467,7 @@ bool InterceptUrl(const QString &url) {
 
 bool InterceptFileOpen(const QString &path, HistoryItem *item) {
 	auto &state = Instance();
-	if (!state.started || state.fileInFlight || path.isEmpty()) {
+	if (!state.started || state.fileInFlight || path.isEmpty() || IsLoadingPlugins()) {
 		return false;
 	}
 	auto args = QJsonObject{
@@ -3091,7 +3489,7 @@ bool InterceptClientEvent(
 		HistoryItem *item,
 		QJsonObject args) {
 	auto &state = Instance();
-	if (!state.started || state.clientEventInFlight || !HasUiHook(kind)) {
+	if (!state.started || state.clientEventInFlight || !HasUiHook(kind) || IsLoadingPlugins()) {
 		return false;
 	}
 	args.insert(u"kind"_q, kind);
@@ -3116,7 +3514,7 @@ void RegisterComposeField(
 }
 
 void NotifyPlayerShown(bool shown) {
-	if (!Instance().started) {
+	if (!Instance().started || IsLoadingPlugins()) {
 		return;
 	}
 	Call(u"player_menu"_q, QJsonObject{
@@ -3129,7 +3527,7 @@ QJsonArray ProfileRows(
 		const QString &phone,
 		const QString &username,
 		const QString &bio) {
-	if (!Instance().started || !dialogId) {
+	if (!Instance().started || !dialogId || IsLoadingPlugins()) {
 		return {};
 	}
 	return Call(u"profile_rows"_q, QJsonObject{
@@ -3142,7 +3540,7 @@ QJsonArray ProfileRows(
 
 std::vector<std::pair<int, QString>> PlayerMenuItems() {
 	auto result = std::vector<std::pair<int, QString>>();
-	if (!Instance().started) {
+	if (!Instance().started || IsLoadingPlugins()) {
 		return result;
 	}
 	const auto list = Call(u"player_menu"_q, QJsonObject{
@@ -3160,6 +3558,11 @@ std::vector<std::pair<int, QString>> PlayerMenuItems() {
 
 void PlayerMenuClick(int id) {
 	if (!Instance().started) {
+		return;
+	}
+	if (IsLoadingPlugins()) {
+		ShowToast(tr::lng_contacts_loading(tr::now));
+		RunAfterPluginsLoaded([id] { PlayerMenuClick(id); });
 		return;
 	}
 	Call(u"player_menu"_q, QJsonObject{
@@ -3182,7 +3585,7 @@ std::optional<QString> UiHookText(
 		PeerData *peer,
 		const QString &text) {
 	auto &state = Instance();
-	if (!HasUiHook(kind) || state.uiHookInFlight) {
+	if (!HasUiHook(kind) || state.uiHookInFlight || IsLoadingPlugins()) {
 		return std::nullopt;
 	}
 	auto args = QJsonObject{
@@ -3206,7 +3609,7 @@ std::optional<QString> UiHookText(
 
 bool InterceptLocalUrl(const QString &url) {
 	auto &state = Instance();
-	if (!state.started || state.intentInFlight) {
+	if (!state.started || state.intentInFlight || IsLoadingPlugins()) {
 		return false;
 	}
 	const auto parsed = QUrl(url);

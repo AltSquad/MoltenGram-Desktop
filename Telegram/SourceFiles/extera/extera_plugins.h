@@ -39,6 +39,8 @@ int ExportAll(const QString &folder);
 [[nodiscard]] bool Available();
 [[nodiscard]] bool IsPluginFile(const QString &path);
 [[nodiscard]] bool Started();
+[[nodiscard]] bool IsLoadingPlugins();
+void RunAfterPluginsLoaded(Fn<void()> callback);
 [[nodiscard]] QJsonArray ProfileRows(
 	int64 dialogId,
 	const QString &phone,
