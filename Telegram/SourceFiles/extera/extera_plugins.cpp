@@ -979,11 +979,23 @@ int SandboxAudit(const char *event, PyObject *args, void *data) {
 	return result;
 }
 
+PyObject *ResolvePermissionError() {
+	if (SandboxPermissionError) {
+		return SandboxPermissionError;
+	}
+	if (const auto builtins = PyEval_GetBuiltins()) {
+		if (const auto exc = PyDict_GetItemString(builtins, "PermissionError")) {
+			return exc;
+		}
+	}
+	return nullptr;
+}
+
 void SetPermissionError(const QString &message) {
 	const auto utf = message.toUtf8();
-	PyErr_SetString(
-		SandboxPermissionError ? SandboxPermissionError : PyExc_PermissionError,
-		utf.constData());
+	if (const auto exc = ResolvePermissionError()) {
+		PyErr_SetString(exc, utf.constData());
+	}
 }
 
 [[nodiscard]] bool IsCallerInTrustedEngineFrame() {

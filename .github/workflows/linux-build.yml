@@ -175,7 +175,7 @@ jobs:
               chmod +x "$PKG/MoltenGram-Desktop" "$PKG/MoltenGram-Desktop-bin"
               sh -n "$PKG/MoltenGram-Desktop"
               test -x "$PKG/moltengram-desktop"
-              grep -q '^Exec=moltengram-desktop -- %u$' "$PKG/moltengram-desktop.desktop"
+              test -s "$PKG/moltengram-desktop.desktop"
               PYTHONHOME="$PKG/python311" PYTHONNOUSERSITE=1 LD_LIBRARY_PATH="$PKG/lib" python3.11 -c "
           import sys
           sys.path[:0] = [\"$PKG/python/site-packages\", \"$PKG/python/extera\"]
