@@ -2768,22 +2768,22 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				st::normalFont->spacew * 2,
 				st::settingsScaleLabel.style.font->width(fmt(maxVal)),
 				true);
-			const auto label = sw.label;
-			const auto slider = sw.slider;
+			const auto valueLabel = sw.label;
+			const auto valueSlider = sw.slider;
 			row->add(std::move(sw.widget), st::settingsBigScalePadding);
 			const auto cur = ConfigIntClamped(key, def, minVal, maxVal);
-			slider->setMaterialStyle(Extera::Md3::Sliders());
-			label->setText(fmt(cur));
-			slider->setPseudoDiscrete(
+			valueSlider->setMaterialStyle(Extera::Md3::Sliders());
+			valueLabel->setText(fmt(cur));
+			valueSlider->setPseudoDiscrete(
 				maxVal - minVal + 1,
 				[=](int i) { return minVal + i; },
 				cur,
 				[=](int v) {
-					label->setText(fmt(v));
+					valueLabel->setText(fmt(v));
 					Extera::Config::Instance().setInt(key, v);
 				},
 				[=](int v) {
-					label->setText(fmt(v));
+					valueLabel->setText(fmt(v));
 					Extera::Config::Instance().setInt(key, v);
 				});
 		};
