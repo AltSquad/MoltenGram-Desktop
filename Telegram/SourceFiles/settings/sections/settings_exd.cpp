@@ -1219,7 +1219,7 @@ void AddBetaBadge(
 	});
 	result->setAttribute(Qt::WA_TransparentForMouseEvents);
 	result->paintRequest() | rpl::on_next([=] {
-		auto p = Painter(result);
+		auto p = QPainter(result);
 		const auto width = result->width();
 		const auto full = state->text.maxWidth();
 		const auto now = crl::now();
@@ -1409,7 +1409,7 @@ void ShowBadgeInfoBox(not_null<Window::SessionController*> controller) {
 				st::exdBadgePreviewSkip + name->height());
 		}, preview->lifetime());
 		preview->paintRequest() | rpl::on_next([=] {
-			auto p = Painter(preview);
+			auto p = QPainter(preview);
 			auto hq = PainterHighQualityEnabler(p);
 			const auto size = st::exdBadgePreviewUserpic;
 			const auto skip = st::exdBadgePreviewSkip;

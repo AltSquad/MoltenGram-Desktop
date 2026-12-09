@@ -29,3 +29,4 @@ sessionList: PeerList(defaultPeerList) {
 	bg: transparent;
 }
 settingsSendTypePadding: margins(22px, 10px, 10px, 10px);
+settingsSendKeyPadding: margins(22px, 10px, 64px, 10px);

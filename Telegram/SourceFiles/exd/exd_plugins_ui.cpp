@@ -6297,7 +6297,7 @@ protected:
 	}
 
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = _grid ? Px(18) : Px(14);
 		p.setPen(Qt::NoPen);
@@ -6993,7 +6993,7 @@ protected:
 	}
 
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = Px(18);
 		p.setPen(Qt::NoPen);

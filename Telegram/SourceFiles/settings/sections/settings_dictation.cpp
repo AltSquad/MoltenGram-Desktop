@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
+#include "ui/style/style_core.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
@@ -556,10 +557,12 @@ void AddVoiceMethod(
 		return Speech::VoiceOnDevice(session) ? kOnDevice : kCloud;
 	};
 	Ui::AddSubsectionTitle(content, tr::lng_dictation_voice_title());
-	Ui::AddSkip(content, st::settingsSendTypeSkip);
+	if (!style::Md3Grouped()) {
+		Ui::AddSkip(content, st::settingsSendTypeSkip);
+	}
 	const auto group = std::make_shared<Ui::RadiobuttonGroup>(effective());
 	const auto add = [&](int value, const QString &text) {
-		return content->add(
+		const auto row = content->add(
 			object_ptr<Ui::Radiobutton>(
 				content,
 				group,
@@ -567,6 +570,8 @@ void AddVoiceMethod(
 				text,
 				st::settingsSendType),
 			st::settingsSendTypePadding);
+		Ui::SetupGroupedRowBackground(row, st::settingsSendTypePadding);
+		return row;
 	};
 	add(kOnDevice, tr::lng_dictation_voice_on_device(tr::now));
 	const auto cloud = add(kCloud, tr::lng_dictation_voice_cloud(tr::now));

@@ -2336,7 +2336,7 @@ BlockPart DetailsFiller::makePersonalChannel(not_null<UserData*> user) {
 			preview->resize(0, st::infoLabeled.style.font->height);
 			preview->paintRequest(
 			) | rpl::on_next([=] {
-				auto p = Painter(preview);
+				auto p = QPainter(preview);
 				const auto item = state->item;
 				if (!item) {
 					p.setPen(st::infoPersonalChannelDateLabel.textFg);
@@ -2954,7 +2954,7 @@ BlockPart DetailsFiller::makeCommunityLink(not_null<PeerData*> peer) {
 			st::universalDuration);
 	}, row->lifetime());
 	row->paintRequest() | rpl::on_next([=] {
-		auto p = Painter(row);
+		auto p = QPainter(row);
 		const auto over = state->over.value(state->overShown ? 1. : 0.);
 		if (style::Md3Grouped()) {
 			const auto path = Ui::PaintGroupedRow(
@@ -3005,14 +3005,16 @@ BlockPart DetailsFiller::makeCommunityLink(not_null<PeerData*> peer) {
 		}
 		p.setPen(st::contactsNameFg);
 		p.setFont(st::semiboldFont);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+		p,
 			textLeft,
 			item.namePosition.y(),
 			row->width(),
 			st::semiboldFont->elided(community->name(), available));
 		p.setPen(st::contactsStatusFg);
 		p.setFont(st::contactsStatusFont);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+		p,
 			textLeft,
 			item.statusPosition.y(),
 			row->width(),

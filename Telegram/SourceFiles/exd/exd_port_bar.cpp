@@ -23,7 +23,7 @@ PortBar::PortBar(
 	_button.entity()->resize(0, st::downloadBarHeight);
 	_button.entity()->paintRequest(
 	) | rpl::on_next([=](QRect clip) {
-		auto p = Painter(_button.entity());
+		auto p = QPainter(_button.entity());
 		paint(p, clip);
 	}, lifetime());
 
@@ -95,7 +95,7 @@ QRect PortBar::loadingRect() const {
 		size + added * 2);
 }
 
-void PortBar::paint(Painter &p, QRect clip) {
+void PortBar::paint(QPainter &p, QRect clip) {
 	const auto button = _button.entity();
 	const auto outerw = button->width();
 	const auto over = button->isOver() || button->isDown();

@@ -456,7 +456,7 @@ void BuildOtherSection(SectionBuilder &builder) {
 
 void BuildCallsSectionContent(
 		SectionBuilder &builder,
-		rpl::variable<bool> *testingMicrophone = nullptr) {
+		not_null<rpl::variable<bool>*> testingMicrophone) {
 	BuildOutputSection(builder);
 	BuildInputSection(builder, testingMicrophone);
 	BuildCallDevicesSection(builder);
@@ -762,14 +762,14 @@ void Calls::requestPermissionAndStartTestingMicrophone() {
 	}
 }
 
-const auto kMeta = BuildHelper({
-	.id = Calls::Id(),
-	.parentId = MainId(),
-	.title = &tr::lng_settings_section_devices,
-	.icon = &st::menuIconUnmute,
-}, [](SectionBuilder &builder) {
-	BuildCallsSectionContent(builder);
-});
+const auto kMeta = BuildHelper(
+	{
+		.id = Calls::Id(),
+		.parentId = MainId(),
+		.title = &tr::lng_settings_section_devices,
+		.icon = &st::menuIconUnmute,
+	},
+	BuildOtherSection);
 
 } // namespace
 

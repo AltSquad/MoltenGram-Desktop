@@ -18,10 +18,10 @@
 	url = https://github.com/desktop-app/lib_base.git
 [submodule "Telegram/codegen"]
 	path = Telegram/codegen
-	url = https://github.com/desktop-app/codegen.git
+	url = https://github.com/AltSquad/codegen.git
 [submodule "Telegram/lib_ui"]
 	path = Telegram/lib_ui
-	url = https://github.com/metawka/lib_ui.git
+	url = https://github.com/AltSquad/lib_ui.git
 [submodule "Telegram/lib_lottie"]
 	path = Telegram/lib_lottie
 	url = https://github.com/desktop-app/lib_lottie.git
@@ -109,3 +109,6 @@
 [submodule "Telegram/ThirdParty/nova-safe"]
 	path = Telegram/ThirdParty/nova-safe
 	url = https://github.com/TelegramMessenger/nova-safe.git
+[submodule "Telegram/ThirdParty/patches"]
+	path = Telegram/ThirdParty/patches
+	url = https://github.com/desktop-app/patches.git

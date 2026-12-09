@@ -22,10 +22,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/widgets/buttons.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 
 #include "styles/style_info.h"
+
+#include <QtGui/QPainter>
 
 namespace Info::Profile {
 namespace {
@@ -181,7 +182,7 @@ void Badge::setContent(Content content) {
 				};
 				if (!_emojiStatusPanel
 					|| !_emojiStatusPanel->paintBadgeFrame(check)) {
-					Painter p(check);
+					auto p = QPainter(check);
 					auto badgeArgs = args;
 					badgeArgs.textColor = _overrideSt
 						? st::groupCallMembersFg->c
@@ -201,7 +202,7 @@ void Badge::setContent(Content content) {
 				}
 			}
 			if (icon) {
-				auto p = Painter(check);
+				auto p = QPainter(check);
 				if (_overrideSt && !iconForeground) {
 					icon->paint(
 						p,
@@ -259,7 +260,7 @@ void Badge::setContent(Content content) {
 			size.height() + 2 * skip);
 		_view->paintRequest(
 		) | rpl::on_next([=, badge = _view.data()]{
-			Painter p(badge);
+			auto p = QPainter(badge);
 			Ui::DrawTextBadge(
 				type,
 				p,
