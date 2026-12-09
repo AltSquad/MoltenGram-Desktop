@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_menu.h"
 #include "exd/exd_config.h"
 #include "history/view/history_view_list_widget.h"
+
+#include "exd/molten_chat_extras.h"
 #include "exd/exd_flood.h"
 
 #include "api/api_views.h"
@@ -4513,6 +4515,22 @@ void ListWidget::mouseDoubleClickEvent(QMouseEvent *e) {
 		&& (_overElement->data()->isRegular()
 			|| CanReplyToEphemeral(_overElement->data()))) {
 		mouseActionCancel();
+		if (Exd::ChatExtras::DoubleTapEnabled()) {
+			if (const auto window = controllerOrNull()) {
+				const auto item = _overElement->data();
+				const auto fullId = item->fullId();
+				const auto view = _overElement;
+				Exd::ChatExtras::HandleDoubleTap(
+					window,
+					item,
+					view,
+					Exd::ChatExtras::DoubleTapCallbacks{
+						.reply = [=] { replyToMessageRequestNotify({ fullId }); },
+						.edit = [=] { editMessageRequestNotify(fullId); },
+					});
+				return;
+			}
+		}
 		switch (CurrentQuickAction()) {
 		case DoubleClickQuickAction::Reply: {
 			replyToMessageRequestNotify({ _overElement->data()->fullId() });

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_document_resolver.h"
 
+#include "exd/molten_playlists.h"
+
 #include "exd/exd_pdf_viewer.h"
 
 #include "exd/exd_plugins.h"
@@ -380,6 +382,14 @@ void ResolveDocument(
 						tr::now,
 						lt_error,
 						error));
+				return;
+			}
+			if (controller
+				&& Exd::Playlists::IsPlaylistFile(path)) {
+				Exd::Playlists::HandlePlaylistFileClick(
+					controller,
+					path,
+					document->filename());
 				return;
 			}
 			if (controller

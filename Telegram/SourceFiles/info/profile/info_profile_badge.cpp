@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_badge.h"
 
 #include "exd/exd_badges.h"
+#include "exd/molten_profile_metadata.h"
 #include "exd/exd_plugin_trust.h"
 #include "exd/exd_plugins_ui.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -360,7 +361,9 @@ rpl::producer<Badge::Content> BadgeContentForPeer(not_null<PeerData*> peer) {
 		if (badge == BadgeType::Verified) {
 			badge = BadgeType::None;
 		}
-		if (statusOnlyForPremium && badge != BadgeType::Premium) {
+		if (statusOnlyForPremium
+			&& badge != BadgeType::Premium
+			&& !Exd::MoltenProfile::CustomEmojiStatusEnabled()) {
 			emojiStatusId = EmojiStatusId();
 		} else if (emojiStatusId && badge == BadgeType::None) {
 			badge = BadgeType::Premium;

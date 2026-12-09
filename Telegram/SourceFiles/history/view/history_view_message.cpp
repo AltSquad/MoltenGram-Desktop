@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_badges.h"
 
 #include "exd/exd_config.h"
+#include "exd/molten_profile_metadata.h"
 #include "exd/exd_streamer.h"
 
 #include "api/api_suggest_post.h"
@@ -5777,9 +5778,10 @@ void Message::validateFromNameText(PeerData *from) const {
 		}
 	}
 	if (RealPremium(from)
-		|| (from->isChannel()
-			&& from->emojiStatusId()
-			&& from != history()->peer)) {
+		|| (from->emojiStatusId()
+			&& ((from->isChannel() && from != history()->peer)
+				|| (!from->isChannel()
+					&& Exd::MoltenProfile::CustomEmojiStatusEnabled())))) {
 		if (!_fromNameStatus) {
 			_fromNameStatus = std::make_unique<FromNameStatus>();
 			const auto size = st::emojiSize;

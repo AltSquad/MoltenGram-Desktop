@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_actions.h"
 
 #include "exd/exd_config.h"
+#include "exd/molten_qr.h"
 #include "exd/exd_streamer.h"
 #include "exd/exd_plugins.h"
 
@@ -1930,6 +1931,19 @@ BlockPart DetailsFiller::makeInfo() {
 		qrButton->setAccessibleName(tr::lng_group_invite_context_qr(tr::now));
 		const auto rightSkip = st::infoProfileLabeledButtonQrRightSkip;
 		const auto showQr = [=, show = controller->uiShow()] {
+			if (Exd::Bool(u"qr_md3_card"_q)) {
+				const auto uname = user->username();
+				const auto link = !uname.isEmpty()
+					? user->session().createInternalLinkFull(uname)
+					: QString();
+				if (!link.isEmpty()) {
+					Exd::QrGenerator::ShowQrShareBox(
+						controller->parentController(),
+						link,
+						user->name());
+					return false;
+				}
+			}
 			Ui::DefaultShowFillPeerQrBoxCallback(show, user);
 			return false;
 		};

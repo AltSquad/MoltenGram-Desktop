@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/unread_badge.h"
 
 #include "exd/exd_badges.h"
+#include "exd/molten_profile_metadata.h"
 #include "exd/exd_plugin_trust.h"
 #include "exd/exd_plugins_ui.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -364,7 +365,9 @@ int PeerBadge::drawGetWidthInner(QPainter &p, Descriptor &&descriptor) {
 		&& peer->session().premiumBadgesShown();
 	const auto emojiStatus = premiumMark
 		&& peer->emojiStatusId()
-		&& (peer->isPremium() || peer->isChannel())
+		&& (peer->isPremium()
+			|| peer->isChannel()
+			|| Exd::MoltenProfile::CustomEmojiStatusEnabled())
 		&& !peer->hideEmojiStatus();
 	const auto premiumStar = premiumMark
 		&& !emojiStatus

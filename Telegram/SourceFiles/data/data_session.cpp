@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_session.h"
 
+#include "exd/molten_chat_extras.h"
+#include "exd/molten_profile_metadata.h"
+
 #include "exd/exd_config.h"
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -996,6 +999,12 @@ not_null<UserData*> Session::processUser(const MTPUser &data) {
 		if (result->changeColorProfile(data.vprofile_color())) {
 			flags |= UpdateFlag::ColorProfile;
 		}
+		Exd::MoltenProfile::ApplyMetadata(
+			result,
+			data.vemoji_status().has_value(),
+			data.vcolor().has_value(),
+			data.vprofile_color().has_value(),
+			true);
 	});
 
 	if (minimal) {
@@ -3806,6 +3815,11 @@ void Session::processMessagesDeleted(
 			affected->unknownMessageDeleted(messageId.v);
 		}
 	}
+	if (Exd::ChatExtras::DeletedReplyQuoteEnabled()) {
+		for (const auto &item : toDestroy) {
+			Exd::ChatExtras::RetainMessage(item);
+		}
+	}
 	if (Exd::SaveDeleted()) {
 		auto destroy = std::vector<not_null<HistoryItem*>>();
 		for (const auto &item : toDestroy) {
@@ -3840,6 +3854,11 @@ void Session::processNonChannelMessagesDeleted(const QVector<MTPint> &data) {
 			const auto history = item->history();
 			toDestroy.push_back(item);
 			historiesToCheck.emplace(history);
+		}
+	}
+	if (Exd::ChatExtras::DeletedReplyQuoteEnabled()) {
+		for (const auto &item : toDestroy) {
+			Exd::ChatExtras::RetainMessage(item);
 		}
 	}
 	if (Exd::SaveDeleted()) {

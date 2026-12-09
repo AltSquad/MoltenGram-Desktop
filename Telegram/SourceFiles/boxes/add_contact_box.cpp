@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_settings.h"
 #include "countries/countries_instance.h" // Countries::ExtractPhoneCode.
 #include "data/data_changes.h"
+#include "exd/molten_profile_metadata.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_session.h"
@@ -1693,6 +1694,10 @@ void EditNameBox::save() {
 		first = last;
 		last = QString();
 	}
+	std::tie(first, last) = Exd::MoltenProfile::PackProfileNamesForEdit(
+		_user,
+		first,
+		last);
 	_sentName = first;
 	auto flags = MTPaccount_UpdateProfile::Flag::f_first_name
 		| MTPaccount_UpdateProfile::Flag::f_last_name;

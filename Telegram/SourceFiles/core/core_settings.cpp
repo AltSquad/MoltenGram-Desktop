@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/core_settings.h"
 
+#include "exd/molten_device_spoof.h"
+
 #include "exd/exd_config.h"
 
 #include "base/platform/base_platform_info.h"
@@ -1634,7 +1636,8 @@ void Settings::setThirdColumnWidth(int width) {
 
 QString Settings::deviceModel() const {
 	const auto custom = customDeviceModel();
-	return custom.isEmpty() ? Platform::DeviceModelPretty() : custom;
+	const auto base = custom.isEmpty() ? Platform::DeviceModelPretty() : custom;
+	return Exd::DeviceSpoof::ApplyDeviceModel(base);
 }
 
 rpl::producer<QString> Settings::deviceModelChanges() const {

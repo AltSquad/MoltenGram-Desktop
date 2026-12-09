@@ -19,6 +19,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_box_controller.h"
 #include "chat_helpers/emoji_sets_manager.h"
 #include "core/deep_links/deep_links_router.h"
+
+#include "exd/molten_device_spoof.h"
+#include "exd/molten_voice_changer.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/core_cloud_password.h"
@@ -535,6 +538,22 @@ void RegisterSettingsHandlers(Router &router) {
 	router.add(u"settings"_q, {
 		.path = u"devices"_q,
 		.action = SettingsSection{ ::Settings::SessionsId() },
+	});
+	router.add(u"settings"_q, {
+		.path = u"device_spoof"_q,
+		.action = CodeBlock{ [](const Context &ctx) {
+			if (!ctx.controller) return Result::NeedsAuth;
+			Exd::DeviceSpoof::ShowSettingsBox(ctx.controller);
+			return Result::Handled;
+		} },
+	});
+	router.add(u"settings"_q, {
+		.path = u"voice_changer"_q,
+		.action = CodeBlock{ [](const Context &ctx) {
+			if (!ctx.controller) return Result::NeedsAuth;
+			Exd::VoiceChanger::ShowSettingsBox(ctx.controller);
+			return Result::Handled;
+		} },
 	});
 
 	router.add(u"settings"_q, {

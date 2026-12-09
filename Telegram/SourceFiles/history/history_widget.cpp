@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_utils.h"
 
 #include "exd/exd_config.h"
+#include "exd/molten_chat_extras.h"
 
 #include "api/api_bot.h"
 #include "api/api_chat_participants.h"
@@ -6460,6 +6461,29 @@ void HistoryWidget::sendTextWithTags(
 
 	auto message = Api::MessageToSend(prepareSendAction(options));
 	message.textWithTags = textWithTags;
+	if (Exd::ChatExtras::ReplyToDeletedAsQuoteEnabled()
+		&& message.action.replyTo.messageId) {
+		const auto replyId = message.action.replyTo.messageId;
+		const auto targetItem = session().data().message(replyId);
+		const auto retained = Exd::ChatExtras::FindRetainedQuote(replyId);
+		if (retained
+			&& (!targetItem
+				|| Exd::ChatExtras::ShouldRewriteReplyToQuote(targetItem))) {
+			auto parsed = TextWithEntities{
+				message.textWithTags.text,
+				TextUtilities::ConvertTextTagsToEntities(
+					message.textWithTags.tags),
+			};
+			const auto rewritten = Exd::ChatExtras::RewriteReplyToQuote(
+				*retained,
+				parsed);
+			message.textWithTags = {
+				rewritten.text,
+				TextUtilities::ConvertEntitiesToTextTags(rewritten.entities),
+			};
+			message.action.replyTo = FullReplyTo();
+		}
+	}
 	if (useWebPageDraft && _preview) {
 		message.webPage = _preview->draft();
 	}

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_user.h"
 
+#include "exd/molten_profile_metadata.h"
+
 #include "exd/exd_config.h"
 
 #include "api/api_credits.h"
@@ -458,15 +460,17 @@ void UserData::setName(
 		const QString &newLastName,
 		const QString &newPhoneName,
 		const QString &newUsername) {
-	bool changeName = !newFirstName.isEmpty() || !newLastName.isEmpty();
+	Exd::MoltenProfile::RecordRawLastName(this, newLastName);
+	const auto cleanLast = Exd::MoltenProfile::CleanLastName(newLastName);
+	bool changeName = !newFirstName.isEmpty() || !cleanLast.isEmpty();
 
 	if (changeName && newFirstName.trimmed().isEmpty()) {
-		firstName = newLastName;
+		firstName = cleanLast;
 		lastName = QString();
 	} else {
 		if (changeName) {
 			firstName = newFirstName;
-			lastName = newLastName;
+			lastName = cleanLast;
 		}
 	}
 	const auto newFullName = langFullName(firstName, lastName);

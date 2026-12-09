@@ -18,6 +18,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/checkbox.h"
 
 #include "exd/exd_config.h"
+#include "exd/molten_device_spoof.h"
+#include "exd/molten_voice_changer.h"
 #include "exd/exd_app_icon.h"
 #include "base/call_delayed.h"
 #include "exd/exd_md3.h"
@@ -226,6 +228,8 @@ Application::Application()
 		cExeDir() + u"exd_install.conf"_q,
 		psAppDataPath() + u"exd_install.conf"_q,
 	});
+	Exd::DeviceSpoof::Enabled();
+	Exd::VoiceChanger::Enabled();
 	Exd::Config::Instance().boolChanges(
 		u"ayu_features"_q
 	) | rpl::filter([](bool enabled) {

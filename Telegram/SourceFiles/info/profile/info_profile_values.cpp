@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_values.h"
 #include "exd/exd_config.h"
+#include "exd/molten_profile_metadata.h"
 #include "exd/exd_streamer.h"
 
 #include "api/api_chat_participants.h"
@@ -51,7 +52,7 @@ auto PlainAboutValue(not_null<PeerData*> peer) {
 		peer,
 		UpdateFlag::About
 	) | rpl::map([=] {
-		return peer->about();
+		return Exd::MoltenProfile::CleanBioDisplay(peer->about());
 	});
 }
 

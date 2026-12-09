@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_menu.h"
 
 #include "exd/exd_config.h"
+#include "exd/molten_chat_extras.h"
 
 #include "api/api_attached_stickers.h"
 #include "api/api_polls.h"
@@ -2854,9 +2855,22 @@ void HistoryInner::mouseDoubleClickEvent(QMouseEvent *e) {
 		if (const auto view = Element::Moused()) {
 			mouseActionCancel();
 			const auto item = view->data();
-			exdDoubleAction(view, Exd::Int(item->out()
-				? u"double_click_outgoing"_q
-				: u"double_click_incoming"_q));
+			if (Exd::ChatExtras::DoubleTapEnabled()) {
+				Exd::ChatExtras::HandleDoubleTap(
+					_controller,
+					item,
+					view,
+					Exd::ChatExtras::DoubleTapCallbacks{
+						.reply = [=] { _widget->replyToMessage(item); },
+						.edit = [=] { _widget->editMessage(item, TextSelection()); },
+						.copy = [=] { copyContextText(item->fullId()); },
+						.forward = [=] { forwardItem(item->fullId()); },
+					});
+			} else {
+				exdDoubleAction(view, Exd::Int(item->out()
+					? u"double_click_outgoing"_q
+					: u"double_click_incoming"_q));
+			}
 		}
 	}
 }

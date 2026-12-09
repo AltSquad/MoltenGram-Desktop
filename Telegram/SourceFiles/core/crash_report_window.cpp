@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/version.h"
 #include "window/main_window.h"
 #include "platform/platform_specific.h"
+#include "exd/exd_config.h"
+#include "exd/molten_crash_sanitizer.h"
 #include "base/zlib_help.h"
 
 #include <QtWidgets/QFileDialog>
@@ -536,6 +538,9 @@ void LastCrashedWindow::excludeReportUsername() {
 		}
 	}
 	_reportTextNoUsername = _reportUsername.isEmpty() ? _reportText : lines.join('\n');
+	if (Exd::Bool(u"molten_crash_auto_sanitize"_q)) {
+		_reportTextNoUsername = Exd::CrashSanitizer::Sanitize(_reportTextNoUsername);
+	}
 }
 
 QString LastCrashedWindow::getReportField(const QLatin1String &name, const QLatin1String &prefix) {
