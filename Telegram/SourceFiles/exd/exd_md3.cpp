@@ -3,12 +3,13 @@
 
 #include "core/application.h"
 #include "exd/exd_ai_chat.h"
-#include "exd/exd_feed.h"
+#include "exd/extera_feed.h"
 #include "exd/exd_full_player.h"
-#include "exd/exd_pdf_viewer.h"
+#include "exd/extera_pdf_viewer.h"
 #include "window/window_controller.h"
 #include "core/core_settings.h"
 #include "exd/exd_config.h"
+#include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "settings/settings_common.h"
 #include "ui/boxes/confirm_box.h"
@@ -18,18 +19,32 @@
 #include "ui/painter.h"
 #include "ui/style/style_core.h"
 #include "ui/style/style_core_font.h"
+#include "ui/style/style_core_palette.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/continuous_sliders.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/labels.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "window/themes/window_theme.h"
+#include "window/themes/window_themes_embedded.h"
 #include "window/window_session_controller.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
 
+#include <QtGui/QLinearGradient>
 #include <QtGui/QPainterPath>
+#include <QtGui/QRadialGradient>
 #include <QtWidgets/QApplication>
+#include <cmath>
+#include <algorithm>
+#include <array>
+#include <numbers>
+#include <utility>
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/menu/menu.h"
 #include "styles/style_menu_icons.h"
@@ -70,34 +85,1473 @@ void RequestRestart(not_null<Window::SessionController*> controller) {
 			Config::Instance().saveNow();
 			Core::Restart();
 		},
-		.confirmText = tr::lng_exd_restart(),
+		.confirmText = tr::lng_extera_restart(),
 	}));
 }
 
 void RepaintAll() {
 	for (const auto widget : QApplication::topLevelWidgets()) {
-		widget->update();
+		if (widget) {
+			widget->update();
+		}
 	}
 }
+
+bool &MonetBatchSuppressed() {
+	static auto suppressed = false;
+	return suppressed;
+}
+
+void ScheduleMonetReapply() {
+	if (MonetBatchSuppressed()) {
+		return;
+	}
+	static auto pending = false;
+	if (pending) {
+		return;
+	}
+	pending = true;
+	crl::on_main([] {
+		pending = false;
+		if (!Core::Quitting()) {
+			ReapplyMonetTheme();
+		}
+	});
+}
+
+void SyncUiStylePresetKey() {
+	Config::Instance().setInt(
+		u"ui_style_preset"_q,
+		int(CurrentUiStylePreset()));
+}
+
+constexpr auto kWcagLuminanceThreshold = 0.1791;
+constexpr auto kSeekbarWaveTau = 2.0 * std::numbers::pi;
 
 void PaintBar(QPainter &p, QRectF rect, const QColor &color) {
 	p.setBrush(color);
 	p.drawRoundedRect(rect, rect.height() / 2., rect.height() / 2.);
 }
 
+} // namespace
+
+double ShapeRadius(ShapeScale scale) {
+	switch (scale) {
+	case ShapeScale::None: return kShapeRadiusNone;
+	case ShapeScale::ExtraSmall: return kShapeRadiusExtraSmall;
+	case ShapeScale::Small: return kShapeRadiusSmall;
+	case ShapeScale::Medium: return kShapeRadiusMedium;
+	case ShapeScale::Large: return kShapeRadiusLarge;
+	case ShapeScale::ExtraLarge: return kShapeRadiusExtraLarge;
+	case ShapeScale::Full: return kShapeRadiusFull;
+	}
+	return kShapeRadiusNone;
+}
+
+QPainterPath SquirclePath(
+		const QRectF &rect,
+		double radius,
+		double smoothing) {
+	QPainterPath path;
+	if (rect.isEmpty()) {
+		return path;
+	}
+	const auto w = rect.width();
+	const auto h = rect.height();
+	const auto maxR = std::min(w, h) * 0.5;
+	const auto r = std::clamp(radius, 0., maxR);
+	if (r <= 0.001) {
+		path.addRect(rect);
+		return path;
+	}
+	const auto s = std::clamp(smoothing, 0., 1.);
+	const auto d = std::min(maxR, r * (1. + 0.28 * s));
+	const auto kCircleK = (4. / 3.) * (std::sqrt(2.) - 1.);
+	const auto handle = std::min(d, kCircleK * r * (1. + 0.55 * s));
+
+	const auto left = rect.left();
+	const auto top = rect.top();
+	const auto right = rect.right();
+	const auto bottom = rect.bottom();
+
+	path.moveTo(left + d, top);
+	path.lineTo(right - d, top);
+	path.cubicTo(right - d + handle, top, right, top + d - handle, right, top + d);
+
+	path.lineTo(right, bottom - d);
+	path.cubicTo(right, bottom - d + handle, right - d + handle, bottom, right - d, bottom);
+
+	path.lineTo(left + d, bottom);
+	path.cubicTo(left + d - handle, bottom, left, bottom - d + handle, left, bottom - d);
+
+	path.lineTo(left, top + d);
+	path.cubicTo(left, top + d - handle, left + d - handle, top, left + d, top);
+
+	path.closeSubpath();
+	return path;
+}
+
+void PaintSquircle(
+		QPainter &p,
+		const QRectF &rect,
+		const QBrush &brush,
+		double radius,
+		double smoothing) {
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(Qt::NoPen);
+	p.fillPath(SquirclePath(rect, radius, smoothing), brush);
+}
+
+namespace {
+static double SrgbToLinear(double val) {
+	return (val <= 0.04045)
+		? (val / 12.92)
+		: std::pow((val + 0.055) / 1.055, 2.4);
+}
+} // namespace
+
+double RelativeLuminance(const QColor &color) {
+	const auto r = SrgbToLinear(color.redF());
+	const auto g = SrgbToLinear(color.greenF());
+	const auto b = SrgbToLinear(color.blueF());
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+double ContrastRatio(const QColor &c1, const QColor &c2) {
+	auto l1 = RelativeLuminance(c1);
+	auto l2 = RelativeLuminance(c2);
+	if (l1 < l2) {
+		std::swap(l1, l2);
+	}
+	return (l1 + 0.05) / (l2 + 0.05);
+}
+
+bool MeetsWcagAaBody(const QColor &text, const QColor &bg) {
+	return ContrastRatio(text, bg) >= 4.5;
+}
+
+bool MeetsWcagAaLarge(const QColor &text, const QColor &bg) {
+	return ContrastRatio(text, bg) >= 3.0;
+}
+
+static QColor EnsureWcagAaInternal(const QColor &text, const QColor &bg, double targetRatio) {
+	if (ContrastRatio(text, bg) >= targetRatio) {
+		return text;
+	}
+	const auto bgLum = RelativeLuminance(bg);
+	const auto lighten = (bgLum < kWcagLuminanceThreshold);
+	auto r = text.red();
+	auto g = text.green();
+	auto b = text.blue();
+	const auto a = text.alpha();
+	for (auto step = 0; step < 64; ++step) {
+		const auto candidate = QColor(r, g, b, a);
+		if (ContrastRatio(candidate, bg) >= targetRatio) {
+			return candidate;
+		}
+		if (lighten) {
+			r = std::min(255, int(std::ceil(r * 1.06 + 3.0)));
+			g = std::min(255, int(std::ceil(g * 1.06 + 3.0)));
+			b = std::min(255, int(std::ceil(b * 1.06 + 3.0)));
+			if (r == 255 && g == 255 && b == 255) break;
+		} else {
+			r = std::max(0, int(std::floor(r * 0.94 - 3.0)));
+			g = std::max(0, int(std::floor(g * 0.94 - 3.0)));
+			b = std::max(0, int(std::floor(b * 0.94 - 3.0)));
+			if (r == 0 && g == 0 && b == 0) break;
+		}
+	}
+	return lighten ? QColor(255, 255, 255, a) : QColor(0, 0, 0, a);
+}
+
+QColor EnsureWcagAaBody(const QColor &text, const QColor &bg) {
+	return EnsureWcagAaInternal(text, bg, 4.5);
+}
+
+QColor EnsureWcagAaLarge(const QColor &text, const QColor &bg) {
+	return EnsureWcagAaInternal(text, bg, 3.0);
+}
+
+QColor EnsureContrastRatio(
+		const QColor &text,
+		const QColor &bg,
+		double targetRatio) {
+	return EnsureWcagAaInternal(text, bg, std::clamp(targetRatio, 1.0, 21.0));
+}
+
+SurfaceTokens ComputeSurfaceTokens(
+		bool dark,
+		const QColor &bg,
+		const QColor &fg,
+		const QColor &accent) {
+	SurfaceTokens tokens;
+	tokens.surface = bg;
+	tokens.primary = accent;
+	tokens.onPrimary = (RelativeLuminance(accent) > kWcagLuminanceThreshold)
+		? QColor(0, 0, 0)
+		: QColor(255, 255, 255);
+
+	if (dark) {
+		tokens.surfaceDim = Mix(bg, QColor(0, 0, 0), 0.15);
+		tokens.surfaceBright = Mix(bg, fg, 0.10);
+		tokens.surfaceContainerLowest = Mix(bg, QColor(0, 0, 0), 0.20);
+		tokens.surfaceContainerLow = Mix(bg, fg, 0.04);
+		tokens.surfaceContainer = Mix(bg, fg, 0.08);
+		tokens.surfaceContainerHigh = Mix(bg, fg, 0.12);
+		tokens.surfaceContainerHighest = Mix(bg, fg, 0.16);
+
+		tokens.onSurface = EnsureWcagAaBody(Mix(fg, QColor(255, 255, 255), 0.10), tokens.surfaceContainer);
+		tokens.onSurfaceVariant = EnsureWcagAaBody(Mix(fg, bg, 0.30), tokens.surfaceContainerHighest);
+		tokens.outline = Mix(fg, bg, 0.45);
+		tokens.outlineVariant = Mix(fg, bg, 0.70);
+
+		tokens.primaryContainer = Mix(bg, accent, 0.25);
+		tokens.onPrimaryContainer = EnsureWcagAaBody(Mix(accent, QColor(255, 255, 255), 0.40), tokens.primaryContainer);
+		tokens.secondaryContainer = Mix(bg, fg, 0.15);
+		tokens.onSecondaryContainer = EnsureWcagAaBody(tokens.onSurface, tokens.secondaryContainer);
+	} else {
+		tokens.surfaceDim = Mix(bg, fg, 0.05);
+		tokens.surfaceBright = QColor(255, 255, 255);
+		tokens.surfaceContainerLowest = QColor(255, 255, 255);
+		tokens.surfaceContainerLow = Mix(bg, fg, 0.03);
+		tokens.surfaceContainer = Mix(bg, fg, 0.06);
+		tokens.surfaceContainerHigh = Mix(bg, fg, 0.09);
+		tokens.surfaceContainerHighest = Mix(bg, fg, 0.12);
+
+		tokens.onSurface = EnsureWcagAaBody(fg, tokens.surfaceContainer);
+		tokens.onSurfaceVariant = EnsureWcagAaBody(Mix(fg, bg, 0.35), tokens.surfaceContainerHighest);
+		tokens.outline = Mix(fg, bg, 0.50);
+		tokens.outlineVariant = Mix(fg, bg, 0.80);
+
+		tokens.primaryContainer = Mix(bg, accent, 0.15);
+		tokens.onPrimaryContainer = EnsureWcagAaBody(Mix(accent, QColor(0, 0, 0), 0.30), tokens.primaryContainer);
+		tokens.secondaryContainer = Mix(bg, fg, 0.10);
+		tokens.onSecondaryContainer = EnsureWcagAaBody(tokens.onSurface, tokens.secondaryContainer);
+	}
+	return tokens;
+}
+
+SurfaceTokens CurrentSurfaceTokens() {
+	const auto bg = st::windowBg->c;
+	const auto fg = st::windowFg->c;
+	const auto accent = st::windowBgActive->c;
+	const auto dark = (RelativeLuminance(bg) < kWcagLuminanceThreshold);
+	const auto contrastLevel = MonetContrastLevel();
+	const auto bodyRatio = (contrastLevel == 2)
+		? 7.0
+		: (contrastLevel == 1)
+		? 5.8
+		: 4.5;
+	auto tokens = ComputeSurfaceTokens(dark, bg, fg, accent);
+	const auto trueAmoled = dark && MonetTrueAmoled();
+	if (MonetDynamic()) {
+		auto seed = accent;
+		const auto hex = MonetColor();
+		if (!hex.isEmpty()) {
+			const auto custom = QColor(hex);
+			if (custom.isValid()) {
+				seed = custom;
+			}
+		}
+		const auto palette = ComputeMonetPalette(seed, MonetPalette(), dark);
+		tokens.primary = palette.primary;
+		tokens.onPrimary = palette.onPrimary;
+		tokens.primaryContainer = palette.primaryContainer;
+		tokens.onPrimaryContainer = palette.onPrimaryContainer;
+		tokens.outline = palette.outline;
+		if (trueAmoled) {
+			tokens.surface = QColor(0, 0, 0);
+			tokens.surfaceDim = QColor(0, 0, 0);
+			tokens.surfaceContainerLowest = QColor(0, 0, 0);
+			tokens.surfaceContainerLow = Mix(QColor(0, 0, 0), palette.surfaceContainer, 0.45);
+			tokens.surfaceContainer = Mix(QColor(0, 0, 0), palette.surfaceContainer, 0.72);
+			tokens.surfaceContainerHigh = Mix(QColor(0, 0, 0), palette.surfaceContainerHigh, 0.85);
+			tokens.surfaceContainerHighest = Mix(tokens.surfaceContainerHigh, fg, 0.08);
+		} else if (MonetPalette() != int(MonetPaletteStyle::FollowTheme)) {
+			tokens.surface = palette.surface;
+			tokens.surfaceContainer = palette.surfaceContainer;
+			tokens.surfaceContainerHigh = palette.surfaceContainerHigh;
+			tokens.surfaceContainerLow = Mix(bg, palette.surfaceContainer, 0.5);
+			tokens.surfaceContainerHighest = Mix(
+				palette.surfaceContainerHigh,
+				fg,
+				dark ? 0.05 : 0.04);
+		}
+		tokens.onSurface = EnsureContrastRatio(fg, tokens.surfaceContainer, bodyRatio);
+		tokens.onSurfaceVariant = EnsureContrastRatio(
+			Mix(fg, tokens.surface, 0.30),
+			tokens.surfaceContainerHighest,
+			std::max(3.0, bodyRatio - 1.0));
+		tokens.onPrimaryContainer = EnsureContrastRatio(
+			palette.onPrimaryContainer,
+			tokens.primaryContainer,
+			bodyRatio);
+	} else if (trueAmoled) {
+		tokens.surface = QColor(0, 0, 0);
+		tokens.surfaceDim = QColor(0, 0, 0);
+		tokens.surfaceContainerLowest = QColor(0, 0, 0);
+		tokens.surfaceContainerLow = QColor(10, 10, 12);
+		tokens.surfaceContainer = QColor(18, 18, 22);
+		tokens.surfaceContainerHigh = QColor(26, 26, 32);
+		tokens.surfaceContainerHighest = QColor(36, 36, 44);
+		tokens.onSurface = EnsureContrastRatio(fg, tokens.surfaceContainer, bodyRatio);
+		tokens.onSurfaceVariant = EnsureContrastRatio(
+			Mix(fg, tokens.surface, 0.30),
+			tokens.surfaceContainerHighest,
+			std::max(3.0, bodyRatio - 1.0));
+	} else if (contrastLevel > 0) {
+		tokens.onSurface = EnsureContrastRatio(tokens.onSurface, tokens.surfaceContainer, bodyRatio);
+		tokens.onSurfaceVariant = EnsureContrastRatio(
+			tokens.onSurfaceVariant,
+			tokens.surfaceContainerHighest,
+			std::max(4.5, bodyRatio - 1.0));
+	}
+	return tokens;
+}
+
+int MonetPalette() {
+	const auto val = Config::Instance().valueOf(u"md3_monet_palette"_q);
+	const auto p = val.isUndefined() ? -1 : val.toInt(-1);
+	return (p >= -1 && p <= 8) ? p : -1;
+}
+
+void SetMonetPalette(int style) {
+	const auto clamped = (style >= -1 && style <= 8) ? style : -1;
+	Config::Instance().setInt(u"md3_monet_palette"_q, clamped);
+	ScheduleMonetReapply();
+}
+
+std::vector<int> MonetPaletteStyles() {
+	return { -1, 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+}
+
+QString MonetPaletteName(int style, bool isRu) {
+	switch (MonetPaletteStyle(style)) {
+	case MonetPaletteStyle::FollowTheme:
+		return isRu ? u"Как в теме"_q : u"Follow Theme"_q;
+	case MonetPaletteStyle::TonalSpot:
+		return isRu ? u"Тональный (Tonal Spot)"_q : u"Tonal Spot"_q;
+	case MonetPaletteStyle::Neutral:
+		return isRu ? u"Нейтральный"_q : u"Neutral"_q;
+	case MonetPaletteStyle::Vibrant:
+		return isRu ? u"Яркий (Vibrant)"_q : u"Vibrant"_q;
+	case MonetPaletteStyle::Expressive:
+		return isRu ? u"Выразительный (Expressive)"_q : u"Expressive"_q;
+	case MonetPaletteStyle::Rainbow:
+		return isRu ? u"Радуга (Rainbow)"_q : u"Rainbow"_q;
+	case MonetPaletteStyle::FruitSalad:
+		return isRu ? u"Фруктовый (Fruit Salad)"_q : u"Fruit Salad"_q;
+	case MonetPaletteStyle::Monochrome:
+		return isRu ? u"Монохромный"_q : u"Monochrome"_q;
+	case MonetPaletteStyle::Fidelity:
+		return isRu ? u"Точный (Fidelity)"_q : u"Fidelity"_q;
+	case MonetPaletteStyle::Content:
+		return isRu ? u"Контентный (Content)"_q : u"Content"_q;
+	}
+	return isRu ? u"Как в теме"_q : u"Follow Theme"_q;
+}
+
+namespace {
+
+[[nodiscard]] QColor HslColor(
+		float hueDeg,
+		float sat,
+		float light,
+		int alpha = 255) {
+	while (hueDeg < 0.f) {
+		hueDeg += 360.f;
+	}
+	while (hueDeg >= 360.f) {
+		hueDeg -= 360.f;
+	}
+	return QColor::fromHslF(
+		std::clamp(hueDeg / 360.f, 0.f, 0.9999f),
+		std::clamp(sat, 0.f, 1.f),
+		std::clamp(light, 0.f, 1.f),
+		std::clamp(alpha / 255.f, 0.f, 1.f));
+}
+
+[[nodiscard]] int ClampedConfigInt(const QString &key, int def, int lo, int hi) {
+	const auto val = Config::Instance().valueOf(key);
+	const auto n = val.isUndefined() ? def : val.toInt(def);
+	return std::clamp(n, lo, hi);
+}
+
+[[nodiscard]] bool ConfigBoolDef(const QString &key, bool def) {
+	const auto val = Config::Instance().valueOf(key);
+	return val.isUndefined() ? def : val.toBool(def);
+}
+
+} // namespace
+
+MonetPaletteColors ComputeMonetPalette(
+		QColor seed,
+		int style,
+		bool dark) {
+	if (!seed.isValid()) {
+		seed = QColor(0x5B, 0x8F, 0xF9);
+	}
+	auto hue = float(seed.hslHueF());
+	auto sat = float(seed.hslSaturationF());
+	auto light = float(seed.lightnessF());
+	if (hue < 0.f) {
+		hue = 215.f / 360.f;
+		sat = 0.55f;
+	}
+	const auto h = hue * 360.f;
+	float pH = h, sH = h, tH = h + 60.f;
+	float pS = sat, sS = sat * 0.45f, tS = sat * 0.65f, surfS = 0.06f;
+
+	switch (MonetPaletteStyle(style)) {
+	case MonetPaletteStyle::FollowTheme:
+		pH = h; sH = h; tH = h + 40.f;
+		pS = std::clamp(sat, 0.2f, 0.9f);
+		sS = pS * 0.4f;
+		tS = pS * 0.6f;
+		surfS = dark ? 0.08f : 0.05f;
+		break;
+	case MonetPaletteStyle::TonalSpot:
+		pH = h; sH = h; tH = h + 60.f;
+		pS = 0.62f; sS = 0.28f; tS = 0.45f; surfS = 0.07f;
+		break;
+	case MonetPaletteStyle::Neutral:
+		pH = h; sH = h; tH = h + 25.f;
+		pS = 0.24f; sS = 0.14f; tS = 0.20f; surfS = 0.03f;
+		break;
+	case MonetPaletteStyle::Vibrant:
+		pH = h; sH = h + 15.f; tH = h + 40.f;
+		pS = 0.88f; sS = 0.48f; tS = 0.68f; surfS = 0.11f;
+		break;
+	case MonetPaletteStyle::Expressive:
+		pH = h + 18.f; sH = h + 48.f; tH = h - 60.f;
+		pS = 0.72f; sS = 0.36f; tS = 0.60f; surfS = 0.10f;
+		break;
+	case MonetPaletteStyle::Rainbow:
+		pH = h; sH = h + 115.f; tH = h + 230.f;
+		pS = 0.75f; sS = 0.42f; tS = 0.56f; surfS = 0.04f;
+		break;
+	case MonetPaletteStyle::FruitSalad:
+		pH = h - 50.f; sH = h + 12.f; tH = h;
+		pS = 0.78f; sS = 0.40f; tS = 0.64f; surfS = 0.09f;
+		break;
+	case MonetPaletteStyle::Monochrome:
+		pS = 0.f; sS = 0.f; tS = 0.f; surfS = 0.f;
+		break;
+	case MonetPaletteStyle::Fidelity:
+		pH = h; sH = h; tH = h + 35.f;
+		pS = sat; sS = sat * 0.55f; tS = sat * 0.70f;
+		surfS = std::clamp(sat * 0.12f, 0.02f, 0.14f);
+		break;
+	case MonetPaletteStyle::Content:
+		pH = h; sH = h; tH = h + 50.f;
+		pS = std::clamp(sat * 0.92f, 0.05f, 0.92f);
+		sS = pS * 0.50f; tS = pS * 0.65f;
+		surfS = std::clamp(sat * 0.14f, 0.03f, 0.15f);
+		break;
+	}
+
+	MonetPaletteColors out;
+	if (dark) {
+		const auto pL = (MonetPaletteStyle(style) == MonetPaletteStyle::Fidelity
+			|| MonetPaletteStyle(style) == MonetPaletteStyle::Content)
+			? std::clamp(light, 0.58f, 0.80f)
+			: 0.76f;
+		out.primary = HslColor(pH, pS, pL);
+		out.onPrimary = (RelativeLuminance(out.primary) > kWcagLuminanceThreshold)
+			? EnsureWcagAaBody(HslColor(pH, pS * 0.5f, 0.14f), out.primary)
+			: QColor(255, 255, 255);
+		out.primaryContainer = HslColor(pH, pS * 0.7f, 0.27f);
+		out.onPrimaryContainer = EnsureWcagAaBody(
+			HslColor(pH, pS * 0.85f, 0.90f),
+			out.primaryContainer);
+		out.secondary = HslColor(sH, sS, 0.72f);
+		out.tertiary = HslColor(tH, tS, 0.76f);
+		out.surface = HslColor(pH, surfS, 0.08f);
+		out.surfaceContainer = HslColor(pH, surfS * 1.15f, 0.13f);
+		out.surfaceContainerHigh = HslColor(pH, surfS * 1.25f, 0.18f);
+		out.outline = HslColor(pH, surfS * 1.5f, 0.50f);
+	} else {
+		const auto pL = (MonetPaletteStyle(style) == MonetPaletteStyle::Fidelity
+			|| MonetPaletteStyle(style) == MonetPaletteStyle::Content)
+			? std::clamp(light, 0.30f, 0.48f)
+			: 0.42f;
+		out.primary = HslColor(pH, pS, pL);
+		out.onPrimary = (RelativeLuminance(out.primary) > kWcagLuminanceThreshold)
+			? QColor(0, 0, 0)
+			: QColor(255, 255, 255);
+		out.primaryContainer = HslColor(pH, pS * 0.75f, 0.88f);
+		out.onPrimaryContainer = EnsureWcagAaBody(
+			HslColor(pH, pS * 0.8f, 0.15f),
+			out.primaryContainer);
+		out.secondary = HslColor(sH, sS, 0.44f);
+		out.tertiary = HslColor(tH, tS, 0.45f);
+		out.surface = HslColor(pH, surfS, 0.97f);
+		out.surfaceContainer = HslColor(pH, surfS * 1.1f, 0.93f);
+		out.surfaceContainerHigh = HslColor(pH, surfS * 1.2f, 0.88f);
+		out.outline = HslColor(pH, surfS * 1.4f, 0.52f);
+	}
+	return out;
+}
+
+bool ApplyMonetThemeRoles(
+		style::palette &palette,
+		bool dark,
+		const QColor &seed) {
+	const auto trueAmoled = dark && MonetTrueAmoled();
+	const auto monetDynamic = MonetDynamic();
+	const auto paletteStyle = MonetPalette();
+	const auto contrastLevel = MonetContrastLevel();
+	const auto hasTonalPalette = monetDynamic
+		&& (paletteStyle != int(MonetPaletteStyle::FollowTheme));
+	if (!trueAmoled && !hasTonalPalette && contrastLevel <= 0) {
+		return false;
+	}
+
+	auto changed = false;
+	const auto readColor = [&](QLatin1String name) -> QColor {
+		const auto index = style::internal::GetPaletteIndex(name);
+		return (index > 1) ? palette.colorAtIndex(index)->c : QColor();
+	};
+	const auto setRole = [&](QLatin1String name, const QColor &color) {
+		if (!color.isValid()) {
+			return;
+		}
+		const auto index = style::internal::GetPaletteIndex(name);
+		if (index <= 1) {
+			return;
+		}
+		const auto existing = palette.colorAtIndex(index)->c;
+		auto next = color;
+		if (existing.alpha() != 255) {
+			next.setAlpha(existing.alpha());
+		}
+		if (existing.rgba() != next.rgba()) {
+			palette.setColor(name, next);
+			changed = true;
+		}
+	};
+
+	const auto effectiveSeed = seed.isValid()
+		? seed
+		: readColor(QLatin1String("windowBgActive"));
+	const auto pal = ComputeMonetPalette(
+		effectiveSeed,
+		monetDynamic ? paletteStyle : int(MonetPaletteStyle::Neutral),
+		dark);
+
+	if (trueAmoled) {
+		const auto pureBlack = QColor(0, 0, 0);
+		const auto surfLow = monetDynamic
+			? Mix(pureBlack, pal.surfaceContainer, 0.45)
+			: QColor(10, 10, 12);
+		const auto surfMid = monetDynamic
+			? Mix(pureBlack, pal.surfaceContainer, 0.72)
+			: QColor(18, 18, 22);
+		const auto surfHigh = monetDynamic
+			? Mix(pureBlack, pal.surfaceContainerHigh, 0.85)
+			: QColor(28, 28, 34);
+		for (const auto key : {
+				QLatin1String("windowBg"),
+				QLatin1String("dialogsBg"),
+				QLatin1String("boxBg"),
+				QLatin1String("mainMenuBg"),
+				QLatin1String("topBarBg"),
+				QLatin1String("titleBg"),
+				QLatin1String("titleBgActive"),
+				QLatin1String("sideBarBg"),
+				QLatin1String("historyComposeAreaBg"),
+				QLatin1String("windowShadowFgFallback"),
+				QLatin1String("lightButtonBg"),
+			}) {
+			setRole(key, pureBlack);
+		}
+		for (const auto key : {
+				QLatin1String("historyPinnedBg"),
+				QLatin1String("historyReplyBg"),
+				QLatin1String("mediaPlayerBg"),
+				QLatin1String("emojiPanCategories"),
+				QLatin1String("searchedBarBg"),
+			}) {
+			setRole(key, surfLow);
+		}
+		for (const auto key : {
+				QLatin1String("menuBg"),
+				QLatin1String("emojiPanBg"),
+				QLatin1String("windowBgOver"),
+				QLatin1String("dialogsBgOver"),
+				QLatin1String("lightButtonBgOver"),
+				QLatin1String("historyToDownBg"),
+				QLatin1String("filterInputInactiveBg"),
+				QLatin1String("msgInBg"),
+			}) {
+			setRole(key, surfMid);
+		}
+		for (const auto key : {
+				QLatin1String("windowBgRipple"),
+				QLatin1String("menuBgOver"),
+				QLatin1String("filterInputActiveBg"),
+			}) {
+			setRole(key, surfHigh);
+		}
+	} else if (hasTonalPalette) {
+		const auto baseFg = dark
+			? QColor(242, 242, 245)
+			: QColor(24, 24, 28);
+		const auto tokens = ComputeSurfaceTokens(
+			dark,
+			pal.surface,
+			baseFg,
+			pal.primary);
+		for (const auto key : {
+				QLatin1String("windowBg"),
+				QLatin1String("dialogsBg"),
+				QLatin1String("boxBg"),
+				QLatin1String("mainMenuBg"),
+				QLatin1String("windowShadowFgFallback"),
+				QLatin1String("lightButtonBg"),
+			}) {
+			setRole(key, tokens.surface);
+		}
+		for (const auto key : {
+				QLatin1String("topBarBg"),
+				QLatin1String("titleBg"),
+				QLatin1String("titleBgActive"),
+				QLatin1String("sideBarBg"),
+				QLatin1String("historyComposeAreaBg"),
+				QLatin1String("mediaPlayerBg"),
+				QLatin1String("historyPinnedBg"),
+				QLatin1String("historyReplyBg"),
+				QLatin1String("searchedBarBg"),
+			}) {
+			setRole(key, tokens.surfaceContainerLow);
+		}
+		for (const auto key : {
+				QLatin1String("windowBgOver"),
+				QLatin1String("dialogsBgOver"),
+				QLatin1String("menuBg"),
+				QLatin1String("emojiPanBg"),
+				QLatin1String("emojiPanCategories"),
+				QLatin1String("lightButtonBgOver"),
+				QLatin1String("filterInputInactiveBg"),
+				QLatin1String("historyToDownBg"),
+			}) {
+			setRole(key, tokens.surfaceContainer);
+		}
+		for (const auto key : {
+				QLatin1String("windowBgRipple"),
+				QLatin1String("menuBgOver"),
+				QLatin1String("filterInputActiveBg"),
+			}) {
+			setRole(key, tokens.surfaceContainerHigh);
+		}
+	}
+
+	const auto bodyRatio = (contrastLevel == 2)
+		? 7.0
+		: (contrastLevel == 1)
+		? 5.8
+		: 4.5;
+	const auto subRatio = (contrastLevel == 2)
+		? 5.5
+		: (contrastLevel == 1)
+		? 4.5
+		: 3.2;
+	const auto ensurePair = [&](
+			QLatin1String fgKey,
+			QLatin1String bgKey,
+			double ratio) {
+		const auto fgColor = readColor(fgKey);
+		const auto bgColor = readColor(bgKey);
+		if (!fgColor.isValid() || !bgColor.isValid() || fgColor.alpha() != 255) {
+			return;
+		}
+		const auto adjusted = EnsureContrastRatio(fgColor, bgColor, ratio);
+		if (adjusted.rgba() != fgColor.rgba()) {
+			setRole(fgKey, adjusted);
+		}
+	};
+
+	ensurePair(QLatin1String("windowFg"), QLatin1String("windowBg"), bodyRatio);
+	ensurePair(QLatin1String("windowBoldFg"), QLatin1String("windowBg"), bodyRatio);
+	ensurePair(QLatin1String("windowSubTextFg"), QLatin1String("windowBg"), subRatio);
+	ensurePair(QLatin1String("windowActiveTextFg"), QLatin1String("windowBg"), bodyRatio);
+	ensurePair(QLatin1String("lightButtonFg"), QLatin1String("lightButtonBg"), bodyRatio);
+	ensurePair(QLatin1String("dialogsNameFg"), QLatin1String("dialogsBg"), bodyRatio);
+	ensurePair(QLatin1String("windowFgActive"), QLatin1String("windowBgActive"), bodyRatio);
+	ensurePair(QLatin1String("activeButtonFg"), QLatin1String("activeButtonBg"), bodyRatio);
+	ensurePair(QLatin1String("dialogsNameFgActive"), QLatin1String("dialogsBgActive"), bodyRatio);
+
+	return changed;
+}
+
+void ReapplyMonetTheme() {
+	static auto reapplying = false;
+	if (reapplying || Core::Quitting()) {
+		return;
+	}
+	reapplying = true;
+	const auto guard = gsl::finally([] { reapplying = false; });
+
+	if (const auto background = Window::Theme::Background()) {
+		const auto &object = background->themeObject();
+		const auto embedded = Window::Theme::CurrentEmbeddedType();
+		if (embedded.has_value()
+			&& !object.cloud.id
+			&& !background->editingTheme()
+			&& Window::Theme::IsEmbeddedTheme(object.pathAbsolute)) {
+			Window::Theme::ApplyDefaultWithPath(object.pathAbsolute);
+			Window::Theme::KeepApplied();
+
+			const auto isDarkScheme = (*embedded == Window::Theme::EmbeddedType::Night)
+				|| (*embedded == Window::Theme::EmbeddedType::NightGreen);
+			const auto dark = isDarkScheme
+				&& (RelativeLuminance(st::windowBg->c) < 0.35);
+			const auto needsRoles = (dark && MonetTrueAmoled())
+				|| (MonetDynamic()
+					&& MonetPalette() != int(MonetPaletteStyle::FollowTheme))
+				|| (MonetContrastLevel() > 0);
+			if (needsRoles) {
+				auto seed = st::windowBgActive->c;
+				if (const auto sys = Window::Theme::SystemAccentColor()) {
+					seed = *sys;
+				}
+				auto copy = style::palette();
+				copy.finalize();
+				copy = *style::main_palette::get();
+				if (ApplyMonetThemeRoles(copy, dark, seed)) {
+					style::main_palette::apply(copy);
+					background->saveAdjustableColors();
+					style::NotifyPaletteChanged();
+				}
+			}
+		}
+	}
+	RepaintAll();
+}
+
+SeekbarStyle EffectiveVideoSeekbarStyle() {
+	const auto rawMode = ClampedConfigInt(u"video_seekbar_mode"_q, 0, 0, 3);
+	auto result = SeekbarStyle();
+	if (rawMode == int(SeekbarMode::FollowAudio)) {
+		if (!Enabled()) {
+			result.mode = SeekbarMode::Default;
+			return result;
+		}
+		const auto wavy = ConfigBoolDef(u"player_wavy_seekbar"_q, true);
+		result.mode = wavy ? SeekbarMode::Wavy : SeekbarMode::Md3;
+		result.waveAmplitude = ClampedConfigInt(u"player_wave_amplitude"_q, 4, 1, 12);
+		result.waveSpeed = ClampedConfigInt(u"player_wave_speed"_q, 6, 1, 20);
+		result.thickness = ClampedConfigInt(u"player_seekbar_thickness"_q, 4, 2, 10);
+		// Map player_seekbar_indicator (0=Dot, 1=Bar, 2=Hidden) -> canonical (0=Hidden, 1=Circle, 2=Bar).
+		const auto audioInd = ClampedConfigInt(u"player_seekbar_indicator"_q, 0, 0, 2);
+		result.indicator = (audioInd == 2)
+			? SeekbarIndicator::Hidden
+			: (audioInd == 1)
+			? SeekbarIndicator::Bar
+			: SeekbarIndicator::Circle;
+		return result;
+	}
+	result.mode = SeekbarMode(rawMode);
+	result.waveAmplitude = ClampedConfigInt(u"video_wave_amplitude"_q, 4, 1, 12);
+	result.waveSpeed = ClampedConfigInt(u"video_wave_speed"_q, 6, 1, 20);
+	result.thickness = ClampedConfigInt(u"video_seekbar_thickness"_q, 4, 2, 10);
+	result.indicator = SeekbarIndicator(
+		ClampedConfigInt(u"video_seekbar_indicator"_q, 1, 0, 2));
+	return result;
+}
+
+SeekbarStyle EffectiveMiniPlayerSeekbarStyle() {
+	auto result = SeekbarStyle();
+	if (!Enabled()) {
+		result.mode = SeekbarMode::Default;
+		return result;
+	}
+	const auto wavy = ConfigBoolDef(u"player_wavy_seekbar"_q, true);
+	result.mode = wavy ? SeekbarMode::Wavy : SeekbarMode::Md3;
+	result.waveAmplitude = ClampedConfigInt(u"player_wave_amplitude"_q, 4, 1, 12);
+	result.waveSpeed = ClampedConfigInt(u"player_wave_speed"_q, 6, 1, 20);
+	result.thickness = ClampedConfigInt(u"player_seekbar_thickness"_q, 4, 2, 10);
+	const auto audioInd = ClampedConfigInt(u"player_seekbar_indicator"_q, 0, 0, 2);
+	result.indicator = (audioInd == 2)
+		? SeekbarIndicator::Hidden
+		: (audioInd == 1)
+		? SeekbarIndicator::Bar
+		: SeekbarIndicator::Circle;
+	return result;
+}
+
+void PaintCustomSeekbar(
+		QPainter &p,
+		const QRectF &rect,
+		float64 value,
+		float64 receivedTill,
+		float64 overFactor,
+		bool dragging,
+		bool disabled,
+		float64 waveAmplitudePx,
+		float64 wavePhase,
+		const SeekbarStyle &style,
+		const QColor &activeColor,
+		const QColor &bufferedColor,
+		const QColor &inactiveColor,
+		const QColor &handleColor,
+		QPainterPath &scratchPath,
+		const std::vector<float64> *dividers,
+		bool compactMini) {
+	if (rect.width() <= 2. || rect.height() <= 1.) {
+		return;
+	}
+	const auto s = [](int v) { return float64(style::ConvertScale(v)); };
+	const auto clampedVal = std::clamp(value, 0., 1.);
+	const auto clampedRecv = std::clamp(receivedTill, 0., 1.);
+	const auto over = std::clamp(overFactor, 0., 1.);
+	const auto activeBoost = dragging ? 1. : over;
+
+	const auto rawStroke = s(std::clamp(style.thickness, 2, 10));
+	const auto miniHi = std::min(s(4), rect.height() * 0.45);
+	const auto miniLo = std::min(s(2), miniHi);
+	const auto strokeW = compactMini
+		? std::clamp(rawStroke * 0.65 + activeBoost * s(1), miniLo, miniHi)
+		: std::min(rawStroke, std::max(s(2), rect.height() * 0.48));
+	const auto capHalf = strokeW * 0.5;
+
+	auto handleW = 0.;
+	auto handleH = 0.;
+	if (!disabled && style.indicator == SeekbarIndicator::Circle) {
+		if (compactMini) {
+			handleW = activeBoost * s(7);
+			handleH = handleW;
+		} else {
+			handleW = std::min(
+				rect.height(),
+				std::max(strokeW + s(4), s(10) + activeBoost * s(4)));
+			handleH = handleW;
+		}
+	} else if (!disabled && style.indicator == SeekbarIndicator::Bar) {
+		if (compactMini) {
+			handleW = (activeBoost > 0.05) ? s(3) : 0.;
+			handleH = std::min(rect.height(), s(8) * activeBoost);
+		} else {
+			handleW = dragging ? s(3) : s(4);
+			handleH = std::min(
+				rect.height(),
+				std::max(strokeW + s(6), s(14) + activeBoost * s(4)));
+		}
+	}
+
+	const auto pad = std::max(capHalf, handleW * 0.5);
+	const auto left = rect.left() + pad;
+	const auto right = std::max(left + 1., rect.right() - pad);
+	const auto span = right - left;
+	const auto cy = compactMini
+		? (rect.bottom() - std::max(capHalf, std::max(waveAmplitudePx + capHalf, handleH * 0.5)))
+		: rect.center().y();
+
+	const auto handleX = left + span * clampedVal;
+	const auto gap = (handleW > 0.5)
+		? (compactMini ? (s(2) * activeBoost) : (s(3) + strokeW * 0.25))
+		: 0.;
+	const auto activeEnd = (handleW > 0.5)
+		? (handleX - handleW * 0.5 - gap - capHalf)
+		: handleX;
+	const auto restStart = (handleW > 0.5)
+		? std::min(right, handleX + handleW * 0.5 + gap + capHalf)
+		: std::min(right, handleX);
+
+	const auto maxAllowedAmp = std::max(
+		0.,
+		(compactMini
+			? std::min(s(3), (rect.height() - strokeW) * 0.42)
+			: (rect.height() - strokeW) * 0.45));
+	const auto effAmp = (style.mode == SeekbarMode::Wavy && !disabled && !dragging)
+		? std::clamp(waveAmplitudePx, 0., maxAllowedAmp)
+		: 0.;
+
+	p.save();
+	auto hq = PainterHighQualityEnabler(p);
+
+	// Inactive track segment.
+	if (restStart < right && inactiveColor.alpha() > 0) {
+		p.setBrush(Qt::NoBrush);
+		p.setPen(QPen(inactiveColor, strokeW, Qt::SolidLine, Qt::RoundCap));
+		p.drawLine(QPointF(restStart, cy), QPointF(right, cy));
+	}
+
+	// Buffered / receivedTill segment (video player).
+	if (clampedRecv > clampedVal && bufferedColor.alpha() > 0) {
+		const auto recvX = left + span * clampedRecv;
+		if (recvX > restStart) {
+			p.setBrush(Qt::NoBrush);
+			p.setPen(QPen(bufferedColor, strokeW, Qt::SolidLine, Qt::RoundCap));
+			p.drawLine(QPointF(restStart, cy), QPointF(std::min(right, recvX), cy));
+		}
+	}
+
+	// Active track (wavy sine or MD3 straight pill).
+	if (activeEnd > left && activeColor.alpha() > 0) {
+		p.setBrush(Qt::NoBrush);
+		p.setPen(QPen(activeColor, strokeW, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		if (effAmp > 0.05) {
+			const auto lambda = compactMini ? s(22) : s(30);
+			const auto step = std::max(1.5, s(2));
+#if QT_VERSION >= QT_VERSION_CHECK(5, 13, 0)
+			scratchPath.clear();
+#else
+			scratchPath = QPainterPath();
+#endif
+			auto first = true;
+			for (auto px = left; ; px += step) {
+				const auto last = (px >= activeEnd);
+				const auto cx = last ? activeEnd : px;
+				// Taper smoothly at the two ends near 0 / handle for clean MD3 joins.
+				const auto distStart = std::clamp((cx - left) / (lambda * 0.35), 0., 1.);
+				const auto distEnd = std::clamp((activeEnd - cx) / (lambda * 0.35), 0., 1.);
+				const auto env = std::min(distStart, distEnd);
+				const auto y = cy + effAmp * env * std::sin(
+					kSeekbarWaveTau * (cx - left) / lambda - wavePhase);
+				if (first) {
+					scratchPath.moveTo(cx, y);
+					first = false;
+				} else {
+					scratchPath.lineTo(cx, y);
+				}
+				if (last) {
+					break;
+				}
+			}
+			p.drawPath(scratchPath);
+		} else {
+			p.drawLine(QPointF(left, cy), QPointF(activeEnd, cy));
+		}
+	}
+
+	// Chapter / timestamp markers (video player).
+	if (dividers && !dividers->empty()) {
+		const auto tickW = std::max(1.5, s(2));
+		const auto tickH = std::min(rect.height(), strokeW + s(4));
+		p.setPen(Qt::NoPen);
+		for (const auto pos : *dividers) {
+			if (pos <= 0. || pos >= 1.) {
+				continue;
+			}
+			const auto tx = left + span * pos;
+			if (handleW > 0.5 && std::abs(tx - handleX) < (handleW * 0.5 + gap)) {
+				continue;
+			}
+			auto tickColor = QColor(0, 0, 0, 140);
+			p.setBrush(tickColor);
+			p.drawRoundedRect(
+				QRectF(tx - tickW * 0.5, cy - tickH * 0.5, tickW, tickH),
+				tickW * 0.5,
+				tickW * 0.5);
+		}
+	}
+
+	// End stop indicator dot (MD3 style, non-compact only).
+	if (!compactMini && !disabled && right > restStart + s(2) && activeColor.alpha() > 0) {
+		p.setPen(Qt::NoPen);
+		p.setBrush(activeColor);
+		const auto dotR = std::max(1.0, std::min(s(2), strokeW * 0.45));
+		p.drawEllipse(QPointF(right, cy), dotR, dotR);
+	}
+
+	// Indicator handle (Circle / vertical MD3 Bar).
+	if (handleW > 0.5 && handleH > 0.5 && handleColor.alpha() > 0) {
+		p.setPen(Qt::NoPen);
+		p.setBrush(handleColor);
+		if (style.indicator == SeekbarIndicator::Circle) {
+			p.drawEllipse(QPointF(handleX, cy), handleW * 0.5, handleH * 0.5);
+		} else if (style.indicator == SeekbarIndicator::Bar) {
+			p.drawRoundedRect(
+				QRectF(handleX - handleW * 0.5, cy - handleH * 0.5, handleW, handleH),
+				handleW * 0.5,
+				handleW * 0.5);
+		}
+	}
+
+	p.restore();
+}
+
+LiquidGlassStyle CurrentLiquidGlassStyle() {
+	LiquidGlassStyle s;
+	s.enabled = ConfigBoolDef(u"glass_enabled"_q, false);
+	s.opacity = ClampedConfigInt(u"glass_opacity"_q, 65, 10, 95);
+	s.blur = ClampedConfigInt(u"glass_blur"_q, 16, 0, 40);
+	s.refraction = ClampedConfigInt(u"glass_refraction"_q, 35, 0, 100);
+	s.index = ClampedConfigInt(u"glass_index"_q, 15, 10, 25);
+	s.dispersion = ClampedConfigInt(u"glass_dispersion"_q, 25, 0, 100);
+	s.rim = ClampedConfigInt(u"glass_rim"_q, 45, 0, 100);
+	s.highlight = ClampedConfigInt(u"glass_highlight"_q, 40, 0, 100);
+	s.shadow = ClampedConfigInt(u"glass_shadow"_q, 30, 0, 100);
+	s.vibrancy = ClampedConfigInt(u"glass_vibrancy"_q, 50, 0, 100);
+	s.tintAmount = ClampedConfigInt(u"glass_tint_amount"_q, 15, 0, 80);
+	const auto tintHex = String(u"glass_tint_color"_q);
+	if (!tintHex.isEmpty()) {
+		const auto parsed = QColor(tintHex);
+		if (parsed.isValid()) {
+			s.tint = parsed;
+		}
+	}
+	if (!s.tint.isValid()) {
+		s.tint = st::windowBgActive->c;
+	}
+	return s;
+}
+
+QImage BlurBackdrop(
+		const QImage &source,
+		int blurRadius,
+		int vibrancyPct) {
+	if (source.isNull()) {
+		return QImage();
+	}
+	const auto radius = std::clamp(blurRadius, 0, 48);
+	const auto vibrancy = std::clamp(vibrancyPct, 0, 100);
+	const auto dpr = source.devicePixelRatio();
+	const auto origSize = source.size();
+
+	const auto applyVibrancy = [&](QImage img) -> QImage {
+		if (vibrancy == 50 || img.isNull()) {
+			return img;
+		}
+		auto adjusted = img.convertToFormat(QImage::Format_ARGB32);
+		const auto delta = (vibrancy - 50) / 50.0;
+		const auto scale = 1.0 + delta * 0.55;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+		using HslFloat = float;
+#else
+		using HslFloat = qreal;
+#endif
+		for (auto y = 0; y < adjusted.height(); ++y) {
+			auto *line = reinterpret_cast<QRgb*>(adjusted.scanLine(y));
+			for (auto x = 0; x < adjusted.width(); ++x) {
+				auto c = QColor::fromRgba(line[x]);
+				HslFloat h = 0, s = 0, l = 0, a = 1;
+				c.getHslF(&h, &s, &l, &a);
+				if (s <= HslFloat(0)) {
+					continue;
+				}
+				const auto newS = std::clamp(
+					HslFloat(s * scale),
+					HslFloat(0),
+					HslFloat(1));
+				c.setHslF(h, newS, l, a);
+				line[x] = c.rgba();
+			}
+		}
+		return adjusted;
+	};
+
+	if (radius <= 0) {
+		auto out = applyVibrancy(source);
+		out.setDevicePixelRatio(dpr);
+		return out;
+	}
+
+	// Downscale BEFORE per-pixel HSL adjustment so large (e.g. 1000x1000) covers
+	// never stall the UI thread.
+	const auto factor = std::clamp(1.0 / (1.0 + radius / 5.5), 0.06, 1.0);
+	const auto smallW = std::max(4, int(std::lround(origSize.width() * factor)));
+	const auto smallH = std::max(4, int(std::lround(origSize.height() * factor)));
+	auto small = source.scaled(
+		smallW,
+		smallH,
+		Qt::IgnoreAspectRatio,
+		Qt::SmoothTransformation);
+	// Second soft pass blends blockiness cleanly.
+	const auto halfW = std::max(4, smallW * 3 / 4);
+	const auto halfH = std::max(4, smallH * 3 / 4);
+	small = small.scaled(halfW, halfH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+		.scaled(smallW, smallH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+	small = applyVibrancy(std::move(small));
+	auto out = small.scaled(
+		origSize,
+		Qt::IgnoreAspectRatio,
+		Qt::SmoothTransformation);
+	out.setDevicePixelRatio(dpr);
+	return out;
+}
+
+void PaintLiquidGlass(
+		QPainter &p,
+		const QRectF &rect,
+		float64 radius,
+		const LiquidGlassStyle &style,
+		const QImage *backdrop,
+		QRect backdropRegion) {
+	if (rect.width() <= 1. || rect.height() <= 1.) {
+		return;
+	}
+	p.save();
+	p.setRenderHint(QPainter::Antialiasing, true);
+	const auto clampedRadius = std::min(
+		radius,
+		std::min(rect.width(), rect.height()) / 2.);
+	auto path = QPainterPath();
+	path.addRoundedRect(rect, clampedRadius, clampedRadius);
+
+	if (style.shadow > 0) {
+		const auto shadowK = style.shadow / 100.;
+		for (auto i = 3; i >= 1; --i) {
+			const auto spread = i * 2.2;
+			auto shadowPath = QPainterPath();
+			shadowPath.addRoundedRect(
+				rect.adjusted(-spread, -spread + 1.5, spread, spread + 2.5),
+				clampedRadius + spread,
+				clampedRadius + spread);
+			auto sc = QColor(0, 0, 0);
+			sc.setAlphaF(0.055 * shadowK * (4 - i) / 3.);
+			p.fillPath(shadowPath, sc);
+		}
+	}
+
+	p.save();
+	p.setClipPath(path, Qt::IntersectClip);
+
+	const auto hasBackdrop = backdrop && !backdrop->isNull()
+		&& !backdropRegion.isEmpty();
+	if (hasBackdrop) {
+		const auto imgDpr = (backdrop->devicePixelRatio() > 0.)
+			? backdrop->devicePixelRatio()
+			: 1.;
+		const auto refrZoom = (style.refraction / 100.)
+			* ((style.index - 10) / 15.) * 0.14;
+		auto src = QRectF(
+			backdropRegion.x() * imgDpr,
+			backdropRegion.y() * imgDpr,
+			backdropRegion.width() * imgDpr,
+			backdropRegion.height() * imgDpr);
+		if (refrZoom > 0.001) {
+			const auto dx = src.width() * refrZoom * 0.5;
+			const auto dy = src.height() * refrZoom * 0.5;
+			src.adjust(dx, dy, -dx, -dy);
+		}
+		src = src.intersected(QRectF(QPointF(0., 0.), QSizeF(backdrop->size())));
+		if (!src.isEmpty()) {
+			p.drawImage(rect, *backdrop, src);
+		}
+	}
+
+	const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
+	auto baseColor = st::windowBg->c;
+	baseColor.setAlphaF(std::clamp(
+		(style.opacity / 100.) * (hasBackdrop ? 0.52 : 0.88),
+		0.08,
+		0.96));
+	p.fillPath(path, baseColor);
+
+	if (style.tintAmount > 0 && style.tint.isValid()) {
+		auto tintColor = style.tint;
+		tintColor.setAlphaF((style.tintAmount / 100.) * 0.58);
+		p.fillPath(path, tintColor);
+	}
+
+	if (style.refraction > 0) {
+		const auto refrK = style.refraction / 100.;
+		const auto band = std::max(2.0, std::min(rect.width(), rect.height()) * 0.08);
+		QLinearGradient refrGrad(rect.topLeft(), rect.bottomRight());
+		auto edgeLight = dark ? QColor(255, 255, 255) : QColor(255, 255, 255);
+		edgeLight.setAlphaF(0.24 * refrK);
+		auto edgeClear = edgeLight;
+		edgeClear.setAlphaF(0.0);
+		auto bottomRefr = style.tint.isValid() ? style.tint : QColor(255, 255, 255);
+		bottomRefr.setAlphaF(0.18 * refrK);
+		refrGrad.setColorAt(0.0, edgeLight);
+		refrGrad.setColorAt(0.28, edgeClear);
+		refrGrad.setColorAt(0.75, edgeClear);
+		refrGrad.setColorAt(1.0, bottomRefr);
+		p.setPen(QPen(QBrush(refrGrad), band));
+		p.setBrush(Qt::NoBrush);
+		p.drawPath(path);
+	}
+
+	if (style.dispersion > 0) {
+		const auto dispK = style.dispersion / 100.;
+		const auto offset = 0.8 + dispK * 1.4;
+		auto warm = QColor(255, 110, 110);
+		warm.setAlphaF(0.16 * dispK);
+		p.setPen(QPen(warm, 1.4));
+		p.setBrush(Qt::NoBrush);
+		p.drawRoundedRect(
+			rect.adjusted(offset, offset * 0.6, -offset * 0.4, -offset * 0.4),
+			clampedRadius,
+			clampedRadius);
+		auto cool = QColor(90, 225, 245);
+		cool.setAlphaF(0.16 * dispK);
+		p.setPen(QPen(cool, 1.4));
+		p.drawRoundedRect(
+			rect.adjusted(-offset * 0.4, -offset * 0.4, -offset, -offset * 0.6),
+			clampedRadius,
+			clampedRadius);
+	}
+
+	if (style.highlight > 0) {
+		const auto hlK = style.highlight / 100.;
+		QLinearGradient sheen(rect.topLeft(), QPointF(rect.left(), rect.bottom()));
+		auto topWhite = QColor(255, 255, 255);
+		topWhite.setAlphaF((dark ? 0.22 : 0.45) * hlK);
+		auto midWhite = QColor(255, 255, 255);
+		midWhite.setAlphaF((dark ? 0.04 : 0.10) * hlK);
+		auto zero = QColor(255, 255, 255, 0);
+		sheen.setColorAt(0.0, topWhite);
+		sheen.setColorAt(0.35, midWhite);
+		sheen.setColorAt(0.65, zero);
+		p.fillPath(path, sheen);
+	}
+
+	p.restore();
+	if (style.rim > 0) {
+		const auto rimK = style.rim / 100.;
+		QLinearGradient rimGrad(rect.topLeft(), rect.bottomRight());
+		auto c1 = QColor(255, 255, 255);
+		c1.setAlphaF((dark ? 0.45 : 0.72) * rimK);
+		auto c2 = QColor(255, 255, 255);
+		c2.setAlphaF((dark ? 0.10 : 0.22) * rimK);
+		auto c3 = style.tint.isValid() ? style.tint : QColor(255, 255, 255);
+		c3.setAlphaF((dark ? 0.30 : 0.45) * rimK);
+		rimGrad.setColorAt(0.0, c1);
+		rimGrad.setColorAt(0.5, c2);
+		rimGrad.setColorAt(1.0, c3);
+		p.setPen(QPen(QBrush(rimGrad), style::ConvertScaleExact(1.2)));
+		p.setBrush(Qt::NoBrush);
+		p.drawPath(path);
+	}
+	p.restore();
+}
+
+QColor SurfaceContainerLowest() { return CurrentSurfaceTokens().surfaceContainerLowest; }
+QColor SurfaceContainerLow() { return CurrentSurfaceTokens().surfaceContainerLow; }
+QColor SurfaceContainerDefault() { return CurrentSurfaceTokens().surfaceContainer; }
+QColor SurfaceContainerHigh() { return CurrentSurfaceTokens().surfaceContainerHigh; }
+QColor SurfaceContainerHighest() { return CurrentSurfaceTokens().surfaceContainerHighest; }
+
+double StateLayerOpacity(StateLayer state, bool expressive) {
+	switch (state) {
+	case StateLayer::Hover: return 0.08;
+	case StateLayer::Focus: return 0.10;
+	case StateLayer::Pressed: return expressive ? 0.12 : 0.10;
+	case StateLayer::Dragged: return 0.16;
+	}
+	return 0.;
+}
+
+QColor StateLayerColor(const QColor &contentColor, StateLayer state, bool expressive) {
+	auto c = contentColor;
+	c.setAlphaF(StateLayerOpacity(state, expressive));
+	return c;
+}
+
+void PaintStateLayer(
+		QPainter &p,
+		const QRectF &rect,
+		const QColor &contentColor,
+		StateLayer state,
+		double radius,
+		bool expressive) {
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(Qt::NoPen);
+	p.setBrush(StateLayerColor(contentColor, state, expressive));
+	if (radius <= 0.) {
+		p.drawRect(rect);
+	} else {
+		p.drawRoundedRect(rect, radius, radius);
+	}
+}
+
+SwitchSpec GetSwitchSpec() {
+	return SwitchSpec{};
+}
+
+SliderSpec GetSliderSpec(bool expressive) {
+	SliderSpec spec;
+	return spec;
+}
+
+ProgressBarSpec GetProgressBarSpec(bool expressive) {
+	ProgressBarSpec spec;
+	return spec;
+}
+
+void PaintSwitch(
+		QPainter &p,
+		const QRectF &rect,
+		bool checked,
+		bool hovered,
+		bool pressed,
+		const SurfaceTokens &tokens) {
+	auto hq = PainterHighQualityEnabler(p);
+	const auto spec = GetSwitchSpec();
+	const auto r = QRectF(rect.topLeft(), QSizeF(spec.trackWidth, spec.trackHeight));
+	const auto radius = spec.trackRadius;
+
+	if (checked) {
+		p.setPen(Qt::NoPen);
+		p.setBrush(tokens.primary);
+		p.drawRoundedRect(r, radius, radius);
+	} else {
+		p.setPen(QPen(tokens.outline, 2.));
+		p.setBrush(tokens.surfaceContainerHighest);
+		p.drawRoundedRect(r.adjusted(1., 1., -1., -1.), radius - 1., radius - 1.);
+	}
+
+	const auto thumbSize = pressed
+		? spec.thumbPressedSize
+		: (checked ? spec.thumbSelectedSize : spec.thumbUnselectedSize);
+	const auto trackInner = spec.trackWidth - thumbSize - 8.;
+	const auto thumbX = checked ? (r.left() + 4. + trackInner) : (r.left() + 4.);
+	const auto thumbY = r.top() + (spec.trackHeight - thumbSize) / 2.;
+	const auto thumbRect = QRectF(thumbX, thumbY, thumbSize, thumbSize);
+
+	p.setPen(Qt::NoPen);
+	p.setBrush(checked ? tokens.onPrimary : tokens.outline);
+	p.drawEllipse(thumbRect);
+
+	if (ConfigBoolDef(u"glass_enabled"_q, false)
+		&& ConfigBoolDef(u"glass_controls"_q, true)) {
+		QLinearGradient rim(r.topLeft(), r.bottomRight());
+		rim.setColorAt(0., QColor(255, 255, 255, 110));
+		rim.setColorAt(1., QColor(255, 255, 255, 25));
+		p.setPen(QPen(QBrush(rim), 1.2));
+		p.setBrush(Qt::NoBrush);
+		p.drawRoundedRect(r.adjusted(0.6, 0.6, -0.6, -0.6), radius, radius);
+		p.setPen(QPen(QColor(255, 255, 255, 130), 1.));
+		p.drawEllipse(thumbRect.adjusted(0.6, 0.6, -0.6, -0.6));
+	}
+
+	if (hovered) {
+		PaintStateLayer(
+			p,
+			thumbRect.adjusted(-6., -6., 6., 6.),
+			checked ? tokens.primary : tokens.onSurface,
+			StateLayer::Hover,
+			(thumbSize + 12.) / 2.);
+	}
+}
+
+void PaintSlider(
+		QPainter &p,
+		const QRectF &rect,
+		double progress,
+		bool hovered,
+		bool pressed,
+		bool expressive,
+		const SurfaceTokens &tokens) {
+	auto hq = PainterHighQualityEnabler(p);
+	const auto spec = GetSliderSpec(expressive);
+	const auto trackH = expressive ? spec.trackHeightExpressive : spec.trackHeightStandard;
+	const auto cy = rect.center().y();
+	const auto trackRect = QRectF(rect.left(), cy - trackH / 2., rect.width(), trackH);
+	const auto clampedProg = std::clamp(progress, 0., 1.);
+	const auto activeW = trackRect.width() * clampedProg;
+	const auto activeRect = QRectF(trackRect.left(), trackRect.top(), activeW, trackH);
+	const auto inactiveLeft = activeRect.right() + (expressive ? spec.stopIndicatorGap : 0.);
+	const auto inactiveW = std::max(0., trackRect.right() - inactiveLeft);
+	const auto inactiveRect = QRectF(inactiveLeft, trackRect.top(), inactiveW, trackH);
+
+	p.setPen(Qt::NoPen);
+	p.setBrush(tokens.primary);
+	p.drawRoundedRect(activeRect, trackH / 2., trackH / 2.);
+
+	if (inactiveW > 0.) {
+		p.setBrush(tokens.surfaceContainerHighest);
+		p.drawRoundedRect(inactiveRect, trackH / 2., trackH / 2.);
+	}
+
+	if (expressive) {
+		const auto thumbW = spec.thumbWidthExpressive;
+		const auto thumbH = spec.thumbHeightExpressive;
+		const auto thumbRect = QRectF(activeRect.right() - thumbW / 2., cy - thumbH / 2., thumbW, thumbH);
+		p.setBrush(tokens.onPrimary);
+		p.drawRoundedRect(thumbRect, thumbW / 2., thumbW / 2.);
+		if (ConfigBoolDef(u"glass_enabled"_q, false)
+			&& ConfigBoolDef(u"glass_controls"_q, true)) {
+			p.setPen(QPen(QColor(255, 255, 255, 140), 1.1));
+			p.setBrush(Qt::NoBrush);
+			p.drawRoundedRect(thumbRect, thumbW / 2., thumbW / 2.);
+		}
+	} else {
+		const auto thumbR = spec.thumbRadiusStandard;
+		const auto thumbRect = QRectF(activeRect.right() - thumbR, cy - thumbR, thumbR * 2., thumbR * 2.);
+		p.setBrush(tokens.primary);
+		p.drawEllipse(thumbRect);
+		if (ConfigBoolDef(u"glass_enabled"_q, false)
+			&& ConfigBoolDef(u"glass_controls"_q, true)) {
+			p.setPen(QPen(QColor(255, 255, 255, 140), 1.1));
+			p.setBrush(Qt::NoBrush);
+			p.drawEllipse(thumbRect);
+		}
+	}
+}
+
+void PaintLinearProgressBar(
+		QPainter &p,
+		const QRectF &rect,
+		double progress,
+		bool expressive,
+		const SurfaceTokens &tokens) {
+	auto hq = PainterHighQualityEnabler(p);
+	const auto spec = GetProgressBarSpec(expressive);
+	const auto trackH = expressive ? spec.trackHeightExpressive : spec.trackHeightStandard;
+	const auto cy = rect.center().y();
+	const auto trackRect = QRectF(rect.left(), cy - trackH / 2., rect.width(), trackH);
+	const auto clampedProg = std::clamp(progress, 0., 1.);
+
+	p.setPen(Qt::NoPen);
+	p.setBrush(tokens.surfaceContainerHighest);
+	p.drawRoundedRect(trackRect, trackH / 2., trackH / 2.);
+
+	const auto activeW = trackRect.width() * clampedProg;
+	if (activeW > 0.) {
+		p.setBrush(tokens.primary);
+		p.drawRoundedRect(QRectF(trackRect.left(), trackRect.top(), activeW, trackH), trackH / 2., trackH / 2.);
+	}
+
+	if (clampedProg < 0.98) {
+		const auto dotSize = spec.stopIndicatorSize;
+		p.setBrush(tokens.primary);
+		p.drawEllipse(QRectF(trackRect.right() - dotSize - 2., cy - dotSize / 2., dotSize, dotSize));
+	}
+}
+
+void PaintCircularProgressIndicator(
+		QPainter &p,
+		const QRectF &rect,
+		double progress,
+		double penWidth,
+		const SurfaceTokens &tokens) {
+	auto hq = PainterHighQualityEnabler(p);
+	const auto r = rect.adjusted(penWidth / 2., penWidth / 2., -penWidth / 2., -penWidth / 2.);
+	QPen trackPen(tokens.surfaceContainerHighest, penWidth, Qt::SolidLine, Qt::RoundCap);
+	p.setBrush(Qt::NoBrush);
+	p.setPen(trackPen);
+	p.drawEllipse(r);
+
+	QPen activePen(tokens.primary, penWidth, Qt::SolidLine, Qt::RoundCap);
+	p.setPen(activePen);
+	const auto spanAngle = int(std::clamp(progress, 0., 1.) * 360. * 16.);
+	p.drawArc(r, 90 * 16, -spanAngle);
+}
+
+namespace {
+
 void PaintPreview(QPainter &p, QRect rect, const PreviewState &state) {
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	const auto md3 = state.enabled;
-	const auto outer = md3 ? style::ConvertScale(18.) : 6.;
-	const auto bg = st::windowBg->c;
-	const auto fg = st::windowFg->c;
-	const auto sub = st::windowSubTextFg->c;
-	const auto card = Mix(bg, fg, 0.09);
-	const auto frame = Mix(bg, fg, 0.03);
+	const auto tokens = CurrentSurfaceTokens();
+	const auto outer = md3 ? ShapeRadius(ShapeScale::Large) : 6.;
+	const auto frame = md3 ? tokens.surfaceContainerLowest : Mix(st::windowBg->c, st::windowFg->c, 0.03);
+	const auto card = md3 ? tokens.surfaceContainerHigh : Mix(st::windowBg->c, st::windowFg->c, 0.09);
+	const auto bg = md3 ? tokens.surfaceContainer : st::windowBg->c;
+	const auto fg = tokens.onSurface;
+	const auto sub = tokens.onSurfaceVariant;
 
 	p.setBrush(frame);
-	p.drawRoundedRect(rect, outer, outer);
+	if (md3) {
+		PaintSquircle(p, QRectF(rect), frame, outer, 0.65);
+	} else {
+		p.drawRoundedRect(rect, outer, outer);
+	}
 
 	const auto pad = 12;
 	const auto inner = rect.marginsRemoved({ pad, pad, pad, pad });
@@ -109,9 +1563,15 @@ void PaintPreview(QPainter &p, QRect rect, const PreviewState &state) {
 		inner.width() - listWidth - pad,
 		inner.height());
 
-	p.setBrush(bg);
-	p.drawRoundedRect(list, md3 ? 12. : 3., md3 ? 12. : 3.);
-	p.drawRoundedRect(chat, md3 ? 12. : 3., md3 ? 12. : 3.);
+	const auto containerRadius = md3 ? ShapeRadius(ShapeScale::Medium) : 3.;
+	if (md3) {
+		PaintSquircle(p, QRectF(list), bg, containerRadius, 0.65);
+		PaintSquircle(p, QRectF(chat), bg, containerRadius, 0.65);
+	} else {
+		p.setBrush(bg);
+		p.drawRoundedRect(list, containerRadius, containerRadius);
+		p.drawRoundedRect(chat, containerRadius, containerRadius);
+	}
 
 	const auto rowHeight = list.height() / 4;
 	const auto colors = std::array<QColor, 4>{
@@ -126,37 +1586,40 @@ void PaintPreview(QPainter &p, QRect rect, const PreviewState &state) {
 			list.y() + i * rowHeight,
 			list.width(),
 			rowHeight);
-		if (i == 1) {
-			p.setBrush(st::dialogsBgActive->c);
+		const auto active = (i == 1);
+		if (active) {
 			if (md3 && state.rounded) {
-				p.drawRoundedRect(
-					QRectF(row).marginsRemoved({ 4., 2., 4., 2. }),
-					10.,
-					10.);
+				const auto activeRect = QRectF(row).marginsRemoved({ 4., 2., 4., 2. });
+				PaintSquircle(p, activeRect, tokens.primaryContainer, ShapeRadius(ShapeScale::Medium), 0.65);
 			} else {
+				p.setBrush(st::dialogsBgActive->c);
 				p.drawRect(row);
 			}
 		}
-		const auto active = (i == 1);
 		const auto size = rowHeight - 12;
-		p.setBrush(colors[i]);
-		p.drawEllipse(QRect(
+		const auto avatarRect = QRectF(
 			row.x() + 8,
 			row.y() + (rowHeight - size) / 2,
 			size,
-			size));
+			size);
+		if (md3) {
+			PaintSquircle(p, avatarRect, colors[i], size * 0.35, 0.70);
+		} else {
+			p.setBrush(colors[i]);
+			p.drawEllipse(avatarRect);
+		}
 		const auto textLeft = row.x() + 16 + size;
 		const auto textWidth = row.width() - (textLeft - row.x()) - 10;
 		PaintBar(p, QRectF(
 			textLeft,
 			row.y() + rowHeight * 0.3,
 			textWidth * 0.7,
-			6), active ? st::dialogsNameFgActive->c : fg);
+			6), active ? tokens.onPrimaryContainer : fg);
 		PaintBar(p, QRectF(
 			textLeft,
 			row.y() + rowHeight * 0.58,
 			textWidth,
-			5), active ? st::dialogsTextFgActive->c : sub);
+			5), active ? tokens.onPrimaryContainer : sub);
 	}
 
 	const auto groupLeft = chat.x() + 10;
@@ -175,23 +1638,23 @@ void PaintPreview(QPainter &p, QRect rect, const PreviewState &state) {
 				(i > 0) ? 1. : 0.,
 				0.,
 				(i < 2) ? 1. : 0. });
-			const auto big = 12.;
-			const auto small = 4.;
-			const auto top = (i == 0) ? big : small;
-			const auto bottom = (i == 2) ? big : small;
+			const auto big = ShapeRadius(ShapeScale::Medium);
+			const auto small = ShapeRadius(ShapeScale::ExtraSmall);
+			const auto topR = (i == 0) ? big : small;
+			const auto bottomR = (i == 2) ? big : small;
 			auto path = QPainterPath();
-			path.moveTo(shape.left() + top, shape.top());
-			path.lineTo(shape.right() - top, shape.top());
-			path.quadTo(shape.right(), shape.top(), shape.right(), shape.top() + top);
-			path.lineTo(shape.right(), shape.bottom() - bottom);
-			path.quadTo(shape.right(), shape.bottom(), shape.right() - bottom, shape.bottom());
-			path.lineTo(shape.left() + bottom, shape.bottom());
-			path.quadTo(shape.left(), shape.bottom(), shape.left(), shape.bottom() - bottom);
-			path.lineTo(shape.left(), shape.top() + top);
-			path.quadTo(shape.left(), shape.top(), shape.left() + top, shape.top());
+			path.moveTo(shape.left() + topR, shape.top());
+			path.lineTo(shape.right() - topR, shape.top());
+			path.quadTo(shape.right(), shape.top(), shape.right(), shape.top() + topR);
+			path.lineTo(shape.right(), shape.bottom() - bottomR);
+			path.quadTo(shape.right(), shape.bottom(), shape.right() - bottomR, shape.bottom());
+			path.lineTo(shape.left() + bottomR, shape.bottom());
+			path.quadTo(shape.left(), shape.bottom(), shape.left(), shape.bottom() - bottomR);
+			path.lineTo(shape.left(), shape.top() + topR);
+			path.quadTo(shape.left(), shape.top(), shape.left() + topR, shape.top());
 			p.fillPath(path, card);
 		} else if (i > 0) {
-			p.setBrush(Mix(bg, fg, 0.1));
+			p.setBrush(tokens.outlineVariant);
 			p.drawRect(QRectF(item.left(), item.top(), item.width(), 1));
 		}
 		PaintBar(p, QRectF(
@@ -199,7 +1662,7 @@ void PaintPreview(QPainter &p, QRect rect, const PreviewState &state) {
 			item.top() + itemHeight / 2. - 3,
 			item.width() * 0.45,
 			6), fg);
-		p.setBrush(md3 ? st::windowBgActive->c : sub);
+		p.setBrush(md3 ? tokens.primary : sub);
 		const auto toggle = QRectF(
 			item.right() - 34,
 			item.top() + itemHeight / 2. - 7,
@@ -212,19 +1675,13 @@ void PaintPreview(QPainter &p, QRect rect, const PreviewState &state) {
 	const auto fieldTop = chat.bottom() - fieldHeight - 8.;
 	const auto sendSize = fieldHeight;
 	if (md3 && state.floating) {
-		p.setBrush(card);
 		const auto field = QRectF(
 			chat.x() + 8,
 			fieldTop,
 			chat.width() - 24 - sendSize,
 			fieldHeight);
-		p.drawRoundedRect(field, fieldHeight / 2, fieldHeight / 2);
-		p.setBrush(st::windowBgActive->c);
-		p.drawEllipse(QRectF(
-			field.right() + 8,
-			fieldTop,
-			sendSize,
-			sendSize));
+		PaintSquircle(p, field, card, fieldHeight / 2, 0.65);
+		PaintSquircle(p, QRectF(field.right() + 8, fieldTop, sendSize, sendSize), tokens.primary, sendSize / 2, 0.65);
 		PaintBar(p, QRectF(field.left() + 14, fieldTop + 12, field.width() * 0.4, 6), sub);
 	} else {
 		p.setBrush(card);
@@ -247,7 +1704,7 @@ not_null<Ui::SettingsButton*> AddOption(
 		container,
 		std::move(title),
 		st::settingsButtonNoIcon));
-	button->setProperty("exdMd3Key", key);
+	button->setAllowTextLines();
 	button->toggleOn(rpl::single(Bool(key)));
 	button->toggledChanges(
 	) | rpl::filter([=](bool value) {
@@ -265,13 +1722,8 @@ void ApplyBeforeStyles() {
 	const auto on = Enabled();
 	style::SetMd3(on, on ? 1 : 0, false);
 	style::SetMd3Grouped(on && Bool(u"md3_grouped"_q));
-	style::SetMd3Icons(Bool(u"md3_icons"_q));
+	style::SetMd3Icons(Icons());
 	Ui::SetSmoothScroll(Bool(u"smooth_scroll"_q));
-	const auto speedFor = [](int index) {
-		constexpr auto kSpeeds = std::array{ 0.6, 1., 1.5, 2.2 };
-		return kSpeeds[std::clamp(index, 0, int(kSpeeds.size()) - 1)];
-	};
-	Ui::SetSmoothScrollSpeed(speedFor(Int(u"smooth_scroll_speed"_q)));
 	static auto smoothLifetime = rpl::lifetime();
 	if (!smoothLifetime) {
 		Config::Instance().boolChanges(
@@ -279,10 +1731,15 @@ void ApplyBeforeStyles() {
 		) | rpl::on_next([](bool enabled) {
 			Ui::SetSmoothScroll(enabled);
 		}, smoothLifetime);
-		Config::Instance().intChanges(
-			u"smooth_scroll_speed"_q
-		) | rpl::on_next([=](int index) {
-			Ui::SetSmoothScrollSpeed(speedFor(index));
+		Config::Instance().changes(
+		) | rpl::filter([](const QString &key) {
+			return key == u"md3_monet_dynamic"_q
+				|| key == u"md3_monet_color"_q
+				|| key == u"md3_monet_palette"_q
+				|| key == u"monet_true_amoled"_q
+				|| key == u"monet_contrast_level"_q;
+		}) | rpl::on_next([](const QString &) {
+			ScheduleMonetReapply();
 		}, smoothLifetime);
 	}
 	style::SetMd3Floating(on && Bool(u"md3_floating_field"_q));
@@ -296,6 +1753,14 @@ void ApplyBeforeStyles() {
 
 bool Enabled() {
 	return Bool(u"md3"_q);
+}
+
+bool Icons() {
+	return Enabled() && Bool(u"md3_icons"_q);
+}
+
+bool Sliders() {
+	return Enabled() && Bool(u"md3_sliders"_q);
 }
 
 bool RoundedSelection() {
@@ -314,10 +1779,1076 @@ bool DrawerCorners() {
 	return Enabled() && Bool(u"md3_drawer_corners"_q);
 }
 
+bool ProgressBars() {
+	return Enabled() && Bool(u"md3_progress"_q);
+}
+
+bool MonetDynamic() {
+	return Bool(u"md3_monet_dynamic"_q);
+}
+
+QString MonetColor() {
+	return String(u"md3_monet_color"_q);
+}
+
+bool MonetTrueAmoled() {
+	return ConfigBoolDef(u"monet_true_amoled"_q, false);
+}
+
+void SetMonetTrueAmoled(bool enabled) {
+	Config::Instance().setBool(u"monet_true_amoled"_q, enabled);
+	ScheduleMonetReapply();
+}
+
+int MonetContrastLevel() {
+	return ClampedConfigInt(u"monet_contrast_level"_q, 0, 0, 2);
+}
+
+void SetMonetContrastLevel(int level) {
+	Config::Instance().setInt(
+		u"monet_contrast_level"_q,
+		std::clamp(level, 0, 2));
+	ScheduleMonetReapply();
+}
+
+QString MonetContrastLevelName(int level, bool isRu) {
+	switch (std::clamp(level, 0, 2)) {
+	case 1: return isRu ? u"Средний"_q : u"Medium"_q;
+	case 2: return isRu ? u"Высокий"_q : u"High"_q;
+	default: return isRu ? u"Стандарт"_q : u"Standard"_q;
+	}
+}
+
+UiStylePreset CurrentUiStylePreset() {
+	const auto md3 = Bool(u"md3"_q);
+	const auto glass = ConfigBoolDef(u"glass_enabled"_q, false);
+	const auto glassMsg = ConfigBoolDef(u"glass_messages"_q, false);
+	const auto glassPlayer = ConfigBoolDef(u"glass_player"_q, true);
+	const auto glassControls = ConfigBoolDef(u"glass_controls"_q, true);
+	const auto grouped = Bool(u"md3_grouped"_q);
+	const auto icons = Bool(u"md3_icons"_q);
+	const auto rounded = Bool(u"md3_rounded_selection"_q);
+	const auto floating = Bool(u"md3_floating_field"_q);
+	const auto drawer = Bool(u"md3_drawer_corners"_q);
+	const auto expressive = Bool(u"md3_expressive"_q);
+	const auto switches = Bool(u"md3_switches"_q);
+	const auto sliders = Bool(u"md3_sliders"_q);
+
+	if (!md3 && !glass && !glassMsg && !icons && !switches && !sliders) {
+		return UiStylePreset::Classic;
+	}
+	if (glass && glassMsg && glassPlayer && glassControls
+		&& md3 && grouped && rounded && !floating) {
+		return UiStylePreset::LiquidGlass;
+	}
+	if (!glass && !glassMsg
+		&& md3 && grouped && icons && rounded && floating
+		&& drawer && expressive && switches && sliders) {
+		return UiStylePreset::Md3Expressive;
+	}
+	return UiStylePreset::Custom;
+}
+
+QString UiStylePresetName(UiStylePreset preset, bool isRu) {
+	switch (preset) {
+	case UiStylePreset::Classic:
+		return isRu ? u"Классический Telegram"_q : u"Classic Telegram"_q;
+	case UiStylePreset::Md3Expressive:
+		return u"Material 3 Expressive"_q;
+	case UiStylePreset::LiquidGlass:
+		return u"Liquid Glass"_q;
+	case UiStylePreset::Custom:
+	default:
+		return isRu ? u"Пользовательский"_q : u"Custom"_q;
+	}
+}
+
+void ApplyUiStylePreset(UiStylePreset preset) {
+	auto &cfg = Config::Instance();
+	if (preset == UiStylePreset::Custom) {
+		cfg.setInt(u"ui_style_preset"_q, int(UiStylePreset::Custom));
+		return;
+	}
+	const auto prevSuppressed = std::exchange(MonetBatchSuppressed(), true);
+	const auto restore = gsl::finally([&] {
+		MonetBatchSuppressed() = prevSuppressed;
+	});
+
+	switch (preset) {
+	case UiStylePreset::Classic:
+		cfg.setBool(u"md3"_q, false);
+		cfg.setBool(u"md3_grouped"_q, false);
+		cfg.setBool(u"md3_icons"_q, false);
+		cfg.setInt(u"icon_pack"_q, 0);
+		cfg.setBool(u"md3_rounded_selection"_q, false);
+		cfg.setBool(u"md3_floating_field"_q, false);
+		cfg.setBool(u"md3_drawer_corners"_q, false);
+		cfg.setBool(u"md3_expressive"_q, false);
+		cfg.setBool(u"md3_switches"_q, false);
+		cfg.setBool(u"md3_switches_muted"_q, false);
+		cfg.setBool(u"md3_sliders"_q, false);
+		cfg.setBool(u"md3_progress"_q, false);
+		cfg.setBool(u"md3_media_carousel"_q, false);
+		cfg.setBool(u"qr_md3_card"_q, false);
+		cfg.setBool(u"glass_enabled"_q, false);
+		cfg.setBool(u"glass_messages"_q, false);
+		cfg.setBool(u"glass_player"_q, false);
+		cfg.setBool(u"glass_controls"_q, false);
+		break;
+	case UiStylePreset::Md3Expressive:
+		cfg.setBool(u"glass_enabled"_q, false);
+		cfg.setBool(u"glass_messages"_q, false);
+		cfg.setBool(u"md3"_q, true);
+		cfg.setBool(u"md3_grouped"_q, true);
+		cfg.setBool(u"md3_icons"_q, true);
+		cfg.setInt(u"icon_pack"_q, 1);
+		cfg.setBool(u"md3_rounded_selection"_q, true);
+		cfg.setBool(u"md3_floating_field"_q, true);
+		cfg.setBool(u"md3_drawer_corners"_q, true);
+		cfg.setBool(u"md3_expressive"_q, true);
+		cfg.setBool(u"md3_switches"_q, true);
+		cfg.setBool(u"md3_switches_muted"_q, false);
+		cfg.setBool(u"md3_sliders"_q, true);
+		cfg.setBool(u"md3_media_carousel"_q, true);
+		cfg.setBool(u"qr_md3_card"_q, true);
+		break;
+	case UiStylePreset::LiquidGlass:
+		cfg.setBool(u"glass_enabled"_q, true);
+		cfg.setBool(u"glass_messages"_q, true);
+		cfg.setBool(u"glass_player"_q, true);
+		cfg.setBool(u"glass_controls"_q, true);
+		cfg.setBool(u"md3"_q, true);
+		cfg.setBool(u"md3_grouped"_q, true);
+		cfg.setBool(u"md3_icons"_q, true);
+		cfg.setInt(u"icon_pack"_q, 1);
+		cfg.setBool(u"md3_rounded_selection"_q, true);
+		cfg.setBool(u"md3_floating_field"_q, false);
+		cfg.setBool(u"md3_drawer_corners"_q, true);
+		cfg.setBool(u"md3_expressive"_q, true);
+		cfg.setBool(u"md3_switches"_q, true);
+		cfg.setBool(u"md3_switches_muted"_q, false);
+		cfg.setBool(u"md3_sliders"_q, true);
+		cfg.setBool(u"md3_media_carousel"_q, false);
+		cfg.setBool(u"qr_md3_card"_q, false);
+		break;
+	case UiStylePreset::Custom:
+		break;
+	}
+	cfg.setInt(u"ui_style_preset"_q, int(preset));
+
+	const auto on = Enabled();
+	style::SetMd3(on, on ? 1 : 0, false);
+	style::SetMd3Grouped(on && Bool(u"md3_grouped"_q));
+	style::SetMd3Icons(Icons());
+	style::SetMd3Floating(on && Bool(u"md3_floating_field"_q));
+	anim::SetExpressive(on && Bool(u"md3_expressive"_q));
+	Ui::SetMaterialSwitches(on && Bool(u"md3_switches"_q));
+	Ui::SetMutedSwitches(on && Bool(u"md3_switches_muted"_q));
+
+	style::NotifyPaletteChanged();
+	RepaintAll();
+}
+
+void ShowUiStylePresetBox(not_null<Window::SessionController*> controller) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		box->setTitle(rpl::single(isRu ? u"Пресет оформления"_q : u"UI Style Preset"_q));
+		box->setWidth(std::max(st::boxWideWidth, style::ConvertScale(460)));
+
+		const auto content = box->verticalLayout();
+		const auto currentVar = box->lifetime().make_state<
+			rpl::variable<UiStylePreset>>(CurrentUiStylePreset());
+
+		struct PresetCard {
+			UiStylePreset preset;
+			QString title;
+			QString subtitle;
+		};
+		const auto cards = std::vector<PresetCard>{
+			{
+				UiStylePreset::Classic,
+				UiStylePresetName(UiStylePreset::Classic, isRu),
+				isRu
+					? u"Полностью отключает MD3 и Liquid Glass. Оригинальный вид Telegram."_q
+					: u"Disables all MD3 & Liquid Glass layers for stock Telegram look."_q,
+			},
+			{
+				UiStylePreset::Md3Expressive,
+				UiStylePresetName(UiStylePreset::Md3Expressive, isRu),
+				isRu
+					? u"Скруглённые карточки, плавающие панели, иконки и анимации Material 3."_q
+					: u"Grouped cards, floating panels, Material icons, switches & sliders."_q,
+			},
+			{
+				UiStylePreset::LiquidGlass,
+				UiStylePresetName(UiStylePreset::LiquidGlass, isRu),
+				isRu
+					? u"Полупрозрачные стеклянные пузыри, плеер и мягкое размытие фона."_q
+					: u"Frosted translucent message bubbles, player glass & backdrop blur."_q,
+			},
+		};
+
+		Ui::AddSkip(content);
+		for (const auto &item : cards) {
+			const auto cardH = style::ConvertScale(74);
+			const auto btn = content->add(
+				object_ptr<Ui::AbstractButton>(content),
+				style::margins(
+					style::ConvertScale(16),
+					style::ConvertScale(4),
+					style::ConvertScale(16),
+					style::ConvertScale(4)));
+			btn->resize(btn->width(), cardH);
+			btn->setMinimumHeight(cardH);
+			btn->paintRequest() | rpl::on_next([=] {
+				auto p = QPainter(btn);
+				auto hq = PainterHighQualityEnabler(p);
+				const auto active = (currentVar->current() == item.preset);
+				const auto accent = st::windowBgActive->c;
+				const auto cardBg = active
+					? Mix(st::windowBg->c, accent, 0.14)
+					: Mix(st::windowBg->c, st::windowFg->c, btn->isOver() ? 0.08 : 0.04);
+				p.setBrush(cardBg);
+				p.setPen(active
+					? QPen(accent, style::ConvertScaleExact(1.8))
+					: Qt::NoPen);
+				p.drawRoundedRect(
+					QRectF(btn->rect()).adjusted(1., 1., -1., -1.),
+					style::ConvertScale(14),
+					style::ConvertScale(14));
+
+				const auto padX = style::ConvertScale(16);
+				const auto radioR = style::ConvertScale(9);
+				const auto radioCx = btn->width() - padX - radioR;
+				const auto radioCy = btn->height() / 2;
+				p.setPen(QPen(
+					active ? accent : st::windowSubTextFg->c,
+					style::ConvertScaleExact(1.8)));
+				p.setBrush(Qt::NoBrush);
+				p.drawEllipse(QPointF(radioCx, radioCy), radioR, radioR);
+				if (active) {
+					p.setPen(Qt::NoPen);
+					p.setBrush(accent);
+					p.drawEllipse(QPointF(radioCx, radioCy), radioR * 0.52, radioR * 0.52);
+				}
+
+				const auto textW = std::max(
+					style::ConvertScale(80),
+					radioCx - radioR - padX * 2);
+				p.setFont(st::semiboldFont);
+				p.setPen(active
+					? EnsureWcagAaBody(accent, cardBg)
+					: st::windowFg->c);
+				p.drawText(
+					QRect(padX, style::ConvertScale(12), textW, st::semiboldFont->height + 2),
+					Qt::AlignLeft | Qt::AlignVCenter,
+					st::semiboldFont->elided(item.title, textW));
+				p.setFont(st::normalFont);
+				p.setPen(st::windowSubTextFg->c);
+				p.drawText(
+					QRect(
+						padX,
+						style::ConvertScale(14) + st::semiboldFont->height,
+						textW,
+						btn->height() - style::ConvertScale(20) - st::semiboldFont->height),
+					Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+					item.subtitle);
+			}, btn->lifetime());
+			currentVar->changes() | rpl::on_next([=] {
+				btn->update();
+			}, btn->lifetime());
+			btn->setClickedCallback([=] {
+				ApplyUiStylePreset(item.preset);
+				*currentVar = CurrentUiStylePreset();
+			});
+		}
+
+		Ui::AddSkip(content);
+		Ui::AddDividerText(
+			content,
+			currentVar->value() | rpl::map([=](UiStylePreset preset) {
+				if (preset == UiStylePreset::Custom) {
+					return isRu
+						? u"Текущий режим: Пользовательский (отдельные параметры изменены вручную). Для полного сброса шрифта и статических иконок может потребоваться перезапуск."_q
+						: u"Current mode: Custom (individual options were modified). Some font or static icon changes take full effect after restart."_q;
+				}
+				return isRu
+					? u"Пресет применяется сразу. Для полного обновления шрифта и некоторых статических иконок может потребоваться перезапуск."_q
+					: u"Changes apply immediately. Some font or static icon metrics take full effect after restart."_q;
+			}));
+
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
+const std::vector<MonetPreset> &MonetPresets() {
+	static const auto presets = std::vector<MonetPreset>{
+		{ u"Pixel Coral"_q, QColor(0xFF, 0x84, 0x5E) },
+		{ u"Material Orange"_q, QColor(0xFE, 0xBB, 0x5B) },
+		{ u"Material Violet"_q, QColor(0xB6, 0x94, 0xF9) },
+		{ u"Material Green"_q, QColor(0x9A, 0xD1, 0x64) },
+		{ u"Material Cyan"_q, QColor(0x5B, 0xCB, 0xE3) },
+		{ u"Material Blue"_q, QColor(0x5C, 0xAF, 0xFA) },
+		{ u"Material Pink"_q, QColor(0xFF, 0x8A, 0xAC) },
+		{ u"Molten Flame"_q, QColor(0xE9, 0x59, 0x33) },
+		{ u"Deep Ocean"_q, QColor(0x3B, 0x78, 0xE7) },
+		{ u"Forest Jade"_q, QColor(0x2E, 0x7D, 0x32) },
+		{ u"Lavender Mist"_q, QColor(0x9C, 0x7A, 0x97) },
+		{ u"Monochrome"_q, QColor(0x75, 0x75, 0x75) },
+	};
+	return presets;
+}
+
+void SetMonetColor(const QString &hex) {
+	Config::Instance().setString(u"md3_monet_color"_q, hex);
+	Config::Instance().setBool(u"md3_monet_dynamic"_q, true);
+	ScheduleMonetReapply();
+}
+
+void ShowMonetColorBox(not_null<Window::SessionController*> controller) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		box->setTitle(tr::lng_exd_monet_color());
+		const auto boxW = std::max(st::boxWideWidth, style::ConvertScale(560));
+		box->setWidth(boxW);
+
+		const auto container = box->verticalLayout();
+		const auto &presets = MonetPresets();
+		const auto count = int(presets.size());
+		const auto currentHex = MonetColor().toUpper();
+
+		const auto selected = box->lifetime().make_state<rpl::variable<QString>>(currentHex);
+		const auto paletteVar = box->lifetime().make_state<rpl::variable<int>>(MonetPalette());
+		const auto amoledVar = box->lifetime().make_state<rpl::variable<bool>>(MonetTrueAmoled());
+		const auto contrastVar = box->lifetime().make_state<rpl::variable<int>>(MonetContrastLevel());
+		const auto hexFieldPtr = box->lifetime().make_state<Ui::InputField*>(nullptr);
+
+		// Live Monet palette tone preview strip.
+		const auto strip = container->add(
+			object_ptr<Ui::FixedHeightWidget>(container, style::ConvertScale(56)),
+			style::margins(style::ConvertScale(16), style::ConvertScale(8), style::ConvertScale(16), style::ConvertScale(4)));
+		strip->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(strip);
+			auto hq = PainterHighQualityEnabler(p);
+			const auto hex = selected->current();
+			auto seed = st::windowBgActive->c;
+			if (!hex.isEmpty()) {
+				const auto c = QColor(hex);
+				if (c.isValid()) {
+					seed = c;
+				}
+			}
+			const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
+			auto pal = ComputeMonetPalette(seed, paletteVar->current(), dark);
+			const auto surfColor = (dark && amoledVar->current())
+				? QColor(0, 0, 0)
+				: pal.surfaceContainerHigh;
+			const auto cLvl = contrastVar->current();
+			const auto targetRatio = (cLvl == 2) ? 7.0 : (cLvl == 1) ? 5.8 : 4.5;
+			const auto primaryShown = (cLvl > 0)
+				? EnsureContrastRatio(pal.primary, surfColor, targetRatio)
+				: pal.primary;
+			const std::pair<QString, QColor> tones[] = {
+				{ isRu ? u"Основной"_q : u"Primary"_q, primaryShown },
+				{ isRu ? u"Контейнер"_q : u"Container"_q, pal.primaryContainer },
+				{ isRu ? u"Вторичный"_q : u"Secondary"_q, pal.secondary },
+				{ isRu ? u"Акцент 3"_q : u"Tertiary"_q, pal.tertiary },
+				{ isRu ? u"Фон"_q : u"Surface"_q, surfColor },
+			};
+			const auto n = int(std::size(tones));
+			const auto gap = style::ConvertScale(6);
+			const auto w = std::max(1, (strip->width() - (n - 1) * gap) / n);
+			for (auto i = 0; i != n; ++i) {
+				const auto r = QRect(i * (w + gap), 0, w, strip->height());
+				p.setPen(QPen(pal.outline, 1.));
+				p.setBrush(tones[i].second);
+				p.drawRoundedRect(r, style::ConvertScale(10), style::ConvertScale(10));
+				const auto baseText = (RelativeLuminance(tones[i].second) > kWcagLuminanceThreshold)
+					? QColor(20, 20, 20)
+					: QColor(245, 245, 245);
+				p.setPen(EnsureContrastRatio(baseText, tones[i].second, targetRatio));
+				p.setFont(st::normalFont);
+				p.drawText(
+					r.adjusted(4, 0, -4, 0),
+					Qt::AlignCenter,
+					st::normalFont->elided(tones[i].first, std::max(1, r.width() - 8)));
+			}
+		}, strip->lifetime());
+
+		rpl::merge(
+			selected->changes() | rpl::to_empty,
+			paletteVar->changes() | rpl::to_empty,
+			amoledVar->changes() | rpl::to_empty,
+			contrastVar->changes() | rpl::to_empty
+		) | rpl::on_next([=] {
+			strip->update();
+		}, strip->lifetime());
+
+		constexpr auto kCols = 4;
+		const auto kRows = (count + kCols - 1) / kCols;
+		const auto cellH = style::ConvertScale(88);
+		const auto gap = style::ConvertScale(8);
+		const auto padX = style::ConvertScale(16);
+		const auto padY = style::ConvertScale(10);
+
+		const auto grid = container->add(object_ptr<Ui::RpWidget>(container));
+		const auto totalH = padY * 2 + kRows * cellH + (kRows - 1) * gap;
+		grid->resize(boxW, totalH);
+		grid->setMinimumHeight(totalH);
+
+		for (auto i = 0; i < count; ++i) {
+			const auto row = i / kCols;
+			const auto col = i % kCols;
+			const auto btn = Ui::CreateChild<Ui::AbstractButton>(grid);
+			grid->sizeValue() | rpl::on_next([=](QSize size) {
+				const auto cw = std::max(
+					1,
+					(size.width() - padX * 2 - (kCols - 1) * gap) / kCols);
+				btn->setGeometry(
+					padX + col * (cw + gap),
+					padY + row * (cellH + gap),
+					cw,
+					cellH);
+			}, btn->lifetime());
+			const auto &preset = presets[i];
+			const auto hex = preset.color.name().toUpper();
+
+			btn->paintRequest() | rpl::on_next([=] {
+				auto p = QPainter(btn);
+				auto hq = PainterHighQualityEnabler(p);
+				const auto active = (selected->current() == hex);
+				const auto r = QRectF(btn->rect()).adjusted(1., 1., -1., -1.);
+				const auto blendedBg = active
+					? Mix(st::windowBg->c, preset.color, 0.20)
+					: Mix(st::windowBg->c, st::windowFg->c, btn->isOver() ? 0.08 : 0.03);
+
+				if (active) {
+					auto fill = preset.color;
+					fill.setAlphaF(0.2);
+					p.setBrush(fill);
+					p.setPen(QPen(preset.color, style::ConvertScale(2)));
+				} else {
+					auto fill = st::windowFg->c;
+					fill.setAlphaF(btn->isOver() ? 0.08 : 0.03);
+					p.setBrush(fill);
+					p.setPen(Qt::NoPen);
+				}
+				p.drawRoundedRect(r, style::ConvertScale(12), style::ConvertScale(12));
+
+				const auto circleSize = style::ConvertScale(32);
+				const auto circleRect = QRectF(
+					(btn->width() - circleSize) * 0.5,
+					style::ConvertScale(10),
+					circleSize,
+					circleSize);
+				p.setPen(Qt::NoPen);
+				p.setBrush(preset.color);
+				p.drawEllipse(circleRect);
+
+				p.setFont(st::normalFont);
+				p.setPen(active
+					? EnsureWcagAaBody(preset.color, blendedBg)
+					: st::windowFg->c);
+				const auto textRect = QRect(
+					style::ConvertScale(4),
+					int(circleRect.bottom()) + style::ConvertScale(5),
+					std::max(1, btn->width() - style::ConvertScale(8)),
+					std::max(1, btn->height() - int(circleRect.bottom()) - style::ConvertScale(6)));
+				p.drawText(
+					textRect,
+					Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap,
+					preset.name);
+			}, btn->lifetime());
+
+			selected->changes() | rpl::on_next([=] {
+				btn->update();
+			}, btn->lifetime());
+
+			btn->setClickedCallback([=] {
+				*selected = hex;
+				if (*hexFieldPtr) {
+					(*hexFieldPtr)->setText(hex);
+				}
+				SetMonetColor(hex);
+			});
+		}
+
+		Ui::AddSubsectionTitle(
+			container,
+			rpl::single(isRu ? u"Стиль палитры Monet"_q : u"Monet Palette Style"_q));
+		const auto palStyles = MonetPaletteStyles();
+		const auto palRow = container->add(object_ptr<Ui::RpWidget>(container));
+		const auto palCols = 2;
+		const auto palRows = (int(palStyles.size()) + palCols - 1) / palCols;
+		const auto palBtnH = style::ConvertScale(38);
+		const auto palGap = style::ConvertScale(6);
+		const auto palTotalH = palRows * palBtnH + (palRows - 1) * palGap + style::ConvertScale(8);
+		palRow->resize(boxW, palTotalH);
+		palRow->setMinimumHeight(palTotalH);
+		for (auto i = 0; i != int(palStyles.size()); ++i) {
+			const auto styleId = palStyles[i];
+			const auto r = i / palCols;
+			const auto c = i % palCols;
+			const auto chip = Ui::CreateChild<Ui::AbstractButton>(palRow);
+			palRow->sizeValue() | rpl::on_next([=](QSize size) {
+				const auto pcw = std::max(
+					1,
+					(size.width() - padX * 2 - (palCols - 1) * palGap) / palCols);
+				chip->setGeometry(
+					padX + c * (pcw + palGap),
+					r * (palBtnH + palGap),
+					pcw,
+					palBtnH);
+			}, chip->lifetime());
+			chip->paintRequest() | rpl::on_next([=] {
+				auto p = QPainter(chip);
+				auto hq = PainterHighQualityEnabler(p);
+				const auto active = (paletteVar->current() == styleId);
+				const auto accent = st::windowBgActive->c;
+				const auto blendedBg = active
+					? Mix(st::windowBg->c, accent, 0.18)
+					: Mix(st::windowBg->c, st::windowFg->c, chip->isOver() ? 0.08 : 0.04);
+				auto bg = active ? accent : st::windowFg->c;
+				bg.setAlphaF(active ? 0.18 : (chip->isOver() ? 0.08 : 0.04));
+				p.setBrush(bg);
+				p.setPen(active ? QPen(accent, style::ConvertScaleExact(1.6)) : Qt::NoPen);
+				p.drawRoundedRect(
+					QRectF(chip->rect()).adjusted(0.8, 0.8, -0.8, -0.8),
+					style::ConvertScale(10),
+					style::ConvertScale(10));
+
+				const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
+				const auto seed = selected->current().isEmpty()
+					? accent
+					: (QColor(selected->current()).isValid()
+						? QColor(selected->current())
+						: accent);
+				const auto previewPal = ComputeMonetPalette(seed, styleId, dark);
+				const auto dot = style::ConvertScale(12);
+				const auto dy = (chip->height() - dot) / 2;
+				p.setPen(Qt::NoPen);
+				p.setBrush(previewPal.primary);
+				p.drawEllipse(style::ConvertScale(10), dy, dot, dot);
+				p.setBrush(previewPal.tertiary);
+				p.drawEllipse(style::ConvertScale(18), dy, dot, dot);
+
+				const auto &font = active ? st::semiboldFont : st::normalFont;
+				p.setPen(active
+					? EnsureWcagAaBody(accent, blendedBg)
+					: st::windowFg->c);
+				p.setFont(font);
+				const auto textLeft = style::ConvertScale(36);
+				const auto textW = std::max(1, chip->width() - textLeft - style::ConvertScale(6));
+				p.drawText(
+					QRect(textLeft, 0, textW, chip->height()),
+					Qt::AlignLeft | Qt::AlignVCenter,
+					font->elided(MonetPaletteName(styleId, isRu), textW));
+			}, chip->lifetime());
+			paletteVar->changes() | rpl::on_next([=] {
+				chip->update();
+			}, chip->lifetime());
+			selected->changes() | rpl::on_next([=] {
+				chip->update();
+			}, chip->lifetime());
+			chip->setClickedCallback([=] {
+				*paletteVar = styleId;
+				if (!MonetDynamic()) {
+					Config::Instance().setBool(u"md3_monet_dynamic"_q, true);
+				}
+				SetMonetPalette(styleId);
+			});
+		}
+
+		Ui::AddSkip(container);
+		Ui::AddSubsectionTitle(
+			container,
+			rpl::single(isRu ? u"Поверхности и контраст"_q : u"Surfaces & Contrast"_q));
+		const auto amoledBtn = container->add(object_ptr<Ui::SettingsButton>(
+			container,
+			rpl::single(isRu ? u"True AMOLED (чистый #000000 в тёмной теме)"_q : u"True AMOLED (pure #000000 in dark theme)"_q),
+			st::settingsButtonNoIcon));
+		amoledBtn->setAllowTextLines();
+		amoledBtn->toggleOn(amoledVar->value());
+		amoledBtn->toggledChanges(
+		) | rpl::filter([=](bool value) {
+			return value != MonetTrueAmoled();
+		}) | rpl::on_next([=](bool value) {
+			*amoledVar = value;
+			SetMonetTrueAmoled(value);
+		}, amoledBtn->lifetime());
+
+		const auto contrastRow = container->add(object_ptr<Ui::RpWidget>(container));
+		const auto contrastH = style::ConvertScale(36);
+		const auto contrastTotalH = contrastH + style::ConvertScale(10);
+		contrastRow->resize(boxW, contrastTotalH);
+		contrastRow->setMinimumHeight(contrastTotalH);
+		for (auto lvl = 0; lvl != 3; ++lvl) {
+			const auto chip = Ui::CreateChild<Ui::AbstractButton>(contrastRow);
+			contrastRow->sizeValue() | rpl::on_next([=](QSize size) {
+				const auto cw = std::max(
+					1,
+					(size.width() - padX * 2 - 2 * palGap) / 3);
+				chip->setGeometry(
+					padX + lvl * (cw + palGap),
+					style::ConvertScale(4),
+					cw,
+					contrastH);
+			}, chip->lifetime());
+			chip->paintRequest() | rpl::on_next([=] {
+				auto p = QPainter(chip);
+				auto hq = PainterHighQualityEnabler(p);
+				const auto active = (contrastVar->current() == lvl);
+				const auto accent = st::windowBgActive->c;
+				const auto blendedBg = active
+					? Mix(st::windowBg->c, accent, 0.18)
+					: Mix(st::windowBg->c, st::windowFg->c, chip->isOver() ? 0.08 : 0.04);
+				auto bg = active ? accent : st::windowFg->c;
+				bg.setAlphaF(active ? 0.18 : (chip->isOver() ? 0.08 : 0.04));
+				p.setBrush(bg);
+				p.setPen(active ? QPen(accent, style::ConvertScaleExact(1.6)) : Qt::NoPen);
+				p.drawRoundedRect(
+					QRectF(chip->rect()).adjusted(0.8, 0.8, -0.8, -0.8),
+					style::ConvertScale(10),
+					style::ConvertScale(10));
+				const auto &font = active ? st::semiboldFont : st::normalFont;
+				p.setFont(font);
+				p.setPen(active
+					? EnsureWcagAaBody(accent, blendedBg)
+					: st::windowFg->c);
+				const auto label = MonetContrastLevelName(lvl, isRu);
+				p.drawText(
+					chip->rect().adjusted(4, 0, -4, 0),
+					Qt::AlignCenter,
+					font->elided(label, std::max(1, chip->width() - 8)));
+			}, chip->lifetime());
+			contrastVar->changes() | rpl::on_next([=] {
+				chip->update();
+			}, chip->lifetime());
+			chip->setClickedCallback([=] {
+				*contrastVar = lvl;
+				SetMonetContrastLevel(lvl);
+			});
+		}
+
+		Ui::AddSkip(container);
+		const auto hexField = box->addRow(object_ptr<Ui::InputField>(
+			box,
+			st::defaultInputField,
+			rpl::single(isRu ? u"Свой HEX цвет (напр. #5B8FF9)"_q : u"Custom HEX color (e.g. #5B8FF9)"_q),
+			currentHex));
+		hexField->setMaxLength(9);
+		*hexFieldPtr = hexField;
+
+		Ui::AddSkip(container);
+		Ui::AddDividerText(
+			container,
+			tr::lng_exd_monet_color_about());
+
+		box->addLeftButton(rpl::single(isRu ? u"Как в теме"_q : u"Follow Theme"_q), [=] {
+			*selected = QString();
+			*paletteVar = int(MonetPaletteStyle::FollowTheme);
+			hexField->setText(QString());
+			Config::Instance().setString(u"md3_monet_color"_q, QString());
+			Config::Instance().setInt(
+				u"md3_monet_palette"_q,
+				int(MonetPaletteStyle::FollowTheme));
+			Config::Instance().setBool(u"md3_monet_dynamic"_q, true);
+			ScheduleMonetReapply();
+			box->closeBox();
+		});
+
+		box->addButton(rpl::single(isRu ? u"Применить"_q : u"Apply"_q), [=] {
+			auto raw = hexField->getLastText().trimmed();
+			if (!raw.isEmpty()) {
+				if (!raw.startsWith(QChar('#'))) {
+					raw.prepend(QChar('#'));
+				}
+				const auto c = QColor(raw);
+				if (c.isValid()) {
+					SetMonetColor(c.name().toUpper());
+				}
+			}
+			box->closeBox();
+		});
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
+void ShowIconPacksBox(not_null<Window::SessionController*> controller) {
+	const auto options = std::vector<QString>{
+		tr::lng_exd_icon_pack_default(tr::now),
+		tr::lng_exd_icon_pack_material(tr::now),
+	};
+	const auto raw = Config::Instance().valueOf(u"icon_pack"_q).toInt(0);
+	// Map legacy values (1..4) safely to Material (1).
+	const auto normalized = (raw != 0 || Bool(u"md3_icons"_q)) ? 1 : 0;
+	controller->show(Box([=](not_null<Ui::GenericBox*> choice) {
+		choice->setWidth(std::max(st::boxWideWidth, style::ConvertScale(480)));
+		SingleChoiceBox(choice, {
+			.title = tr::lng_exd_icon_packs(),
+			.options = options,
+			.initialSelection = normalized,
+			.callback = [=](int index) {
+				const auto material = (index != 0);
+				Config::Instance().setInt(u"icon_pack"_q, material ? 1 : 0);
+				Config::Instance().setBool(u"md3_icons"_q, material);
+				style::SetMd3Icons(Icons());
+				SyncUiStylePresetKey();
+				RepaintAll();
+			},
+		});
+	}));
+}
+
+void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		box->setTitle(rpl::single(isRu ? u"Liquid Glass — Эффекты стекла"_q : u"Liquid Glass Effects"_q));
+		const auto boxW = std::max(st::boxWideWidth, style::ConvertScale(540));
+		box->setWidth(boxW);
+		const auto content = box->verticalLayout();
+
+		// Live interactive preview banner.
+		Ui::AddSkip(content);
+		const auto preview = content->add(
+			object_ptr<Ui::FixedHeightWidget>(content, style::ConvertScale(148)),
+			style::margins(style::ConvertScale(16), 0, style::ConvertScale(16), style::ConvertScale(6)));
+		struct GlassPreviewCache {
+			QImage rawBackdrop;
+			QImage blurredBackdrop;
+			int blur = -1;
+			int vibrancy = -1;
+			int dpr = 0;
+			QSize size;
+		};
+		const auto cache = preview->lifetime().make_state<GlassPreviewCache>();
+		preview->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(preview);
+			auto hq = PainterHighQualityEnabler(p);
+			const auto w = preview->width();
+			const auto h = preview->height();
+			if (w <= 0 || h <= 0) {
+				return;
+			}
+			const auto st = CurrentLiquidGlassStyle();
+			const auto dpr = std::max(1, style::DevicePixelRatio());
+			const auto pixelSize = QSize(w * dpr, h * dpr);
+			if (cache->rawBackdrop.size() != pixelSize || cache->dpr != dpr) {
+				cache->rawBackdrop = QImage(pixelSize, QImage::Format_ARGB32_Premultiplied);
+				cache->rawBackdrop.setDevicePixelRatio(dpr);
+				cache->rawBackdrop.fill(Qt::transparent);
+				QPainter bp(&cache->rawBackdrop);
+				bp.setRenderHint(QPainter::Antialiasing, true);
+				QLinearGradient grad(0, 0, w, h);
+				grad.setColorAt(0.0, QColor(0x3B, 0x82, 0xF6));
+				grad.setColorAt(0.5, QColor(0x8B, 0x5C, 0xF6));
+				grad.setColorAt(1.0, QColor(0xEC, 0x48, 0x99));
+				bp.fillRect(0, 0, w, h, grad);
+				bp.setPen(Qt::NoPen);
+				bp.setBrush(QColor(0x34, 0xD3, 0x99, 200));
+				bp.drawEllipse(QPointF(w * 0.22, h * 0.35), h * 0.34, h * 0.34);
+				bp.setBrush(QColor(0xFB, 0xBF, 0x24, 210));
+				bp.drawEllipse(QPointF(w * 0.78, h * 0.68), h * 0.36, h * 0.36);
+				bp.setBrush(QColor(255, 255, 255, 90));
+				bp.drawRoundedRect(QRectF(w * 0.42, h * 0.14, w * 0.24, h * 0.72), 18, 18);
+				cache->dpr = dpr;
+				cache->blur = -1;
+			}
+			if (cache->blur != st.blur || cache->vibrancy != st.vibrancy || cache->size != QSize(w, h)) {
+				cache->blurredBackdrop = BlurBackdrop(cache->rawBackdrop, st.blur, st.vibrancy);
+				cache->blur = st.blur;
+				cache->vibrancy = st.vibrancy;
+				cache->size = QSize(w, h);
+			}
+			auto bgClip = QPainterPath();
+			bgClip.addRoundedRect(QRectF(0, 0, w, h), style::ConvertScale(18), style::ConvertScale(18));
+			p.save();
+			p.setClipPath(bgClip, Qt::IntersectClip);
+			p.drawImage(QRectF(0, 0, w, h), cache->rawBackdrop);
+
+			const auto cardRect = QRectF(
+				w * 0.10,
+				h * 0.18,
+				w * 0.80,
+				h * 0.64);
+			if (st.enabled) {
+				PaintLiquidGlass(
+					p,
+					cardRect,
+					style::ConvertScale(20),
+					st,
+					&cache->blurredBackdrop,
+					cardRect.toRect());
+			} else {
+				auto flat = st::windowBg->c;
+				flat.setAlpha(235);
+				p.setBrush(flat);
+				p.setPen(QPen(st::windowSubTextFg->c, 1.));
+				p.drawRoundedRect(cardRect, style::ConvertScale(20), style::ConvertScale(20));
+			}
+			p.restore();
+			p.setPen(st::windowFg->c);
+			p.setFont(st::semiboldFont);
+			p.drawText(
+				cardRect.adjusted(16, 12, -16, -24),
+				Qt::AlignLeft | Qt::AlignVCenter,
+				isRu ? u"Эффект Liquid Glass (живое превью)"_q : u"Liquid Glass Live Preview"_q);
+			p.setPen(st::windowSubTextFg->c);
+			p.setFont(st::normalFont);
+			p.drawText(
+				cardRect.adjusted(16, 30, -16, -8),
+				Qt::AlignLeft | Qt::AlignVCenter,
+				isRu
+					? QString(u"Прозрачность %1% • Размытие %2 • Преломление %3%"_q)
+						.arg(st.opacity)
+						.arg(st.blur)
+						.arg(st.refraction)
+					: QString(u"Opacity %1% • Blur %2 • Refraction %3%"_q)
+						.arg(st.opacity)
+						.arg(st.blur)
+						.arg(st.refraction));
+		}, preview->lifetime());
+
+		const auto resetting = preview->lifetime().make_state<bool>(false);
+		const auto repaintPending = preview->lifetime().make_state<bool>(false);
+		Config::Instance().changes() | rpl::filter([](const QString &key) {
+			return key.startsWith(u"glass_"_q);
+		}) | rpl::on_next([=] {
+			if (*resetting || *repaintPending) {
+				return;
+			}
+			*repaintPending = true;
+			crl::on_main(preview, [=] {
+				*repaintPending = false;
+				preview->update();
+				RepaintAll();
+			});
+		}, preview->lifetime());
+
+		AddOption(
+			content,
+			rpl::single(isRu ? u"Включить Liquid Glass"_q : u"Enable Liquid Glass"_q),
+			u"glass_enabled"_q,
+			[=](bool) { SyncUiStylePresetKey(); });
+
+		Ui::AddSubsectionTitle(
+			content,
+			rpl::single(isRu ? u"Оптические параметры"_q : u"Optical Properties"_q));
+
+		const auto addIntSlider = [&](
+				const QString &key,
+				const QString &labelText,
+				int minVal,
+				int maxVal,
+				Fn<QString(int)> fmt,
+				Fn<void(int)> extraSync = nullptr) {
+			const auto row = content->add(
+				object_ptr<Ui::VerticalLayout>(content));
+			auto sliderWithLabel = Settings::MakeSliderWithLabel(
+				row,
+				st::settingsScale,
+				st::settingsScaleLabel,
+				st::normalFont->spacew * 2,
+				st::settingsScaleLabel.style.font->width(fmt(maxVal)),
+				true);
+			const auto titleLbl = row->add(
+				object_ptr<Ui::FlatLabel>(
+					row,
+					rpl::single(labelText),
+					st::defaultFlatLabel),
+				QMargins(st::boxRowPadding.left(), style::ConvertScale(6), st::boxRowPadding.right(), 0));
+			titleLbl->setAttribute(Qt::WA_TransparentForMouseEvents);
+			row->add(
+				std::move(sliderWithLabel.widget),
+				st::settingsBigScalePadding);
+			const auto slider = sliderWithLabel.slider;
+			const auto valLabel = sliderWithLabel.label;
+			slider->setMaterialStyle(Sliders());
+			const auto steps = maxVal - minVal + 1;
+			const auto cur = ClampedConfigInt(key, minVal, minVal, maxVal);
+			valLabel->setText(fmt(cur));
+			const auto applyVal = [=](int v) {
+				valLabel->setText(fmt(v));
+				if (ClampedConfigInt(key, minVal, minVal, maxVal) != v) {
+					Config::Instance().setInt(key, v);
+				}
+				if (extraSync) {
+					extraSync(v);
+				}
+			};
+			slider->setPseudoDiscrete(
+				steps,
+				[=](int idx) { return minVal + idx; },
+				cur,
+				applyVal,
+				applyVal);
+		};
+
+		addIntSlider(
+			u"glass_opacity"_q,
+			isRu ? u"Прозрачность стекла"_q : u"Glass Opacity"_q,
+			10,
+			95,
+			[](int v) { return QString::number(v) + u"%"_q; },
+			[](int v) { Config::Instance().setInt(u"glass_messages_opacity"_q, v); });
+		addIntSlider(
+			u"glass_blur"_q,
+			isRu ? u"Сила размытия фона"_q : u"Backdrop Blur Radius"_q,
+			0,
+			40,
+			[](int v) { return QString::number(v) + u" px"_q; });
+		addIntSlider(
+			u"glass_refraction"_q,
+			isRu ? u"Преломление по краям"_q : u"Edge Refraction"_q,
+			0,
+			100,
+			[](int v) { return QString::number(v) + u"%"_q; });
+		addIntSlider(
+			u"glass_index"_q,
+			isRu ? u"Коэффициент преломления (IOR)"_q : u"Refractive Index (IOR)"_q,
+			10,
+			25,
+			[](int v) { return QString::number(v / 10.0, 'f', 1); });
+		addIntSlider(
+			u"glass_dispersion"_q,
+			isRu ? u"Хроматическая дисперсия"_q : u"Chromatic Dispersion"_q,
+			0,
+			100,
+			[](int v) { return QString::number(v) + u"%"_q; });
+		addIntSlider(
+			u"glass_rim"_q,
+			isRu ? u"Свечение грани (Rim)"_q : u"Specular Rim Highlight"_q,
+			0,
+			100,
+			[](int v) { return QString::number(v) + u"%"_q; },
+			[](int v) { Config::Instance().setBool(u"glass_messages_stroke"_q, v > 0); });
+		addIntSlider(
+			u"glass_highlight"_q,
+			isRu ? u"Блик поверхности"_q : u"Surface Specular Sheen"_q,
+			0,
+			100,
+			[](int v) { return QString::number(v) + u"%"_q; });
+		addIntSlider(
+			u"glass_shadow"_q,
+			isRu ? u"Мягкая тень"_q : u"Drop Shadow"_q,
+			0,
+			100,
+			[](int v) { return QString::number(v) + u"%"_q; });
+		addIntSlider(
+			u"glass_vibrancy"_q,
+			isRu ? u"Насыщенность фона (Vibrancy)"_q : u"Backdrop Vibrancy"_q,
+			0,
+			100,
+			[](int v) { return QString::number(v) + u"%"_q; });
+		addIntSlider(
+			u"glass_tint_amount"_q,
+			isRu ? u"Сила оттенка (Tint)"_q : u"Tint Overlay Strength"_q,
+			0,
+			80,
+			[](int v) { return QString::number(v) + u"%"_q; });
+
+		Ui::AddSkip(content);
+		Ui::AddSubsectionTitle(
+			content,
+			rpl::single(isRu ? u"Оттенок стекла (Tint)"_q : u"Glass Tint Color"_q));
+		const struct TintSwatch { QString label; QString hex; QColor color; } swatches[] = {
+			{ isRu ? u"Тема"_q : u"Theme"_q, QString(), st::windowBgActive->c },
+			{ isRu ? u"Лёд"_q : u"Ice"_q, u"#38BDF8"_q, QColor(0x38, 0xBD, 0xF8) },
+			{ isRu ? u"Фиолет"_q : u"Violet"_q, u"#A78BFA"_q, QColor(0xA7, 0x8B, 0xFA) },
+			{ isRu ? u"Мята"_q : u"Mint"_q, u"#34D399"_q, QColor(0x34, 0xD3, 0x99) },
+			{ isRu ? u"Персик"_q : u"Peach"_q, u"#FB923C"_q, QColor(0xFB, 0x92, 0x3C) },
+			{ isRu ? u"Роза"_q : u"Rose"_q, u"#FB7185"_q, QColor(0xFB, 0x71, 0x85) },
+			{ isRu ? u"Белый"_q : u"Frost"_q, u"#FFFFFF"_q, QColor(0xFF, 0xFF, 0xFF) },
+		};
+		const auto tintRow = content->add(
+			object_ptr<Ui::FixedHeightWidget>(content, style::ConvertScale(54)),
+			style::margins(style::ConvertScale(16), style::ConvertScale(4), style::ConvertScale(16), style::ConvertScale(4)));
+		const auto tintVar = box->lifetime().make_state<rpl::variable<QString>>(
+			String(u"glass_tint_color"_q).toUpper());
+		const auto sCount = int(std::size(swatches));
+		const auto sGap = style::ConvertScale(6);
+		const auto sH = style::ConvertScale(52);
+		for (auto i = 0; i != sCount; ++i) {
+			const auto sw = swatches[i];
+			const auto b = Ui::CreateChild<Ui::AbstractButton>(tintRow);
+			tintRow->sizeValue() | rpl::on_next([=](QSize size) {
+				const auto swW = std::max(
+					1,
+					(size.width() - (sCount - 1) * sGap) / sCount);
+				b->setGeometry(i * (swW + sGap), 0, swW, sH);
+			}, b->lifetime());
+			b->paintRequest() | rpl::on_next([=] {
+				auto p = QPainter(b);
+				auto hq = PainterHighQualityEnabler(p);
+				const auto active = (tintVar->current() == sw.hex.toUpper());
+				auto bg = st::windowFg->c;
+				bg.setAlphaF(active ? 0.14 : 0.04);
+				p.setBrush(bg);
+				p.setPen(active ? QPen(st::windowBgActive->c, 1.5) : Qt::NoPen);
+				p.drawRoundedRect(QRectF(b->rect()).adjusted(0.8, 0.8, -0.8, -0.8), 10, 10);
+				p.setPen(QPen(st::windowSubTextFg->c, 0.8));
+				p.setBrush(sw.color);
+				const auto d = style::ConvertScale(20);
+				p.drawEllipse((b->width() - d) / 2, style::ConvertScale(6), d, d);
+				p.setPen(st::windowFg->c);
+				p.setFont(st::normalFont);
+				const auto labelW = std::max(1, b->width() - 4);
+				p.drawText(
+					QRect(2, style::ConvertScale(28), labelW, style::ConvertScale(20)),
+					Qt::AlignCenter,
+					st::normalFont->elided(sw.label, labelW));
+			}, b->lifetime());
+			tintVar->changes() | rpl::on_next([=] { b->update(); }, b->lifetime());
+			b->setClickedCallback([=] {
+				*tintVar = sw.hex.toUpper();
+				Config::Instance().setString(u"glass_tint_color"_q, sw.hex);
+			});
+		}
+
+		Ui::AddSkip(content);
+		Ui::AddSubsectionTitle(
+			content,
+			rpl::single(isRu ? u"Где применять Liquid Glass"_q : u"Where to Apply Liquid Glass"_q));
+		AddOption(content, rpl::single(isRu ? u"Пузыри сообщений в чатах"_q : u"Chat Message Bubbles"_q), u"glass_messages"_q, [=](bool) { SyncUiStylePresetKey(); });
+		AddOption(content, rpl::single(isRu ? u"Полноэкранный плеер и панели"_q : u"Full Music Player & Cards"_q), u"glass_player"_q, [=](bool) { SyncUiStylePresetKey(); });
+		AddOption(content, rpl::single(isRu ? u"Элементы управления MD3"_q : u"MD3 Switches & Sliders"_q), u"glass_controls"_q, [=](bool) { SyncUiStylePresetKey(); });
+		Ui::AddSkip(content);
+
+		box->addLeftButton(rpl::single(isRu ? u"Сбросить"_q : u"Reset"_q), [=] {
+			*resetting = true;
+			auto &cfg = Config::Instance();
+			cfg.setBool(u"glass_enabled"_q, false);
+			cfg.setInt(u"glass_opacity"_q, 65);
+			cfg.setInt(u"glass_messages_opacity"_q, 65);
+			cfg.setInt(u"glass_blur"_q, 16);
+			cfg.setInt(u"glass_refraction"_q, 35);
+			cfg.setInt(u"glass_index"_q, 15);
+			cfg.setInt(u"glass_dispersion"_q, 25);
+			cfg.setInt(u"glass_rim"_q, 45);
+			cfg.setBool(u"glass_messages_stroke"_q, true);
+			cfg.setInt(u"glass_highlight"_q, 40);
+			cfg.setInt(u"glass_shadow"_q, 30);
+			cfg.setInt(u"glass_vibrancy"_q, 50);
+			cfg.setString(u"glass_tint_color"_q, QString());
+			cfg.setInt(u"glass_tint_amount"_q, 15);
+			cfg.setBool(u"glass_messages"_q, false);
+			cfg.setBool(u"glass_player"_q, true);
+			cfg.setBool(u"glass_controls"_q, true);
+			SyncUiStylePresetKey();
+			*resetting = false;
+			RepaintAll();
+			box->closeBox();
+			ShowLiquidGlassBox(controller);
+		});
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 		box->setTitle(tr::lng_exd_md3_title());
-		box->setWidth(st::boxWideWidth);
+		box->setWidth(std::max(st::boxWideWidth, style::ConvertScale(540)));
 		const auto content = box->verticalLayout();
 		const auto restart = box->lifetime().make_state<bool>(false);
 		const auto state = box->lifetime().make_state<PreviewState>(
@@ -346,9 +2877,29 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		};
 
 		Ui::AddSkip(content);
-		AddOption(content, tr::lng_exd_md3_title(), u"md3"_q, [=](bool) {
+		Settings::AddButtonWithLabel(
+			content,
+			rpl::single(isRu ? u"Пресет оформления"_q : u"UI Style Preset"_q),
+			rpl::single(UiStylePresetName(CurrentUiStylePreset(), isRu))
+				| rpl::then(Config::Instance().changes() | rpl::map([=](const QString &) {
+					return UiStylePresetName(CurrentUiStylePreset(), isRu);
+				})),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			ShowUiStylePresetBox(controller);
+		});
+		AddOption(content, tr::lng_exd_md3_title(), u"md3"_q, [=](bool on) {
+			style::SetMd3(on, on ? 1 : 0, false);
+			style::SetMd3Grouped(on && Bool(u"md3_grouped"_q));
+			style::SetMd3Icons(Icons());
+			style::SetMd3Floating(on && Bool(u"md3_floating_field"_q));
+			anim::SetExpressive(on && Bool(u"md3_expressive"_q));
+			Ui::SetMaterialSwitches(on && Bool(u"md3_switches"_q));
+			Ui::SetMutedSwitches(on && Bool(u"md3_switches_muted"_q));
+			SyncUiStylePresetKey();
 			*restart = true;
 			refresh();
+			RepaintAll();
 		});
 		Ui::AddSkip(content);
 		Ui::AddDividerText(content, tr::lng_exd_md3_about());
@@ -362,23 +2913,23 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		};
 		const auto fontLabel = content->lifetime().make_state<
 			rpl::variable<QString>>(fontName());
-		const auto font = Settings::AddButtonWithLabel(
+		Settings::AddButtonWithLabel(
 			content,
 			tr::lng_exd_md3_font(),
 			fontLabel->value(),
-			st::settingsButtonNoIcon);
-		font->setProperty("exdMd3Key", u"font"_q);
-		font->setClickedCallback([=] {
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
 			const auto options = std::vector<QString>{
 				QString::fromLatin1(kGoogleSans),
 				tr::lng_exd_md3_font_telegram(tr::now),
 			};
+			const auto weakBox = base::make_weak(box.get());
 			controller->show(Box([=](not_null<Ui::GenericBox*> choice) {
 				SingleChoiceBox(choice, {
 					.title = tr::lng_exd_md3_font(),
 					.options = options,
 					.initialSelection = Bool(u"md3_google_sans"_q) ? 0 : 1,
-					.callback = [=](int index) {
+					.callback = crl::guard(weakBox, [=](int index) {
 						const auto google = (index == 0);
 						if (google != Bool(u"md3_google_sans"_q)) {
 							Config::Instance().setBool(
@@ -387,7 +2938,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 							*fontLabel = fontName();
 							*restart = true;
 						}
-					},
+					}),
 				});
 			}));
 		});
@@ -401,7 +2952,6 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				content,
 				cardHeight + labelSkip + labelHeight + style::ConvertScale(6)),
 			st::boxRowPadding);
-		picker->setProperty("exdMd3Key", u"icons"_q);
 		const auto selected = picker->lifetime().make_state<
 			rpl::variable<bool>>(Bool(u"md3_icons"_q));
 		for (auto i = 0; i != 2; ++i) {
@@ -470,6 +3020,9 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				}
 				*selected = md3;
 				Config::Instance().setBool(u"md3_icons"_q, md3);
+				Config::Instance().setInt(u"icon_pack"_q, md3 ? 1 : 0);
+				style::SetMd3Icons(Icons());
+				SyncUiStylePresetKey();
 				*restart = true;
 			});
 		}
@@ -517,38 +3070,101 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		Ui::AddSubsectionTitle(content, tr::lng_exd_md3_controls());
 		AddOption(
 			content,
-			tr::lng_exd_md3_switches(),
+			tr::lng_extera_md3_switches(),
 			u"md3_switches"_q,
-			[=](bool) { RepaintAll(); });
+			[=](bool value) {
+				Ui::SetMaterialSwitches(Enabled() && value);
+				SyncUiStylePresetKey();
+				RepaintAll();
+			});
 		AddOption(
 			content,
 			tr::lng_exd_md3_switches_muted(),
 			u"md3_switches_muted"_q,
-			[=](bool) { RepaintAll(); });
+			[=](bool value) {
+				Ui::SetMutedSwitches(Enabled() && value);
+				SyncUiStylePresetKey();
+				RepaintAll();
+			});
 		AddOption(
 			content,
-			tr::lng_exd_md3_sliders(),
+			tr::lng_extera_md3_sliders(),
 			u"md3_sliders"_q,
-			[=](bool) { RepaintAll(); });
+			[=](bool) {
+				SyncUiStylePresetKey();
+				RepaintAll();
+			});
 		Ui::AddSkip(content);
 
-		for (const auto child : content->findChildren<QWidget*>()) {
-			const auto key = child->property("exdMd3Key").toString();
-			if (!key.isEmpty()) {
-				auto id = key;
-				if (id.startsWith(u"md3_"_q)) {
-					id = id.mid(4);
-				}
-				controller->checkHighlightControl(
-					u"exd/md3/"_q + id,
-					child);
-			}
-		}
+		Ui::AddSubsectionTitle(content, tr::lng_exd_monet_dynamic());
+		AddOption(
+			content,
+			tr::lng_exd_monet_dynamic(),
+			u"md3_monet_dynamic"_q,
+			[=](bool) { ScheduleMonetReapply(); });
+		Settings::AddButtonWithLabel(
+			content,
+			tr::lng_exd_monet_color(),
+			Config::Instance().stringChanges(
+				u"md3_monet_color"_q
+			) | rpl::map([=](const QString &c) {
+				return c.isEmpty()
+					? (isRu ? u"Как в теме"_q : u"System Accent"_q)
+					: c;
+			}),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			ShowMonetColorBox(controller);
+		});
+		Settings::AddButtonWithLabel(
+			content,
+			rpl::single(isRu ? u"Стиль палитры Monet"_q : u"Monet Palette Style"_q),
+			Config::Instance().intChanges(
+				u"md3_monet_palette"_q
+			) | rpl::map([=](int styleId) {
+				return MonetPaletteName(styleId, isRu);
+			}),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			ShowMonetColorBox(controller);
+		});
+		Settings::AddButtonWithLabel(
+			content,
+			rpl::single(isRu ? u"Liquid Glass (стекло и размытие)"_q : u"Liquid Glass (Blur & Refraction)"_q),
+			Config::Instance().boolChanges(
+				u"glass_enabled"_q
+			) | rpl::map([=](bool on) {
+				return on
+					? (isRu ? u"Вкл"_q : u"On"_q)
+					: (isRu ? u"Выкл"_q : u"Off"_q);
+			}),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			ShowLiquidGlassBox(controller);
+		});
+		Settings::AddButtonWithLabel(
+			content,
+			tr::lng_exd_icon_packs(),
+			Config::Instance().intChanges(
+				u"icon_pack"_q
+			) | rpl::map([](int pack) {
+				return (pack != 0)
+					? tr::lng_exd_icon_pack_material(tr::now)
+					: tr::lng_exd_icon_pack_default(tr::now);
+			}),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			ShowIconPacksBox(controller);
+		});
+		Ui::AddSkip(content);
 
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+		const auto weakController = base::make_weak(controller);
 		box->boxClosing() | rpl::on_next([=] {
 			if (*restart) {
-				RequestRestart(controller);
+				if (const auto strong = weakController.get()) {
+					RequestRestart(strong);
+				}
 			}
 		}, box->lifetime());
 	}));
@@ -565,11 +3181,8 @@ bool ShowIntroIfNeeded(not_null<Window::SessionController*> controller) {
 			.confirmed = [](Fn<void()> close) { close(); },
 			.cancelled = [](Fn<void()> close) {
 				close();
-				if (Enabled()) {
-					Config::Instance().setBool(u"md3"_q, false);
-					Config::Instance().saveNow();
-					Core::Restart();
-				}
+				ApplyUiStylePreset(UiStylePreset::Classic);
+				Config::Instance().saveNow();
 			},
 			.confirmText = tr::lng_exd_md3_intro_keep(),
 			.cancelText = tr::lng_exd_md3_intro_revert(),

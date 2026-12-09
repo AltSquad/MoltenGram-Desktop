@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "base/options.h"
 #include "mtproto/session_private.h"
+
+#include "exd/molten_device_spoof.h"
 #include "exd/exd_update.h"
 
 #include "core/version.h"

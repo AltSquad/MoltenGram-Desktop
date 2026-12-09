@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_authorizations.h"
 
+#include "exd/molten_device_spoof.h"
+
 #include "apiwrap.h"
 #include "base/unixtime.h"
 #include "core/application.h"
@@ -43,7 +45,7 @@ Authorizations::Entry ParseEntry(const MTPDauthorization &data) {
 		|| isTest;
 
 	const auto appName = isDesktop
-		? u"Telegram Desktop%1"_q.arg(isTest ? " (GitHub)" : QString())
+		? u"MoltenGram Desktop%1"_q.arg(isTest ? " (GitHub)" : QString())
 		: qs(data.vapp_name());// + u" for "_q + qs(d.vplatform());
 	const auto appVer = [&] {
 		const auto version = qs(data.vapp_version());
@@ -65,7 +67,7 @@ Authorizations::Entry ParseEntry(const MTPDauthorization &data) {
 		: Core::App().settings().deviceModel();
 
 	const auto country = qs(data.vcountry());
-	//const auto platform = qs(data.vplatform());
+	//const auto platform = result.hash ? qs(data.vplatform()) : Exd::DeviceSpoof::ApplyPlatform(qs(data.vplatform()));
 	//const auto &countries = countriesByISO2();
 	//const auto j = countries.constFind(country);
 	//if (j != countries.cend()) {

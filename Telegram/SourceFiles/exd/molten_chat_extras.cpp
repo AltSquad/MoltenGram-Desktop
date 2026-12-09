@@ -1,0 +1,1430 @@
+/*
+This file is part of MoltenGram Desktop,
+based on Telegram Desktop and exteraGram.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "exd/molten_chat_extras.h"
+
+#include "apiwrap.h"
+#include "api/api_common.h"
+#include "base/unixtime.h"
+#include "boxes/translate_box.h"
+#include "core/application.h"
+#include "data/data_message_reaction_id.h"
+#include "data/data_peer.h"
+#include "data/data_session.h"
+#include "data/data_types.h"
+#include "data/data_user.h"
+#include "exd/exd_config.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/history_item_components.h"
+#include "history/history_item_helpers.h"
+#include "history/view/history_view_element.h"
+#include "lang/lang_keys.h"
+#include "main/main_account.h"
+#include "main/main_domain.h"
+#include "main/main_session.h"
+#include "styles/style_boxes.h"
+#include "styles/style_chat.h"
+#include "styles/style_layers.h"
+#include "styles/style_settings.h"
+#include "ui/effects/animations.h"
+#include "ui/effects/reaction_fly_animation.h"
+#include "ui/layers/generic_box.h"
+#include "ui/painter.h"
+#include "ui/power_saving.h"
+#include "ui/rp_widget.h"
+#include "ui/style/style_core.h"
+#include "ui/text/text_entity.h"
+#include "ui/vertical_list.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/labels.h"
+#include "ui/wrap/slide_wrap.h"
+#include "ui/wrap/vertical_layout.h"
+#include "window/window_peer_menu.h"
+#include "window/window_session_controller.h"
+
+#include <QtCore/QCoreApplication>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtCore/QPointer>
+#include <QtCore/QSaveFile>
+#include <QtCore/QStandardPaths>
+#include <QtCore/QTimer>
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QMouseEvent>
+
+#include <algorithm>
+#include <list>
+#include <map>
+#include <tuple>
+
+namespace Exd::ChatExtras {
+namespace {
+
+const auto kDoubleTapEnabledKey = u"molten_doubletap_enabled"_q;
+const auto kDoubleTapIncomingKey = u"molten_doubletap_action"_q;
+const auto kDoubleTapOutgoingKey = u"molten_doubletap_action_out"_q;
+const auto kDoubleTapReactionKey = u"molten_doubletap_reaction"_q;
+const auto kLegacyDoubleClickIncomingKey = u"double_click_incoming"_q;
+const auto kLegacyDoubleClickOutgoingKey = u"double_click_outgoing"_q;
+const auto kDeleteAnimationStyleKey = u"delete_animation_style"_q;
+const auto kDeletedReplyQuoteKey = u"molten_deleted_reply_quote"_q;
+const auto kReplyToDeletedAsQuoteKey = u"molten_reply_to_deleted_as_quote"_q;
+
+constexpr auto kMaxRetainedQuotesMemory = size_t(3000);
+constexpr auto kQuoteSaveDelayMs = crl::time(2000);
+constexpr auto kMaxDeleteOverlays = 4;
+constexpr auto kMaxDeleteBatchCount = 10;
+constexpr auto kDeleteBatchWindowMs = crl::time(150);
+constexpr auto kDeleteBurstWindowMs = crl::time(120);
+
+[[nodiscard]] uint64 ActiveAccountId() {
+	if (!Core::IsAppLaunched() || Core::Quitting()) {
+		return 0;
+	}
+	const auto &domain = Core::App().domain();
+	if (!domain.started()) {
+		return 0;
+	}
+	if (const auto session = domain.active().maybeSession()) {
+		return session->userId().bare;
+	}
+	return 0;
+}
+
+[[nodiscard]] uint64 ResolveAccountId(uint64 explicitAccountId) {
+	return explicitAccountId ? explicitAccountId : ActiveAccountId();
+}
+
+struct DeleteBurstState {
+	crl::time lastBatchTime = 0;
+	int lastBatchCount = 0;
+	crl::time burstStart = 0;
+	int burstCount = 0;
+	int activeOverlays = 0;
+};
+
+[[nodiscard]] DeleteBurstState &BurstState() {
+	static auto state = DeleteBurstState();
+	return state;
+}
+
+class DeleteAnimationOverlay final : public Ui::RpWidget {
+public:
+	DeleteAnimationOverlay(
+		not_null<QWidget*> parent,
+		QPixmap snapshot,
+		QRect geometry,
+		int animStyle)
+	: Ui::RpWidget(parent.get())
+	, _snapshot(std::move(snapshot))
+	, _style(animStyle)
+	, _drift((animStyle == 2) ? style::ConvertScale(14) : 0) {
+		++BurstState().activeOverlays;
+		setAttribute(Qt::WA_TransparentForMouseEvents, true);
+		setAttribute(Qt::WA_TranslucentBackground, true);
+		setAttribute(Qt::WA_NoSystemBackground, true);
+		setAttribute(Qt::WA_OpaquePaintEvent, false);
+		setFocusPolicy(Qt::NoFocus);
+
+		if (_style == 2 && _drift > 0) {
+			setGeometry(geometry.adjusted(0, -_drift, 0, 0));
+			_snapshotTop = _drift;
+		} else {
+			setGeometry(geometry);
+		}
+		show();
+		raise();
+
+		const auto duration = (_style == 2) ? crl::time(260) : crl::time(220);
+		const auto weak = QPointer<DeleteAnimationOverlay>(this);
+		_anim.start([weak] {
+			if (!weak) {
+				return;
+			}
+			weak->update();
+			if (!weak->_anim.animating()) {
+				weak->finish();
+			}
+		}, 0., 1., duration);
+
+		QTimer::singleShot(int(duration) + 250, this, [weak] {
+			if (weak) {
+				weak->finish();
+			}
+		});
+	}
+
+	~DeleteAnimationOverlay() override {
+		_anim.stop();
+		auto &active = BurstState().activeOverlays;
+		if (active > 0) {
+			--active;
+		}
+	}
+
+protected:
+	void paintEvent(QPaintEvent *e) override {
+		if (_snapshot.isNull() || _finishing) {
+			return;
+		}
+		const auto t = std::clamp(_anim.value(1.), 0., 1.);
+		const auto inv = 1.0 - t;
+		auto p = QPainter(this);
+		p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+		if (_style == 2) {
+			// Dissolve: smooth fade with subtle upward drift.
+			const auto eased = 1.0 - inv * inv;
+			p.setOpacity(std::clamp(1.0 - eased, 0.0, 1.0));
+			const auto dy = -double(_drift) * eased;
+			p.drawPixmap(QPointF(0.0, double(_snapshotTop) + dy), _snapshot);
+		} else {
+			// MD3 Spring: expressive scale-down + fade.
+			const auto eased = 1.0 - inv * inv * inv;
+			const auto scale = 1.0 - 0.14 * eased;
+			p.setOpacity(std::clamp(1.0 - (0.75 * t + 0.25 * t * t), 0.0, 1.0));
+			const auto cx = width() / 2.0;
+			const auto cy = height() / 2.0;
+			p.translate(cx, cy);
+			p.scale(scale, scale);
+			p.translate(-cx, -cy);
+			p.drawPixmap(QPointF(0.0, 0.0), _snapshot);
+		}
+	}
+
+private:
+	void finish() {
+		if (_finishing) {
+			return;
+		}
+		_finishing = true;
+		_anim.stop();
+		hide();
+		deleteLater();
+	}
+
+	QPixmap _snapshot;
+	int _style = 1;
+	int _drift = 0;
+	int _snapshotTop = 0;
+	Ui::Animations::Simple _anim;
+	bool _finishing = false;
+};
+
+struct QuoteKey {
+	uint64 accountId = 0;
+	FullMsgId fullId;
+
+	friend bool operator<(const QuoteKey &a, const QuoteKey &b) noexcept {
+		return std::tie(a.accountId, a.fullId)
+			< std::tie(b.accountId, b.fullId);
+	}
+};
+
+class QuoteStore final {
+public:
+	static QuoteStore &Instance() {
+		static auto *store = new QuoteStore();
+		return *store;
+	}
+
+	void retain(
+			uint64 accountId,
+			FullMsgId id,
+			const QString &authorName,
+			const QString &text,
+			TimeId date) {
+		const auto trimmedAuthor = authorName.trimmed();
+		const auto trimmedText = text.trimmed();
+		if (!id.msg || (trimmedAuthor.isEmpty() && trimmedText.isEmpty())) {
+			return;
+		}
+		ensureLoaded();
+		const auto key = QuoteKey{ ResolveAccountId(accountId), id };
+		if (const auto it = _index.find(key); it != _index.end()) {
+			auto entryIt = it->second;
+			entryIt->lastUsed = ++_seq;
+			if (entryIt != _lru.begin()) {
+				_lru.splice(_lru.begin(), _lru, entryIt);
+			}
+			if (entryIt->quote.authorName == trimmedAuthor
+				&& entryIt->quote.text == trimmedText
+				&& entryIt->quote.date == date) {
+				return;
+			}
+			entryIt->quote.authorName = trimmedAuthor;
+			entryIt->quote.text = trimmedText;
+			entryIt->quote.date = date;
+			markDirty();
+			return;
+		}
+
+		_lru.push_front(Entry{
+			.key = key,
+			.quote = RetainedQuote{
+				.fullId = id,
+				.authorName = trimmedAuthor,
+				.text = trimmedText,
+				.date = date,
+			},
+			.lastUsed = ++_seq,
+		});
+		_index.emplace(key, _lru.begin());
+		evictIfNeeded();
+		markDirty();
+	}
+
+	[[nodiscard]] std::optional<RetainedQuote> find(
+			uint64 accountId,
+			FullMsgId id) {
+		if (!id.msg) {
+			return std::nullopt;
+		}
+		ensureLoaded();
+		const auto effective = ResolveAccountId(accountId);
+		auto it = _index.find(QuoteKey{ effective, id });
+		if (it == _index.end() && effective != 0) {
+			// Backwards-compat read for pre-migration unpartitioned quotes.
+			it = _index.find(QuoteKey{ 0, id });
+		}
+		if (it == _index.end()) {
+			return std::nullopt;
+		}
+		auto entryIt = it->second;
+		entryIt->lastUsed = ++_seq;
+		if (entryIt != _lru.begin()) {
+			_lru.splice(_lru.begin(), _lru, entryIt);
+		}
+		return entryIt->quote;
+	}
+
+	[[nodiscard]] std::optional<RetainedQuote> find(
+			uint64 accountId,
+			PeerId peerId,
+			MsgId msgId) {
+		return find(accountId, FullMsgId(peerId, msgId));
+	}
+
+	void clear(uint64 accountId) {
+		ensureLoaded();
+		auto removed = false;
+		if (accountId == 0) {
+			removed = !_lru.empty();
+			_index.clear();
+			_lru.clear();
+		} else {
+			for (auto it = _lru.begin(); it != _lru.end();) {
+				if (it->key.accountId == accountId) {
+					_index.erase(it->key);
+					it = _lru.erase(it);
+					removed = true;
+				} else {
+					++it;
+				}
+			}
+		}
+		if (removed) {
+			_dirty = true;
+			saveNow();
+		}
+	}
+
+	[[nodiscard]] size_t count(uint64 accountId) {
+		ensureLoaded();
+		if (accountId == 0) {
+			return _lru.size();
+		}
+		size_t total = 0;
+		for (const auto &entry : _lru) {
+			if (entry.key.accountId == accountId) {
+				++total;
+			}
+		}
+		return total;
+	}
+
+	void saveNow() {
+		_saveTimer.cancel();
+		if (!_dirty) {
+			return;
+		}
+		saveToFile();
+	}
+
+private:
+	struct Entry {
+		QuoteKey key;
+		RetainedQuote quote;
+		uint64 lastUsed = 0;
+	};
+
+	QuoteStore() {
+		_saveTimer.setCallback([this] { saveNow(); });
+		qAddPostRoutine([] {
+			if (QCoreApplication::instance()) {
+				QuoteStore::Instance().saveNow();
+			}
+		});
+	}
+
+	void markDirty() {
+		_dirty = true;
+		if (QCoreApplication::instance() && !_saveTimer.isActive()) {
+			_saveTimer.callOnce(kQuoteSaveDelayMs);
+		}
+	}
+
+	void evictIfNeeded() {
+		while (_lru.size() > kMaxRetainedQuotesMemory) {
+			_index.erase(_lru.back().key);
+			_lru.pop_back();
+		}
+	}
+
+	void ensureLoaded() {
+		if (_loaded) {
+			return;
+		}
+		_loaded = true;
+		loadFromFile();
+	}
+
+	void loadFromFile() {
+		QFile file(storagePath());
+		if (!file.open(QIODevice::ReadOnly)) {
+			return;
+		}
+		const auto doc = QJsonDocument::fromJson(file.readAll());
+		if (!doc.isArray()) {
+			return;
+		}
+		struct LoadedItem {
+			QuoteKey key;
+			RetainedQuote quote;
+			uint64 lastUsed = 0;
+			size_t order = 0;
+		};
+		auto loaded = std::vector<LoadedItem>();
+		const auto arr = doc.array();
+		loaded.reserve(size_t(arr.size()));
+		size_t idx = 0;
+		for (const auto &item : arr) {
+			if (!item.isObject()) {
+				continue;
+			}
+			const auto obj = item.toObject();
+			const auto accountId = obj.value(u"accountId"_q).toString().toULongLong();
+			const auto peerId = PeerId(obj.value(u"peerId"_q).toString().toULongLong());
+			const auto msgId = MsgId(obj.value(u"msgId"_q).toInteger());
+			const auto author = obj.value(u"author"_q).toString();
+			const auto text = obj.value(u"text"_q).toString();
+			const auto date = TimeId(obj.value(u"date"_q).toInteger());
+			const auto lastUsedVal = obj.value(u"lastUsed"_q).toInteger();
+			const auto lastUsed = (lastUsedVal > 0) ? uint64(lastUsedVal) : uint64(0);
+			if (msgId) {
+				const auto id = FullMsgId(peerId, msgId);
+				loaded.push_back(LoadedItem{
+					.key = QuoteKey{ accountId, id },
+					.quote = RetainedQuote{
+						.fullId = id,
+						.authorName = author,
+						.text = text,
+						.date = date,
+					},
+					.lastUsed = lastUsed,
+					.order = idx++,
+				});
+			}
+		}
+		std::stable_sort(loaded.begin(), loaded.end(), [](const LoadedItem &a, const LoadedItem &b) {
+			if (a.lastUsed != b.lastUsed) {
+				return a.lastUsed > b.lastUsed;
+			}
+			return a.order < b.order;
+		});
+		for (auto &entry : loaded) {
+			if (_lru.size() >= kMaxRetainedQuotesMemory) {
+				break;
+			}
+			if (_index.find(entry.key) != _index.end()) {
+				continue;
+			}
+			if (entry.lastUsed > _seq) {
+				_seq = entry.lastUsed;
+			}
+			_lru.push_back(Entry{
+				.key = entry.key,
+				.quote = std::move(entry.quote),
+				.lastUsed = entry.lastUsed,
+			});
+			_index.emplace(entry.key, std::prev(_lru.end()));
+		}
+	}
+
+	void saveToFile() {
+		if (!_dirty) {
+			return;
+		}
+		QJsonArray arr;
+		for (const auto &entry : _lru) {
+			QJsonObject obj;
+			if (entry.key.accountId != 0) {
+				obj[u"accountId"_q] = QString::number(entry.key.accountId);
+			}
+			obj[u"peerId"_q] = QString::number(entry.key.fullId.peer.value);
+			obj[u"msgId"_q] = static_cast<qint64>(entry.key.fullId.msg.bare);
+			obj[u"author"_q] = entry.quote.authorName;
+			obj[u"text"_q] = entry.quote.text;
+			obj[u"date"_q] = static_cast<qint64>(entry.quote.date);
+			obj[u"lastUsed"_q] = static_cast<qint64>(entry.lastUsed);
+			arr.append(obj);
+		}
+		const auto path = storagePath();
+		QDir().mkpath(QFileInfo(path).absolutePath());
+		QSaveFile file(path);
+		if (!file.open(QIODevice::WriteOnly)) {
+			return;
+		}
+		const auto payload = QJsonDocument(arr).toJson(QJsonDocument::Compact);
+		if (file.write(payload) != payload.size()) {
+			file.cancelWriting();
+			return;
+		}
+		if (file.commit()) {
+			_dirty = false;
+		}
+	}
+
+	[[nodiscard]] QString storagePath() const {
+		return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+			+ u"/molten_retained_quotes.json"_q;
+	}
+
+	std::list<Entry> _lru;
+	std::map<QuoteKey, std::list<Entry>::iterator> _index;
+	uint64 _seq = 0;
+	base::Timer _saveTimer;
+	bool _loaded = false;
+	bool _dirty = false;
+};
+
+[[nodiscard]] DoubleTapAction ReadCanonicalAction(
+		const QString &canonicalKey,
+		DoubleTapAction canonicalDefault,
+		const QString &legacyKey) {
+	const auto val = Config::Instance().valueOf(canonicalKey);
+	auto action = canonicalDefault;
+	if (!val.isUndefined() && !val.isNull()) {
+		action = val.isString()
+			? ActionFromId(val.toString())
+			: ActionFromInt(val.toInt());
+	}
+	// Backwards compatibility: if canonical key is still at its default
+	// and legacy double_click_{incoming,outgoing} was customized (!= 0),
+	// honor the legacy setting across both main chats and threads/topics.
+	if (action == canonicalDefault) {
+		const auto legacyVal = Config::Instance().valueOf(legacyKey);
+		if (!legacyVal.isUndefined() && !legacyVal.isNull()) {
+			const auto legacyInt = legacyVal.toInt(0);
+			if (legacyInt != 0) {
+				return ActionFromLegacyInt(legacyInt);
+			}
+		}
+	}
+	return action;
+}
+
+} // namespace
+
+bool DoubleTapEnabled() {
+	const auto val = Config::Instance().valueOf(kDoubleTapEnabledKey);
+	return val.isUndefined() ? true : val.toBool();
+}
+
+void SetDoubleTapEnabled(bool enabled) {
+	Config::Instance().setBool(kDoubleTapEnabledKey, enabled);
+}
+
+DoubleTapAction IncomingAction() {
+	return ReadCanonicalAction(
+		kDoubleTapIncomingKey,
+		DoubleTapAction::Reaction,
+		kLegacyDoubleClickIncomingKey);
+}
+
+void SetIncomingAction(DoubleTapAction action) {
+	Config::Instance().setValue(kDoubleTapIncomingKey, ActionId(action));
+	Config::Instance().setInt(
+		kLegacyDoubleClickIncomingKey,
+		ActionToLegacyInt(action));
+}
+
+DoubleTapAction OutgoingAction() {
+	return ReadCanonicalAction(
+		kDoubleTapOutgoingKey,
+		DoubleTapAction::Reply,
+		kLegacyDoubleClickOutgoingKey);
+}
+
+void SetOutgoingAction(DoubleTapAction action) {
+	Config::Instance().setValue(kDoubleTapOutgoingKey, ActionId(action));
+	Config::Instance().setInt(
+		kLegacyDoubleClickOutgoingKey,
+		ActionToLegacyInt(action));
+}
+
+DoubleTapAction ResolveDoubleTapAction(bool outgoing) {
+	if (!DoubleTapEnabled()) {
+		return DoubleTapAction::None;
+	}
+	return outgoing ? OutgoingAction() : IncomingAction();
+}
+
+QString DefaultReactionEmoji() {
+	const auto str = Config::Instance().stringValue(kDoubleTapReactionKey);
+	return str.trimmed().isEmpty() ? u"👍"_q : str.trimmed();
+}
+
+void SetDefaultReactionEmoji(const QString &emoji) {
+	Config::Instance().setString(kDoubleTapReactionKey, emoji.trimmed());
+}
+
+QString ActionName(DoubleTapAction action) {
+	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	switch (action) {
+	case DoubleTapAction::None: return isRu ? u"\u041E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u043E"_q : u"None"_q;
+	case DoubleTapAction::Reaction: return isRu ? u"\u0411\u044B\u0441\u0442\u0440\u0430\u044F \u0440\u0435\u0430\u043A\u0446\u0438\u044F"_q : u"Quick Reaction"_q;
+	case DoubleTapAction::Reply: return isRu ? u"\u041E\u0442\u0432\u0435\u0442\u0438\u0442\u044C"_q : u"Reply"_q;
+	case DoubleTapAction::Translate: return isRu ? u"\u041F\u0435\u0440\u0435\u0432\u0435\u0441\u0442\u0438"_q : u"Translate"_q;
+	case DoubleTapAction::Copy: return isRu ? u"\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0442\u0435\u043A\u0441\u0442"_q : u"Copy Text"_q;
+	case DoubleTapAction::ForwardToSaved: return isRu ? u"\u0412 \u00AB\u0418\u0437\u0431\u0440\u0430\u043D\u043D\u043E\u0435\u00BB"_q : u"Forward to Saved Messages"_q;
+	case DoubleTapAction::Edit: return isRu ? u"\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C"_q : u"Edit"_q;
+	case DoubleTapAction::Forward: return isRu ? u"\u041F\u0435\u0440\u0435\u0441\u043B\u0430\u0442\u044C"_q : u"Forward"_q;
+	}
+	return isRu ? u"\u041E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u043E"_q : u"None"_q;
+}
+
+QString ActionId(DoubleTapAction action) {
+	switch (action) {
+	case DoubleTapAction::None: return u"none"_q;
+	case DoubleTapAction::Reaction: return u"reaction"_q;
+	case DoubleTapAction::Reply: return u"reply"_q;
+	case DoubleTapAction::Translate: return u"translate"_q;
+	case DoubleTapAction::Copy: return u"copy"_q;
+	case DoubleTapAction::ForwardToSaved: return u"forward"_q;
+	case DoubleTapAction::Edit: return u"edit"_q;
+	case DoubleTapAction::Forward: return u"forward_chat"_q;
+	}
+	return u"none"_q;
+}
+
+DoubleTapAction ActionFromId(const QString &id) {
+	if (id == u"reaction"_q) return DoubleTapAction::Reaction;
+	if (id == u"reply"_q) return DoubleTapAction::Reply;
+	if (id == u"translate"_q) return DoubleTapAction::Translate;
+	if (id == u"copy"_q) return DoubleTapAction::Copy;
+	if (id == u"forward"_q || id == u"save"_q) return DoubleTapAction::ForwardToSaved;
+	if (id == u"edit"_q) return DoubleTapAction::Edit;
+	if (id == u"forward_chat"_q) return DoubleTapAction::Forward;
+	return DoubleTapAction::None;
+}
+
+DoubleTapAction ActionFromInt(int val) {
+	switch (val) {
+	case 1: return DoubleTapAction::Reaction;
+	case 2: return DoubleTapAction::Reply;
+	case 3: return DoubleTapAction::Translate;
+	case 4: return DoubleTapAction::Copy;
+	case 5: return DoubleTapAction::ForwardToSaved;
+	case 6: return DoubleTapAction::Edit;
+	case 7: return DoubleTapAction::Forward;
+	default: return DoubleTapAction::None;
+	}
+}
+
+int ActionToInt(DoubleTapAction action) {
+	return static_cast<int>(action);
+}
+
+DoubleTapAction ActionFromLegacyInt(int legacyVal) {
+	// Legacy exteraDesktop mapping (double_click_{incoming,outgoing}):
+	// 0=Reply, 1=Reaction, 2=Edit, 3=Copy, 4=Forward, 5=None.
+	switch (legacyVal) {
+	case 0: return DoubleTapAction::Reply;
+	case 1: return DoubleTapAction::Reaction;
+	case 2: return DoubleTapAction::Edit;
+	case 3: return DoubleTapAction::Copy;
+	case 4: return DoubleTapAction::Forward;
+	default: return DoubleTapAction::None;
+	}
+}
+
+int ActionToLegacyInt(DoubleTapAction action) {
+	switch (action) {
+	case DoubleTapAction::Reply: return 0;
+	case DoubleTapAction::Reaction: return 1;
+	case DoubleTapAction::Edit: return 2;
+	case DoubleTapAction::Copy: return 3;
+	case DoubleTapAction::Forward:
+	case DoubleTapAction::ForwardToSaved: return 4;
+	case DoubleTapAction::Translate: return 0;
+	case DoubleTapAction::None: return 5;
+	}
+	return 5;
+}
+
+const std::vector<DoubleTapAction> &AllActions() {
+	static const auto list = std::vector<DoubleTapAction>{
+		DoubleTapAction::Reaction,
+		DoubleTapAction::Reply,
+		DoubleTapAction::Edit,
+		DoubleTapAction::Translate,
+		DoubleTapAction::Copy,
+		DoubleTapAction::Forward,
+		DoubleTapAction::ForwardToSaved,
+		DoubleTapAction::None,
+	};
+	return list;
+}
+
+bool HandleDoubleTap(
+		not_null<Window::SessionController*> controller,
+		not_null<HistoryItem*> item,
+		HistoryView::Element *view) {
+	return HandleDoubleTap(controller, item, view, DoubleTapCallbacks{});
+}
+
+bool HandleDoubleTap(
+		not_null<Window::SessionController*> controller,
+		not_null<HistoryItem*> item,
+		HistoryView::Element *view,
+		const DoubleTapCallbacks &callbacks) {
+	const auto action = ResolveDoubleTapAction(item->out());
+	return HandleDoubleTapAction(action, controller, item, view, callbacks);
+}
+
+bool HandleDoubleTapAction(
+		DoubleTapAction action,
+		not_null<Window::SessionController*> controller,
+		not_null<HistoryItem*> item,
+		HistoryView::Element *view) {
+	return HandleDoubleTapAction(
+		action,
+		controller,
+		item,
+		view,
+		DoubleTapCallbacks{});
+}
+
+bool HandleDoubleTapAction(
+		DoubleTapAction action,
+		not_null<Window::SessionController*> controller,
+		not_null<HistoryItem*> item,
+		HistoryView::Element *view,
+		const DoubleTapCallbacks &callbacks) {
+	if (!view) {
+		view = item->mainView();
+	}
+	switch (action) {
+	case DoubleTapAction::None:
+		return false;
+
+	case DoubleTapAction::Reaction: {
+		if (!item->canReact()) {
+			return false;
+		}
+		const auto emoji = DefaultReactionEmoji();
+		auto reactionId = Data::ReactionId{ emoji.isEmpty() ? u"\U0001F44D"_q : emoji };
+		if (emoji.startsWith(u"animated_"_q)) {
+			auto ok = false;
+			const auto docId = emoji.mid(9).toULongLong(&ok);
+			if (ok && docId != 0) {
+				reactionId = Data::ReactionId{ docId };
+			} else {
+				reactionId = Data::ReactionId{ u"\U0001F44D"_q };
+			}
+		}
+		if (view && !ranges::contains(item->chosenReactions(), reactionId)) {
+			view->animateReaction(Ui::ReactionFlyAnimationArgs{ .id = reactionId });
+		}
+		item->toggleReaction(reactionId, HistoryReactionSource::Quick);
+		return true;
+	}
+
+	case DoubleTapAction::Reply: {
+		if (callbacks.reply) {
+			callbacks.reply();
+			return true;
+		}
+		if (view && view->delegate()) {
+			view->delegate()->elementReplyTo(FullReplyTo{ .messageId = item->fullId() });
+			return true;
+		}
+		return false;
+	}
+
+	case DoubleTapAction::Edit: {
+		if (item->allowsEdit(base::unixtime::now())) {
+			if (callbacks.edit) {
+				callbacks.edit();
+				return true;
+			}
+		} else if (callbacks.favoriteReaction) {
+			callbacks.favoriteReaction();
+			return true;
+		}
+		return false;
+	}
+
+	case DoubleTapAction::Translate: {
+		const auto original = item->originalText();
+		if (original.text.trimmed().isEmpty()) {
+			controller->showToast(u"No text to translate."_q);
+			return false;
+		}
+		controller->show(Box(
+			Ui::TranslateBox,
+			item->history()->peer,
+			item->fullId().msg,
+			original,
+			item->forbidsForward()));
+		return true;
+	}
+
+	case DoubleTapAction::Copy: {
+		if (callbacks.copy) {
+			callbacks.copy();
+			return true;
+		}
+		const auto text = item->originalText().text;
+		if (text.trimmed().isEmpty()) {
+			controller->showToast(u"No text to copy."_q);
+			return false;
+		}
+		if (const auto clipboard = QGuiApplication::clipboard()) {
+			clipboard->setText(text);
+		}
+		controller->showToast(u"Message text copied to clipboard."_q);
+		return true;
+	}
+
+	case DoubleTapAction::Forward: {
+		if (!item->allowsForward()) {
+			controller->showToast(u"Forwarding is restricted for this message."_q);
+			return false;
+		}
+		if (callbacks.forward) {
+			callbacks.forward();
+			return true;
+		}
+		Window::ShowForwardMessagesBox(
+			controller,
+			MessageIdsList{ item->fullId() });
+		return true;
+	}
+
+	case DoubleTapAction::ForwardToSaved: {
+		if (!item->allowsForward()) {
+			controller->showToast(u"Forwarding is restricted for this message."_q);
+			return false;
+		}
+		auto &session = item->history()->session();
+		const auto savedHistory = session.data().history(session.user());
+		session.api().forwardMessages(
+			Data::ResolvedForwardDraft{
+				.items = { item },
+				.options = Data::ForwardOptions::PreserveInfo,
+			},
+			Api::SendAction(savedHistory));
+		controller->showToast(u"Saved to Saved Messages."_q);
+		return true;
+	}
+	}
+	return false;
+}
+
+int DeleteAnimationStyle() {
+	const auto val = Config::Instance().valueOf(kDeleteAnimationStyleKey);
+	if (val.isUndefined() || val.isNull()) {
+		return 1;
+	}
+	return std::clamp(val.toInt(1), 0, 2);
+}
+
+void SetDeleteAnimationStyle(int style) {
+	Config::Instance().setInt(
+		kDeleteAnimationStyleKey,
+		std::clamp(style, 0, 2));
+}
+
+void NoteDeleteBatch(int batchCount) {
+	if (batchCount <= 0) {
+		return;
+	}
+	auto &state = BurstState();
+	state.lastBatchCount = batchCount;
+	state.lastBatchTime = crl::now();
+}
+
+bool CanShowDeleteAnimation(int batchCount) {
+	if (!QCoreApplication::instance() || Core::Quitting()) {
+		return false;
+	}
+	if (DeleteAnimationStyle() == 0) {
+		return false;
+	}
+	if (PowerSaving::On(PowerSaving::kAnimations)
+		|| PowerSaving::On(PowerSaving::kChatEffects)) {
+		return false;
+	}
+	if (batchCount > kMaxDeleteBatchCount) {
+		return false;
+	}
+	const auto &state = BurstState();
+	if (state.activeOverlays >= kMaxDeleteOverlays) {
+		return false;
+	}
+	const auto now = crl::now();
+	if (state.lastBatchTime > 0
+		&& (now - state.lastBatchTime) <= kDeleteBatchWindowMs
+		&& state.lastBatchCount > kMaxDeleteBatchCount) {
+		return false;
+	}
+	if (state.burstStart > 0
+		&& (now - state.burstStart) <= kDeleteBurstWindowMs
+		&& state.burstCount >= kMaxDeleteBatchCount) {
+		return false;
+	}
+	return true;
+}
+
+void ShowDeleteAnimation(
+		QWidget *parent,
+		QPixmap snapshot,
+		QRect geometry,
+		int batchCount) {
+	if (!parent
+		|| !parent->isVisible()
+		|| snapshot.isNull()
+		|| geometry.isEmpty()
+		|| !CanShowDeleteAnimation(batchCount)) {
+		return;
+	}
+	auto &state = BurstState();
+	const auto now = crl::now();
+	if (state.burstStart == 0 || (now - state.burstStart) > kDeleteBurstWindowMs) {
+		state.burstStart = now;
+		state.burstCount = 0;
+	}
+	++state.burstCount;
+	if (state.burstCount > kMaxDeleteBatchCount) {
+		return;
+	}
+	const auto style = DeleteAnimationStyle();
+	// Owned by parent and self-deletes via deleteLater() when animation completes.
+	new DeleteAnimationOverlay(parent, std::move(snapshot), geometry, style);
+}
+
+bool DeletedReplyQuoteEnabled() {
+	const auto val = Config::Instance().valueOf(kDeletedReplyQuoteKey);
+	return val.isUndefined() ? true : val.toBool();
+}
+
+void SetDeletedReplyQuoteEnabled(bool enabled) {
+	Config::Instance().setBool(kDeletedReplyQuoteKey, enabled);
+}
+
+bool ReplyToDeletedAsQuoteEnabled() {
+	const auto val = Config::Instance().valueOf(kReplyToDeletedAsQuoteKey);
+	return val.isUndefined() ? true : val.toBool();
+}
+
+void SetReplyToDeletedAsQuoteEnabled(bool enabled) {
+	Config::Instance().setBool(kReplyToDeletedAsQuoteKey, enabled);
+}
+
+void RetainMessage(not_null<const HistoryItem*> item) {
+	if (!DeletedReplyQuoteEnabled()) {
+		return;
+	}
+	const auto fullId = item->fullId();
+	const auto accountId = item->history()->session().userId().bare;
+	const auto author = item->author();
+	const auto authorName = author
+		? author->name()
+		: (item->originalHiddenSenderInfo()
+			? item->originalHiddenSenderInfo()->name
+			: QString());
+	const auto text = item->originalText().text;
+	QuoteStore::Instance().retain(accountId, fullId, authorName, text, item->date());
+}
+
+void RetainReply(not_null<const HistoryItem*> replyingItem) {
+	if (!DeletedReplyQuoteEnabled()) {
+		return;
+	}
+	const auto reply = replyingItem->Get<HistoryMessageReply>();
+	if (!reply) {
+		return;
+	}
+	if (const auto original = reply->resolvedMessage.get()) {
+		RetainMessage(original);
+		return;
+	}
+	const auto &fields = reply->fields();
+	if (fields.messageId) {
+		const auto peerId = fields.externalPeerId
+			? fields.externalPeerId
+			: replyingItem->history()->peer->id;
+		const auto accountId = replyingItem->history()->session().userId().bare;
+		if (const auto orig = replyingItem->history()->owner().message(peerId, fields.messageId)) {
+			RetainMessage(orig);
+		} else if (!fields.displayQuote().text.isEmpty()) {
+			RetainQuote(
+				peerId,
+				fields.messageId,
+				fields.externalSenderName,
+				fields.displayQuote().text,
+				0,
+				accountId);
+		}
+	}
+}
+
+void RetainQuote(
+		FullMsgId id,
+		const QString &authorName,
+		const QString &text,
+		TimeId date,
+		uint64 accountId) {
+	QuoteStore::Instance().retain(accountId, id, authorName, text, date);
+}
+
+void RetainQuote(
+		PeerId peerId,
+		MsgId msgId,
+		const QString &authorName,
+		const QString &text,
+		TimeId date,
+		uint64 accountId) {
+	QuoteStore::Instance().retain(
+		accountId,
+		FullMsgId(peerId, msgId),
+		authorName,
+		text,
+		date);
+}
+
+std::optional<RetainedQuote> FindRetainedQuote(FullMsgId id, uint64 accountId) {
+	return QuoteStore::Instance().find(accountId, id);
+}
+
+std::optional<RetainedQuote> FindRetainedQuote(
+		PeerId peerId,
+		MsgId msgId,
+		uint64 accountId) {
+	return QuoteStore::Instance().find(accountId, peerId, msgId);
+}
+
+bool HasRetainedQuote(PeerId peerId, MsgId msgId, uint64 accountId) {
+	return FindRetainedQuote(peerId, msgId, accountId).has_value();
+}
+
+QString FormatPreservedSnippet(const RetainedQuote &quote, int maxLen) {
+	auto result = QString();
+	if (!quote.authorName.isEmpty()) {
+		result += quote.authorName;
+	}
+	if (!quote.text.isEmpty()) {
+		if (!result.isEmpty()) {
+			result += u": "_q;
+		}
+		result += quote.text;
+	}
+	if (result.size() > maxLen) {
+		result = result.left(std::max(0, maxLen - 3)) + u"..."_q;
+	}
+	return result;
+}
+
+QString PreservedQuoteForDisplay(
+		PeerId peerId,
+		MsgId msgId,
+		const QString &fallback,
+		uint64 accountId) {
+	if (!DeletedReplyQuoteEnabled()) {
+		return fallback;
+	}
+	if (const auto quote = FindRetainedQuote(peerId, msgId, accountId)) {
+		const auto formatted = FormatPreservedSnippet(*quote);
+		if (!formatted.isEmpty()) {
+			return u"["_q + tr::lng_deleted_message(tr::now) + u"] "_q + formatted;
+		}
+	}
+	return fallback;
+}
+
+QString PreservedAuthorForDisplay(
+		PeerId peerId,
+		MsgId msgId,
+		const QString &fallback,
+		uint64 accountId) {
+	if (!DeletedReplyQuoteEnabled()) {
+		return fallback;
+	}
+	if (const auto quote = FindRetainedQuote(peerId, msgId, accountId)) {
+		if (!quote->authorName.isEmpty()) {
+			return quote->authorName;
+		}
+	}
+	return fallback;
+}
+
+bool ResolveDeletedReplyState(
+		PeerId peerId,
+		MsgId msgId,
+		QString &stateTextOut,
+		uint64 accountId) {
+	if (!DeletedReplyQuoteEnabled()) {
+		return false;
+	}
+	const auto quote = FindRetainedQuote(peerId, msgId, accountId);
+	if (!quote || quote->empty()) {
+		return false;
+	}
+	const auto snippet = FormatPreservedSnippet(*quote, 100);
+	if (snippet.isEmpty()) {
+		return false;
+	}
+	stateTextOut = u"["_q + tr::lng_deleted_message(tr::now) + u"] "_q + snippet;
+	return true;
+}
+
+bool ShouldRewriteReplyToQuote(not_null<const HistoryItem*> targetItem) {
+	if (!ReplyToDeletedAsQuoteEnabled()) {
+		return false;
+	}
+	return targetItem->isEmpty();
+}
+
+TextWithEntities BuildQuotePrefix(const RetainedQuote &quote) {
+	auto result = TextWithEntities();
+	const auto author = quote.authorName.isEmpty()
+		? tr::lng_deleted_message(tr::now)
+		: quote.authorName;
+	const auto header = author + u"\n"_q;
+	const auto body = quote.text;
+	const auto totalQuote = header + body;
+
+	result.text = totalQuote + u"\n\n"_q;
+	result.entities.push_back({
+		EntityType::Blockquote,
+		0,
+		int(totalQuote.size()),
+	});
+	result.entities.push_back({
+		EntityType::Bold,
+		0,
+		int(author.size()),
+	});
+	return result;
+}
+
+TextWithEntities RewriteReplyToQuote(
+		const RetainedQuote &quote,
+		const TextWithEntities &replyText) {
+	auto prefix = BuildQuotePrefix(quote);
+	const auto shift = prefix.text.size();
+	auto combined = prefix;
+	combined.text += replyText.text;
+	for (const auto &ent : replyText.entities) {
+		combined.entities.push_back(EntityInText(
+			ent.type(),
+			ent.offset() + shift,
+			ent.length(),
+			ent.data()));
+	}
+	return combined;
+}
+
+void ClearRetainedQuotes(uint64 accountId) {
+	QuoteStore::Instance().clear(accountId);
+}
+
+size_t RetainedQuotesCount(uint64 accountId) {
+	return QuoteStore::Instance().count(accountId);
+}
+
+void AddDoubleTapSettings(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller) {
+	Ui::AddSubsectionTitle(container, rpl::single(u"Double-Tap Message Actions"_q));
+
+	const auto enableCheckbox = container->add(
+		object_ptr<Ui::Checkbox>(
+			container,
+			u"Enable Double-Tap Actions on Messages"_q,
+			DoubleTapEnabled(),
+			st::defaultCheckbox));
+
+	container->add(
+		object_ptr<Ui::FlatLabel>(
+			container,
+			rpl::single(u"Quickly trigger reactions, replies, translation, or copying with a double-tap on messages."_q),
+			st::boxDividerLabel));
+
+	const auto optionsWrap = container->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			container,
+			object_ptr<Ui::VerticalLayout>(container)));
+
+	const auto options = optionsWrap->entity();
+
+	// Incoming Action Selection
+	Ui::AddSkip(options, 10);
+	Ui::AddSubsectionTitle(options, rpl::single(u"Incoming Messages Action"_q));
+
+	const auto incomingRadioGroup = std::make_shared<Ui::RadiobuttonGroup>(
+		ActionToInt(IncomingAction()));
+
+	for (const auto action : AllActions()) {
+		const auto btn = options->add(
+			object_ptr<Ui::Radiobutton>(
+				options,
+				incomingRadioGroup,
+				ActionToInt(action),
+				ActionName(action)));
+		btn->setCheckAlignment(style::al_topleft);
+		Ui::AddSkip(options, 2);
+	}
+
+	incomingRadioGroup->setChangedCallback([=](int val) {
+		SetIncomingAction(ActionFromInt(val));
+	});
+
+	// Outgoing Action Selection
+	Ui::AddSkip(options, 12);
+	Ui::AddSubsectionTitle(options, rpl::single(u"Outgoing Messages Action"_q));
+
+	const auto outgoingRadioGroup = std::make_shared<Ui::RadiobuttonGroup>(
+		ActionToInt(OutgoingAction()));
+
+	for (const auto action : AllActions()) {
+		const auto btn = options->add(
+			object_ptr<Ui::Radiobutton>(
+				options,
+				outgoingRadioGroup,
+				ActionToInt(action),
+				ActionName(action)));
+		btn->setCheckAlignment(style::al_topleft);
+		Ui::AddSkip(options, 6);
+	}
+
+	outgoingRadioGroup->setChangedCallback([=](int val) {
+		SetOutgoingAction(ActionFromInt(val));
+	});
+
+	// Quick Reaction Emoji
+	Ui::AddSkip(options, 16);
+	Ui::AddSubsectionTitle(options, rpl::single(u"Quick Reaction Emoji Preset"_q));
+	Ui::AddSkip(options, 8);
+	options->add(
+		object_ptr<Ui::FlatLabel>(
+			options,
+			rpl::single(u"Select a reaction preset or enter a custom emoji:"_q),
+			st::boxDividerLabel));
+
+	Ui::AddSkip(options, 8);
+
+	const auto emojis = std::vector<QString>{
+		u"👍"_q, u"❤️"_q, u"🔥"_q, u"🎉"_q, u"👏"_q, u"😂"_q, u"⚡"_q, u"🥰"_q
+	};
+
+	const auto reactionField = options->add(
+		object_ptr<Ui::InputField>(
+			options,
+			st::defaultInputField,
+			rpl::single(u"Custom reaction emoji (default: 👍)"_q),
+			DefaultReactionEmoji()));
+
+	Ui::AddSkip(options, 8);
+
+	const auto emojiChips = options->add(
+		object_ptr<Ui::RpWidget>(options));
+	const auto chipSize = 40;
+	const auto chipGap = 8;
+	emojiChips->resize(options->width(), chipSize + 8);
+	emojiChips->setCursor(style::cur_pointer);
+
+	emojiChips->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(emojiChips);
+		PainterHighQualityEnabler hq(p);
+		const auto current = DefaultReactionEmoji();
+		const auto isDark = (st::windowBg->c.lightness() < 128);
+		for (size_t i = 0; i < emojis.size(); ++i) {
+			const auto x = int(i) * (chipSize + chipGap);
+			const auto r = QRect(x, 4, chipSize, chipSize);
+			const bool isSelected = (emojis[i] == current);
+			if (isSelected) {
+				p.setPen(QPen(st::windowBgActive->c, 2));
+				p.setBrush(st::windowBgActive->c);
+				p.drawRoundedRect(r, 20, 20);
+			} else {
+				const auto chipBg = isDark ? QColor(255, 255, 255, 18) : QColor(0, 0, 0, 10);
+				const auto chipBorder = isDark ? QColor(255, 255, 255, 36) : QColor(0, 0, 0, 24);
+				p.setPen(QPen(chipBorder, 1));
+				p.setBrush(chipBg);
+				p.drawRoundedRect(r, 20, 20);
+			}
+			p.setFont(style::font(16, 0, 0));
+			p.setPen(isSelected ? Qt::white : st::windowFg->c);
+			p.drawText(r, Qt::AlignCenter, emojis[i]);
+		}
+	}, emojiChips->lifetime());
+
+	emojiChips->events() | rpl::on_next([=](not_null<QEvent*> e) {
+		if (e->type() != QEvent::MouseButtonRelease) {
+			return;
+		}
+		const auto me = static_cast<QMouseEvent*>(e.get());
+		const auto idx = int(me->pos().x()) / (chipSize + chipGap);
+		if (idx >= 0 && size_t(idx) < emojis.size()) {
+			SetDefaultReactionEmoji(emojis[idx]);
+			reactionField->setText(emojis[idx]);
+			emojiChips->update();
+			controller->showToast(u"Selected quick reaction: "_q + emojis[idx]);
+		}
+	}, emojiChips->lifetime());
+
+	reactionField->changes(
+	) | rpl::on_next([=] {
+		const auto text = reactionField->getLastText().trimmed();
+		if (!text.isEmpty()) {
+			SetDefaultReactionEmoji(text);
+			emojiChips->update();
+		}
+	}, reactionField->lifetime());
+
+	optionsWrap->toggle(DoubleTapEnabled(), anim::type::instant);
+	enableCheckbox->checkedChanges(
+	) | rpl::on_next([=](bool checked) {
+		SetDoubleTapEnabled(checked);
+		optionsWrap->toggle(checked, anim::type::normal);
+	}, enableCheckbox->lifetime());
+}
+
+void AddDeletedReplyQuoteSettings(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller) {
+	Ui::AddSubsectionTitle(container, rpl::single(u"Deleted Reply Quotes Retention"_q));
+
+	const auto retainCheckbox = container->add(
+		object_ptr<Ui::Checkbox>(
+			container,
+			u"Preserve Deleted Reply Quotes"_q,
+			DeletedReplyQuoteEnabled(),
+			st::defaultCheckbox));
+
+	retainCheckbox->checkedChanges(
+	) | rpl::on_next([=](bool checked) {
+		SetDeletedReplyQuoteEnabled(checked);
+	}, retainCheckbox->lifetime());
+
+	container->add(
+		object_ptr<Ui::FlatLabel>(
+			container,
+			rpl::single(u"When an author deletes their message, replies still display the retained quote snippet and sender name instead of 'Deleted message'."_q),
+			st::boxDividerLabel));
+
+	Ui::AddSkip(container, 16);
+
+	const auto rewriteCheckbox = container->add(
+		object_ptr<Ui::Checkbox>(
+			container,
+			u"Quote Deleted Messages in New Replies"_q,
+			ReplyToDeletedAsQuoteEnabled(),
+			st::defaultCheckbox));
+
+	rewriteCheckbox->checkedChanges(
+	) | rpl::on_next([=](bool checked) {
+		SetReplyToDeletedAsQuoteEnabled(checked);
+	}, rewriteCheckbox->lifetime());
+
+	container->add(
+		object_ptr<Ui::FlatLabel>(
+			container,
+			rpl::single(u"Format replies to deleted messages with a preserved quote blockquote header and original sender name."_q),
+			st::boxDividerLabel));
+
+	Ui::AddSkip(container, 16);
+
+	const auto accountId = controller->session().userId().bare;
+	const auto cacheLabel = container->add(
+		object_ptr<Ui::FlatLabel>(
+			container,
+			rpl::single(QString(u"Preserved quotes in cache: %1"_q).arg(RetainedQuotesCount(accountId))),
+			st::defaultFlatLabel));
+
+	Ui::AddSkip(container, 8);
+
+	const auto clearButton = container->add(
+		object_ptr<Ui::SettingsButton>(
+			container,
+			rpl::single(u"Clear Preserved Quotes Cache"_q),
+			st::settingsButtonNoIcon));
+
+	clearButton->setClickedCallback([=] {
+		ClearRetainedQuotes(accountId);
+		cacheLabel->setText(u"Preserved quotes in cache: 0"_q);
+		controller->showToast(u"Preserved quotes cache cleared."_q);
+	});
+}
+
+void SetupSettings(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller) {
+	Ui::AddSubsectionTitle(container, rpl::single(u"Chat Extras & Gestures"_q));
+
+	const auto button = container->add(
+		object_ptr<Ui::SettingsButton>(
+			container,
+			rpl::single(u"Double-Tap Actions & Deleted Quotes"_q),
+			st::settingsButtonNoIcon));
+
+	button->setClickedCallback([=] {
+		ShowSettingsBox(controller);
+	});
+}
+
+void ShowSettingsBox(not_null<Window::SessionController*> controller) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setWidth(st::boxWideWidth);
+		box->setTitle(rpl::single(u"Chat Extras & Gestures"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+
+		const auto container = box->verticalLayout();
+
+		AddDoubleTapSettings(container, controller);
+		Ui::AddSkip(container, 16);
+		Ui::AddDivider(container);
+		Ui::AddSkip(container, 16);
+		AddDeletedReplyQuoteSettings(container, controller);
+
+		box->addButton(tr::lng_close(), [=] {
+			box->closeBox();
+		});
+	}));
+}
+
+} // namespace Exd::ChatExtras

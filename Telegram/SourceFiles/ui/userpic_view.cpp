@@ -7,9 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/userpic_view.h"
 
+#include "exd/molten_avatar_shapes.h"
 #include "ui/image/image_prepare.h"
 #include "ui/empty_userpic.h"
 #include "ui/painter.h"
+
+#include <QtGui/QPainterPath>
 
 #include <cmath>
 
@@ -33,11 +36,33 @@ constexpr auto kMaxCorners = 28;
 int Corners = kMaxCorners;
 bool SingleRadius = false;
 
-[[nodiscard]] uint8 CornersKey() {
+[[nodiscard]] uint8 CornersKey(int shapeId = -1) {
+	const auto md3Shape = (shapeId >= 0) ? shapeId : Exd::AvatarShapes::ActiveShapeId();
+	if (md3Shape > 0) {
+		return uint8(0x40 | (md3Shape & 0x3F)) | (SingleRadius ? 0x80 : 0);
+	}
 	return uint8(Corners) | (SingleRadius ? 0x80 : 0);
 }
 
 } // namespace
+
+QImage ApplyMd3ShapeMask(QImage &&image, int shapeId) {
+	if (image.isNull() || shapeId <= 0) {
+		return std::move(image);
+	}
+	const auto size = image.size();
+	auto result = QImage(size, QImage::Format_ARGB32_Premultiplied);
+	result.setDevicePixelRatio(image.devicePixelRatio());
+	result.fill(Qt::transparent);
+	auto p = QPainter(&result);
+	auto hq = PainterHighQualityEnabler(p);
+	p.setClipPath(Exd::AvatarShapes::ShapePath(
+		shapeId,
+		QRectF(0., 0., size.width(), size.height())));
+	p.drawImage(0, 0, image);
+	p.end();
+	return result;
+}
 
 void SetUserpicCorners(int corners, bool singleRadius) {
 	Corners = std::clamp(corners, 0, kMaxCorners);
@@ -48,12 +73,15 @@ int UserpicCorners() {
 	return Corners;
 }
 
-bool UserpicIsCircle() {
-	return (Corners >= kMaxCorners);
+void DrawUserpicShape(QPainter &p, QRectF rect) {
+	DrawUserpicShape(p, rect, -1);
 }
 
-void DrawUserpicShape(QPainter &p, QRectF rect) {
-	if (Corners >= kMaxCorners) {
+void DrawUserpicShape(QPainter &p, QRectF rect, int shapeId) {
+	const auto md3Shape = (shapeId >= 0) ? shapeId : Exd::AvatarShapes::ActiveShapeId();
+	if (md3Shape > 0) {
+		p.drawPath(Exd::AvatarShapes::ShapePath(md3Shape, rect));
+	} else if (Corners >= kMaxCorners) {
 		p.drawEllipse(rect);
 	} else {
 		const auto radius = rect.width() * Corners / (2. * kMaxCorners);
@@ -166,15 +194,17 @@ void ValidateUserpicCache(
 		const QImage *cloud,
 		const EmptyUserpic *empty,
 		int size,
-		PeerUserpicShape shape) {
+		PeerUserpicShape shape,
+		int customShapeId) {
 	Expects(cloud != nullptr || empty != nullptr);
 
 	const auto full = QSize(size, size);
 	const auto version = style::PaletteVersion();
 	const auto shapeValue = static_cast<uint32>(shape) & 3;
+	const auto cornersKey = CornersKey(customShapeId);
 	const auto regenerate = (view.cached.size() != QSize(size, size))
 		|| (view.shape != shapeValue)
-		|| (view.corners != CornersKey())
+		|| (view.corners != cornersKey)
 		|| (cloud && !view.empty.null())
 		|| (empty && empty != view.empty.get())
 		|| (empty && view.paletteVersion != version);
@@ -183,8 +213,14 @@ void ValidateUserpicCache(
 	}
 	view.empty = empty;
 	view.shape = shapeValue;
-	view.corners = CornersKey();
-	const auto custom = (Corners < kMaxCorners)
+	view.corners = cornersKey;
+	const auto md3Shape = (customShapeId >= 0) ? customShapeId : Exd::AvatarShapes::ActiveShapeId();
+	const auto useMd3Shape = (md3Shape > 0)
+		&& ((shape == PeerUserpicShape::Auto)
+			|| (shape == PeerUserpicShape::Circle)
+			|| (SingleRadius && shape == PeerUserpicShape::Forum));
+	const auto custom = !useMd3Shape
+		&& (Corners < kMaxCorners)
 		&& ((shape == PeerUserpicShape::Auto)
 			|| (shape == PeerUserpicShape::Circle)
 			|| (SingleRadius && shape == PeerUserpicShape::Forum));
@@ -196,7 +232,9 @@ void ValidateUserpicCache(
 			full,
 			Qt::IgnoreAspectRatio,
 			Qt::SmoothTransformation);
-		if (custom) {
+		if (useMd3Shape) {
+			view.cached = ApplyMd3ShapeMask(std::move(view.cached), md3Shape);
+		} else if (custom) {
 			if (Corners > 0) {
 				view.cached = Images::Round(
 					std::move(view.cached),
@@ -220,7 +258,13 @@ void ValidateUserpicCache(
 		view.cached.fill(Qt::transparent);
 
 		auto p = QPainter(&view.cached);
-		if (custom && Corners > 0) {
+		if (useMd3Shape) {
+			auto hq = PainterHighQualityEnabler(p);
+			p.setClipPath(Exd::AvatarShapes::ShapePath(
+				md3Shape,
+				QRectF(0., 0., size, size)));
+			empty->paintSquare(p, 0, 0, size, size);
+		} else if (custom && Corners > 0) {
 			empty->paintRounded(p, 0, 0, size, size, int(radius));
 		} else if (custom) {
 			empty->paintSquare(p, 0, 0, size, size);

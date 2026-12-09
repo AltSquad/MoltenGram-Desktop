@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_voice_record_bar.h"
 
+#include "exd/molten_voice_changer.h"
+
 #include "api/api_send_progress.h"
 #include "base/event_filter.h"
 #include "base/qt_signal_producer.h"
@@ -3622,6 +3624,32 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 					? std::numeric_limits<int>::max()
 					: 0),
 			};
+			if (Exd::VoiceChanger::Enabled()) {
+				if (Exd::VoiceChanger::PreviewBeforeSend()
+					&& _show
+					&& _show->resolveWindow()) {
+					Exd::VoiceChanger::ShowVoiceChangerDialog(
+						_show->resolveWindow(),
+						_data.content,
+						_data.duration,
+						_data.waveform,
+						crl::guard(this, [=](Exd::VoiceChanger::ProcessResult &&result) {
+							_sendVoiceRequests.fire({
+								.bytes = result.bytes,
+								.waveform = result.waveform,
+								.duration = result.duration,
+								.options = options,
+							});
+						}));
+					return;
+				}
+				auto processed = Exd::VoiceChanger::ProcessVoiceBytes(_data.content);
+				if (!processed.bytes.isEmpty()) {
+					_data.content = std::move(processed.bytes);
+					_data.waveform = std::move(processed.waveform);
+					_data.duration = processed.duration;
+				}
+			}
 			_sendVoiceRequests.fire({
 				.bytes = _data.content,
 				.waveform = _data.waveform,

@@ -34,6 +34,10 @@ namespace Main {
 class Session;
 } // namespace Main
 
+namespace Exd::PillStack {
+class Widget;
+} // namespace Exd::PillStack
+
 namespace HistoryView {
 class TopBarWidget;
 class ContactStatus;
@@ -372,6 +376,8 @@ private:
 	object_ptr<Ui::CrossButton> _cancelSearch;
 	object_ptr<Ui::FadeWrapScaled<Ui::IconButton>> _lockUnlock;
 	object_ptr<Ui::FadeWrapScaled<Ui::IconButton>> _addStory;
+
+	object_ptr<Exd::PillStack::Widget> _pillStack = { nullptr };
 
 	std::unique_ptr<Ui::MoreChatsBar> _moreChatsBar;
 

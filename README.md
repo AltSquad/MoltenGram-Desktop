@@ -1,343 +1,141 @@
+<div align="center">
+
+<!-- Language Switcher Pills -->
 <p align="center">
-  <a href="https://github.com/metawka/exDesktop/stargazers"><img src="docs/banner_ru.png" alt="Поддержать звёздочкой на GitHub" width="100%"></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/pill-lang-ru-active-dark.svg">
+    <img src="assets/pill-lang-ru-active-light.svg" height="34" alt="Русский (выбран)">
+  </picture>
+  &nbsp;
+  <a href="README.en.md">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/pill-lang-en-inactive-dark.svg">
+      <img src="assets/pill-lang-en-inactive-light.svg" height="34" alt="Switch to English">
+    </picture>
+  </a>
 </p>
 
+<!-- Hero Header Banner -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
+  <img src="assets/hero-light.svg" width="100%" alt="MoltenGram Desktop — Material 3 Expressive Telegram Client">
+</picture>
+
+<!-- Social & Communities Link Strip -->
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/social-l-dark.svg"><img src="assets/social-l-light.svg" width="32.930%" alt=""></picture><a href="https://t.me/MoltenGram"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/social-1-dark.svg"><img src="assets/social-1-light.svg" width="18.122%" alt="Telegram Channel"></picture></a><a href="https://github.com/AltSquad/MoltenGram-Desktop"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/social-2-dark.svg"><img src="assets/social-2-light.svg" width="16.014%" alt="GitHub Repository"></picture></a><picture><source media="(prefers-color-scheme: dark)" srcset="assets/social-r-dark.svg"><img src="assets/social-r-light.svg" width="32.930%" alt=""></picture>
+
+<!-- Action Buttons -->
 <p align="center">
-  <img src="docs/logo.png" width="120" alt="exDesktop">
+  <a href="https://beta.moltenstar.space"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/button-1-dark.svg"><img src="assets/button-1-light.svg" height="42" alt="Official Website"></picture></a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/AltSquad"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/button-2-dark.svg"><img src="assets/button-2-light.svg" height="42" alt="All Repositories"></picture></a>
 </p>
 
-<h1 align="center">exDesktop</h1>
+<!-- Key Features Card -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/about-dark.svg">
+  <img src="assets/about-light.svg" width="100%" alt="MoltenGram Desktop Key Features">
+</picture>
 
+<br>
+
+<!-- Rounded Material 3 Pill Action Strip -->
 <p align="center">
-  Модифицированный кросс-платформенный клиент для Windows, Linux и macOS на основе исходного кода
-  <a href="https://github.com/telegramdesktop/tdesktop">Telegram Desktop</a>.<br>
-  Material Design Expressive, глубокая кастомизация, функции приватности, настройки визуала, режим стримера, функционал exteraGram, AyuGram и других клиентов сообщества, адаптированный под Desktop.
+  <a href="https://github.com/AltSquad/MoltenGram-Desktop/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/pill-release-dark.svg"><img src="assets/pill-release-light.svg" height="40" alt="Скачать релиз"></picture></a>
+  &nbsp;
+  <a href="https://t.me/MoltenGram"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/pill-tg-dark.svg"><img src="assets/pill-tg-light.svg" height="40" alt="Telegram @MoltenGram"></picture></a>
+  &nbsp;
+  <a href="https://t.me/MoltenGramBot"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/pill-support-dark.svg"><img src="assets/pill-support-light.svg" height="40" alt="Поддержка @MoltenGramBot"></picture></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/metawka/exDesktop/releases/latest"><img src="https://img.shields.io/github/v/release/metawka/exDesktop?label=%D0%92%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=ee6b54" alt="Версия"></a>
-  <a href="https://github.com/metawka/exDesktop/releases"><img src="https://img.shields.io/github/downloads/metawka/exDesktop/total?label=%D0%97%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8&color=ee6b54" alt="Загрузки"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/Лицензия-GPL--3.0-ee6b54" alt="Лицензия"></a>
-  <br>
-  <a href="https://t.me/exDesktop"><img src="https://img.shields.io/badge/Канал-@exDesktop-2aabee?logo=telegram&logoColor=white" alt="Канал"></a>
-  <a href="https://t.me/exDesktopChat"><img src="https://img.shields.io/badge/Чат-@exDesktopChat-2aabee?logo=telegram&logoColor=white" alt="Чат"></a>
-  <a href="https://exdesktop.xyz"><img src="https://img.shields.io/badge/Сайт-exdesktop.xyz-2aabee" alt="Сайт"></a>
-</p>
+<br>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Русский-выбран-555?style=for-the-badge" alt="Русский">
-  <a href="README.en.md"><img src="https://img.shields.io/badge/English-open-ee6b54?style=for-the-badge" alt="English"></a>
-</p>
+<!-- Download & Channels Card -->
+<a href="https://github.com/AltSquad/MoltenGram-Desktop/releases/latest">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/download-dark.svg">
+    <img src="assets/download-light.svg" width="100%" alt="Download and Channels">
+  </picture>
+</a>
 
-<p align="center">
-  <img src="docs/screenshots/main.webp" alt="exDesktop" width="100%">
-</p>
+<br>
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/screen-1.webp" alt="exDesktop"></td>
-    <td width="50%"><img src="docs/screenshots/screen-2.webp" alt="exDesktop"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/screen-3.webp" alt="exDesktop"></td>
-    <td width="50%"><img src="docs/screenshots/screen-4.webp" alt="exDesktop"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/screen-5.webp" alt="exDesktop"></td>
-    <td width="50%"><img src="docs/screenshots/screen-6.webp" alt="exDesktop"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/screen-7.webp" alt="exDesktop"></td>
-    <td width="50%"><img src="docs/screenshots/screen-8.webp" alt="exDesktop"></td>
-  </tr>
-</table>
+<!-- Tech Stack & Build Card -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/stack-dark.svg">
+  <img src="assets/stack-light.svg" width="100%" alt="MoltenGram Desktop Tech Stack">
+</picture>
 
+<br>
 
-## Возможности и функционал клиента
-
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Визуал</h3>
-      <ul>
-        <li>Material Design 3</li>
-        <li>Smooth Scrolling</li>
-        <li>Настройка элементов интерфейса</li>
-        <li>Паки иконок</li>
-        <li>Скрытие отображаемых элементов Telegram Desktop</li>
-      </ul>
-    </td>
-    <td width="50%" valign="top">
-      <h3>Сообщения</h3>
-      <ul>
-        <li>Панель быстрых сообщений</li>
-        <li>Настройка чатов</li>
-        <li>Панель быстрых действий</li>
-        <li>Встроенный QuoteReply</li>
-        <li>Быстрая отложенная отправка на максимальный срок для редакторов каналов</li>
-        <li>Пересылка сообщений с других аккаунтов</li>
-        <li>Настройка визуала сообщений</li>
-        <li>Настройка акцентных цветов сообщений</li>
-        <li>Изменение действий сообщений на ЛКМ и ПКМ</li>
-        <li>Закрепление быстрых реакций</li>
-        <li>Безлимитные недавние стикеры / гиф</li>
-        <li>Настройка пинг-слов</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Ввод и медиа</h3>
-      <ul>
-        <li>Inline Results</li>
-        <li>Подсчет символов</li>
-        <li>Inline предпросмотр .txt / .md и файлов кода</li>
-        <li>Избранные эмодзи в списке</li>
-        <li>Локальные премиум-эмодзи и функционал Telegram Premium (совместимые с exteraGram, AyuGram, exteraless и иными форками)</li>
-        <li>Создание кружков из видео</li>
-        <li>Изменение размера кружков и стикеров</li>
-      </ul>
-    </td>
-    <td width="50%" valign="top">
-      <h3>Приватность</h3>
-      <ul>
-        <li>Функционал AyuGram: режим призрака, сохранение удалённых сообщений и истории изменений</li>
-        <li>Локальный Telegram Premium</li>
-        <li>Глубоко настраиваемый Streamer Mode</li>
-        <li>Снятие лимита по количеству аккаунтов</li>
-        <li>Снятие ограничений Telegram</li>
-        <li>Скрытие номера телефона</li>
-        <li>Показ ID пользователей</li>
-        <li>Показ даты регистрации</li>
-        <li>Показ скрытых участников в группах</li>
-        <li>Предупреждение при вставке паролей / ключей</li>
-        <li>Авто-детект подмены, фишинговых и реферальных ссылок</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Сеть и уведомления</h3>
-      <ul>
-        <li>Встроенный tg-ws-proxy</li>
-        <li>Ускорение загрузки и выгрузки</li>
-        <li>Настройка визуала уведомлений</li>
-        <li>Выбор кастомного звука уведомлений</li>
-        <li>Автоматические обновления</li>
-      </ul>
-    </td>
-    <td width="50%" valign="top">
-      <h3>Плагины и ИИ</h3>
-      <ul>
-        <li>Совместимый движок плагинов форматов .plugin / .elyx / .eaf (ведётся активная доработка)</li>
-        <li>Встроенный ИИ-перенос несовместимых плагинов Android</li>
-        <li>Локальная песочница для защиты от вредоносных плагинов</li>
-        <li>Глобальная настройка доступов плагинов</li>
-        <li>Отслеживание активности плагинов в системе</li>
-        <li>Мощная векторная модель KPM PluginGuard для проверки безопасности плагинов</li>
-        <li>ИИ-проверка устанавливаемых плагинов</li>
-        <li>Автоматическая блокировка установки вредоносных плагинов</li>
-        <li>AI Chat (бета)</li>
-      </ul>
-    </td>
-  </tr>
-</table>
-
-## Установить exDesktop
-
-| Система | Файл |
-|:--|:--|
-| Windows | установщик `exDesktop-setup-x64.*.exe` или портативная версия `exDesktop-portable-x64.*.zip` |
-| Linux (альтернативный) | `exDesktop-linux-x64.*.tar.gz`, запуск файла `exDesktop` из архива |
-| macOS (альтернативный) | `exDesktop-macos-arm64.*.dmg` или `.zip` для Apple Silicon |
-
-## Установка одной командой
-
-**Windows** (PowerShell)
-```powershell
-irm https://raw.githubusercontent.com/metawka/exDesktop/main/install.ps1 | iex
-```
-
-**Linux / macOS**
-```bash
-curl -fsSL https://raw.githubusercontent.com/metawka/exDesktop/main/install.sh | sh
-```
-
-В меню установки доступны стабильные и предварительные версии, статусы сборок и выбор компонентов.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/build-dark.svg">
+  <img src="assets/build-light.svg" width="100%" alt="Architecture and Build Stack">
+</picture>
 
 <details>
-<summary><b>Установка без меню</b></summary>
+<summary><b>🛠️ Сборка из исходного кода и быстрая установка</b></summary>
 
-| Windows | Linux / macOS | Назначение |
-|:--|:--|:--|
-| `-Yes` | `--yes` | последняя стабильная версия |
-| `-Version 7.5.1.1` | `--version=7.5.1.1` | указанная версия |
-| `-Pre` | `--pre` | учёт предварительных версий |
-| `-List` | `--list` | список версий и статусы |
-| `-Dir "D:\exDesktop"` | `--prefix=/opt/exDesktop` | папка установки |
-| `-Portable` | | портативная версия |
+### Быстрая установка (все ОС)
 
-```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/metawka/exDesktop/main/install.ps1))) -Yes
-```
+- **Linux / macOS (универсальный скрипт):**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/AltSquad/MoltenGram-Desktop/main/install.sh | sh
+  ```
+- **Flatpak (Linux / Flathub):** манифест и AppStream-метаданные в [`packaging/flatpak/`](packaging/flatpak/) (`io.github.AltSquad.MoltenGramDesktop`)
+  ```bash
+  flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.AltSquad.MoltenGramDesktop.yml
+  ```
+- **Arch Linux / EndeavourOS / CachyOS / Manjaro:** PKGBUILD в [`packaging/aur/`](packaging/aur/) (публикация в AUR планируется после открытия регистрации)
+- **Windows (Winget):** `winget install AltSquad.MoltenGramDesktop` (манифесты в [`packaging/winget/`](packaging/winget/))
+- **macOS (Homebrew Cask):** `brew install --cask packaging/homebrew/Casks/moltengram-desktop.rb`
+- **AppImage / `.deb` / `.rpm`:** см. полное руководство в [`packaging/README.md`](packaging/README.md) и матрицу паритета Android → Desktop в [`PARITY_MATRIX.md`](PARITY_MATRIX.md).
+
+### Сборка из исходников (C++20 / Qt 6)
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/metawka/exDesktop/main/install.sh | sh -s -- --yes
+git clone --recursive https://github.com/AltSquad/MoltenGram-Desktop.git
+cd MoltenGram-Desktop
 ```
+
+- **Windows (Visual Studio 2022 x64):**
+  ```cmd
+  Telegram\build\prepare\win.bat
+  cmake -B out -S Telegram -G "Visual Studio 17 2022" -A x64
+  cmake --build out --config Release --target Telegram
+  ```
+
+- **Linux (Docker Rocky Linux 8):**
+  ```bash
+  cd Telegram/build/docker/centos_env
+  ./build.sh
+  ```
+
+- **macOS (Apple Silicon arm64 / Intel x64):**
+  ```bash
+  ./Telegram/build/prepare/mac.sh
+  ./Telegram/configure.sh -G "Ninja Multi-Config"
+  cmake --build out --config Release --target Telegram
+  ```
+
+Все готовые бинарные пакеты, установщики и портативные архивы доступны на [странице релизов](https://github.com/AltSquad/MoltenGram-Desktop/releases/latest) и в [GitHub Actions](https://github.com/AltSquad/MoltenGram-Desktop/actions).
 
 </details>
 
-Все файлы доступны на [странице релизов](https://github.com/metawka/exDesktop/releases/latest).
+<br>
 
+<!-- Credits & License Card -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/credit-dark.svg">
+  <img src="assets/credit-light.svg" height="18" alt="MoltenGram Desktop FOSS Telegram Client">
+</picture>
 
-## Сборка из исходного кода
+<br>
 
-<details>
-<summary><b>Данные API</b></summary>
+<!-- Footer Wave -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/wave-dark.svg">
+  <img src="assets/wave-light.svg" width="100%" alt="">
+</picture>
 
-Если вы хотите собрать клиент из исходников вручную, собственные API ID и hash можно получить на [странице данных API Telegram](https://core.telegram.org/api/obtaining_api_id). Использование в CMake или скрипте configure при создании файлов проекта:
-
-```bash
--D TDESKTOP_API_ID=YOUR_API_ID -D TDESKTOP_API_HASH=YOUR_API_HASH
-```
-
-</details>
-
-<details>
-<summary><b>Linux</b></summary>
-
-**Зависимости**
-
-- CMake 3.16 или новее и компилятор C++20 (GCC 12 или Clang 15 и новее)
-- Qt 6: Core, Gui, Widgets, Network, OpenGL, DBus, Wayland, Svg, ImageFormats
-- Заголовки Python от 3.11 до 3.14 для разработки (`python3-dev` / `dev-lang/python`)
-- Библиотеки Telegram Desktop: `tg_owt`, `ffmpeg`, `openal`, `opus`, `rnnoise`, `libjpeg-turbo`, `xxhash`, `minizip`, `ada`, `cld3`, `wallet-engine-telegram`
-
-**Сборка через CMake**
-
-```bash
-cmake -B build -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DQT_VERSION_MAJOR=6 \
-    -DDESKTOP_APP_DISABLE_QT_PLUGINS=ON \
-    -DTDESKTOP_API_ID="YOUR_API_ID" \
-    -DTDESKTOP_API_HASH="YOUR_API_HASH"
-
-cmake --build build --target Telegram
-```
-
-**Gentoo**
-
-```bash
-emerge net-im/exdesktop
-```
-
-**Среда Python для плагинов**
-
-Файлы среды копируются в `/usr/share/exDesktop/python/extera/` или лежат рядом с программой в `python/extera/`:
-
-```bash
-sudo mkdir -p /usr/share/exDesktop/python/extera
-sudo cp -r Telegram/SourceFiles/exd/python/* /usr/share/exDesktop/python/extera/
-```
-
-</details>
-
-<details>
-<summary><b>Windows</b></summary>
-
-1. Подготовка окружения по [инструкции сборки Telegram Desktop для Windows](https://github.com/telegramdesktop/tdesktop/blob/dev/docs/building-win.md).
-2. Встраиваемая среда Python 3.11 размещается в `Libraries/win64/python311` вместе с заголовками, `python311.lib` и папкой `embed`.
-3. Создание файлов проекта с вашими API ID и hash:
-
-```cmd
-python configure.py x64 -D TDESKTOP_API_ID=YOUR_API_ID -D TDESKTOP_API_HASH=YOUR_API_HASH
-```
-
-4. Сборка цели `Telegram`:
-
-```cmd
-cmake --build out --config Release --target Telegram
-```
-
-Для работы плагинов нужна папка `python` рядом с `Telegram.exe`.
-
-</details>
-
-
-## Благодарности
-
-|  |  |
-|:--|:--|
-| [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) | Исходный код клиента |
-| [exteraGram](https://github.com/exteraSquad/exteraGram) | Функции и формат плагинов |
-| [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop) | Примеры реализации для компьютера |
-| [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) | Встроенный WebSocket-прокси, лицензия MIT |
-| [Kangel Plugins Manager](https://git.kangel.xyz/KangelPlugins/PluginManager) | Принцип проверки плагинов и векторная модель PluginGuard |
-
-<details>
-<summary><b>Сторонние библиотеки и компоненты</b></summary>
-
-- [Telegram Desktop](https://github.com/telegramdesktop/tdesktop): client sources, GPL-3.0 with an OpenSSL linking exception
-- desktop-app libraries: [lib_base](https://github.com/desktop-app/lib_base), [lib_rpl](https://github.com/desktop-app/lib_rpl), [lib_crl](https://github.com/desktop-app/lib_crl), [lib_storage](https://github.com/desktop-app/lib_storage), [lib_tl](https://github.com/desktop-app/lib_tl), [lib_lottie](https://github.com/desktop-app/lib_lottie), [lib_spellcheck](https://github.com/desktop-app/lib_spellcheck), [lib_qr](https://github.com/desktop-app/lib_qr), [lib_webrtc](https://github.com/desktop-app/lib_webrtc), [lib_webview](https://github.com/desktop-app/lib_webview), [lib_translate](https://github.com/desktop-app/lib_translate), [cmake_helpers](https://github.com/desktop-app/cmake_helpers): GPL-3.0 with an OpenSSL linking exception
-- [lib_ui](https://github.com/metawka/lib_ui): fork with exDesktop changes, GPL-3.0 with an OpenSSL linking exception
-- [codegen](https://github.com/metawka/codegen): fork with exDesktop changes, GPL-3.0 with an OpenSSL linking exception
-- [Qt 6](https://github.com/qt/qtbase): LGPL-3.0 or GPL-3.0
-- [OpenSSL 3](https://github.com/openssl/openssl): Apache-2.0
-- [WebRTC (tg_owt)](https://github.com/desktop-app/tg_owt): BSD-3-Clause
-- [FFmpeg](https://ffmpeg.org): LGPL-2.1-or-later
-- [OpenAL Soft](https://github.com/kcat/openal-soft): LGPL
-- [Opus](https://github.com/xiph/opus): BSD-3-Clause
-- [RNNoise](https://github.com/xiph/rnnoise): BSD-3-Clause
-- [libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo): IJG, BSD-3-Clause
-- [zlib and minizip](https://zlib.net): zlib
-- [LZMA SDK](https://www.7-zip.org/sdk.html), [liblzma](https://tukaani.org/xz/): public domain
-- [Breakpad](https://chromium.googlesource.com/breakpad/breakpad): BSD-3-Clause
-- [Crashpad](https://crashpad.chromium.org): Apache-2.0
-- [Ada](https://github.com/ada-url/ada): Apache-2.0
-- [CLD3](https://github.com/google/cld3): Apache-2.0
-- [tgcalls](https://github.com/TelegramMessenger/tgcalls): LGPL-3.0
-- [CMake](https://cmake.org): BSD-3-Clause
-- [Ninja](https://ninja-build.org): Apache-2.0
-- [GSL](https://github.com/Microsoft/GSL): MIT
-- [range-v3](https://github.com/ericniebler/range-v3): BSL-1.0
-- [expected](https://github.com/TartanLlama/expected): CC0-1.0
-- [xxHash](https://github.com/Cyan4973/xxHash): BSD-2-Clause
-- [LZ4](https://github.com/lz4/lz4): BSD-2-Clause
-- [QR Code generator](https://github.com/nayuki/QR-Code-generator): MIT
-- [zxcvbn-c](https://github.com/tsyrogit/zxcvbn-c): MIT
-- [Hunspell](https://github.com/hunspell/hunspell): LGPL-2.1, MPL-1.1 or GPL-2.0
-- [libcbor](https://github.com/PJK/libcbor): MIT
-- [libfido2](https://github.com/Yubico/libfido2): BSD-2-Clause
-- [cmark-gfm](https://github.com/desktop-app/cmark-gfm): BSD-2-Clause
-- [MicroTeX](https://github.com/desktop-app/MicroTeX): MIT
-- [libprisma](https://github.com/desktop-app/libprisma): MIT
-- [TooManyCooks](https://github.com/tzcnt/TooManyCooks): BSL-1.0
-- [litehtml](https://github.com/litehtml/litehtml): BSD-3-Clause
-- [Gumbo](https://github.com/google/gumbo-parser): Apache-2.0
-- [QuickJS-ng](https://github.com/quickjs-ng/quickjs): MIT
-- [twidget](https://github.com/TelegramMessenger/twidget): BSD-3-Clause
-- [widget-sandbox](https://github.com/TelegramMessenger/widget-sandbox): BSD-3-Clause
-- [KImageFormats](https://github.com/KDE/kimageformats): LGPL-2.0-or-later
-- [KCoreAddons](https://github.com/KDE/kcoreaddons): LGPL-2.1-or-later
-- [nimf](https://github.com/hamonikr/nimf): LGPL-3.0
-- [fcitx5-qt](https://github.com/fcitx/fcitx5-qt): LGPL-2.1-or-later
-- [hime](https://github.com/hime-ime/hime): LGPL-2.1
-- [xdg-desktop-portal](https://github.com/flatpak/xdg-desktop-portal): LGPL-2.1-or-later
-- [Open Sans](https://github.com/googlefonts/opensans): Apache-2.0
-- [Vazirmatn](https://github.com/rastikerdar/vazirmatn): OFL-1.1
-- [Material Symbols](https://github.com/google/material-design-icons): Apache-2.0
-- [materialgram](https://github.com/materialgram/materialgram): icons, GPL-3.0
-- [Emoji alpha codes](https://github.com/emojione/emojione): MIT
-- [FrequencyWords](https://github.com/hermitdave/FrequencyWords) by Hermit Dave: CC BY-SA 4.0
-- [Python 3.11 (CPython)](https://github.com/python/cpython): PSF-2.0
-- [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy): MIT, sources in `Telegram/SourceFiles/exd/tgws`
-- [cryptography](https://github.com/pyca/cryptography): Apache-2.0 or BSD-3-Clause
-- [h2](https://github.com/python-hyper/h2): MIT
-- [httpx](https://github.com/encode/httpx): BSD-3-Clause
-- [certifi](https://github.com/certifi/python-certifi): MPL-2.0
-- [exteraGram](https://github.com/exteraSquad/exteraGram): GPL-2.0
-- [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop): GPL-3.0
-
-</details>
-
-## [GNU General Public License v3.0](LICENSE)
+</div>

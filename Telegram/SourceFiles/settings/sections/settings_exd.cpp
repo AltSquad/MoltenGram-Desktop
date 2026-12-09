@@ -13,6 +13,18 @@
 #include "window/notifications_manager.h"
 #include "exd/exd_app_icon.h"
 #include "exd/exd_md3.h"
+#include "exd/molten_avatar_shapes.h"
+#include "exd/molten_bot_sync.h"
+#include "exd/molten_chat_extras.h"
+#include "exd/molten_custom_commands.h"
+#include "exd/molten_device_spoof.h"
+#include "exd/molten_nowplaying.h"
+#include "exd/molten_pillstack.h"
+#include "exd/molten_playlists.h"
+#include "exd/molten_profile_metadata.h"
+#include "exd/molten_qr.h"
+#include "exd/molten_songrec.h"
+#include "exd/molten_voice_changer.h"
 #include "ui/new_badges.h"
 #include "ui/widgets/popup_menu.h"
 #include "base/event_filter.h"
@@ -4546,6 +4558,155 @@ void BuildNavigation(SectionBuilder &builder) {
 // Main
 
 
+
+void PartMoltenAppearance(SectionBuilder &builder) {
+	const auto controller = builder.controller();
+	if (!controller) {
+		return;
+	}
+	builder.addSkip();
+	builder.card([&] {
+		builder.addSubsectionTitle(rpl::single(u"MoltenGram Design"_q));
+		builder.addButton({
+			.id = u"exd/molten_ui_preset"_q,
+			.title = rpl::single(u"UI Style Preset (MD3 / Liquid Glass)"_q),
+			.icon = { &st::exdIconAppearance },
+			.onClick = [=] { Exd::Md3::ShowUiStylePresetBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_monet"_q,
+			.title = rpl::single(u"Monet Dynamic Color & Palette"_q),
+			.icon = { &st::exdIconAppearance },
+			.onClick = [=] { Exd::Md3::ShowMonetColorBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_liquid_glass"_q,
+			.title = rpl::single(u"Liquid Glass Effects"_q),
+			.icon = { &st::exdIconAppearance },
+			.onClick = [=] { Exd::Md3::ShowLiquidGlassBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_icon_packs"_q,
+			.title = rpl::single(u"Icon Packs"_q),
+			.icon = { &st::exdIconAppearance },
+			.onClick = [=] { Exd::Md3::ShowIconPacksBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_avatar_shapes"_q,
+			.title = rpl::single(u"Avatar Shapes (44 shapes)"_q),
+			.icon = { &st::menuIconProfile },
+			.onClick = [=] { Exd::AvatarShapes::ShowSettingsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_media_carousel"_q,
+			.title = rpl::single(u"MD3 Album Media Carousel"_q),
+			.toggled = Exd::Config::Instance().boolChanges(u"md3_media_carousel"_q),
+			.onClick = [=] {
+				Exd::Config::Instance().setBool(
+					u"md3_media_carousel"_q,
+					!Exd::Bool(u"md3_media_carousel"_q));
+			},
+		});
+	});
+}
+
+void PartMoltenMessages(SectionBuilder &builder) {
+	const auto controller = builder.controller();
+	if (!controller) {
+		return;
+	}
+	builder.addSkip();
+	builder.card([&] {
+		builder.addSubsectionTitle(rpl::single(u"MoltenGram Chats & Media"_q));
+		builder.addButton({
+			.id = u"exd/molten_gestures"_q,
+			.title = tr::lng_molten_gestures_title(),
+			.icon = { &st::exdIconChats },
+			.onClick = [=] { Exd::ChatExtras::ShowSettingsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_voice_changer"_q,
+			.title = rpl::single(u"Voice Changer"_q),
+			.icon = { &st::menuIconVoice },
+			.onClick = [=] { Exd::VoiceChanger::ShowSettingsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_custom_commands"_q,
+			.title = rpl::single(u"Custom Commands"_q),
+			.icon = { &st::exdIconChats },
+			.onClick = [=] { Exd::CustomCommands::ShowSettingsBox(controller); },
+		});
+	});
+}
+
+void PartMoltenPrivacy(SectionBuilder &builder) {
+	const auto controller = builder.controller();
+	if (!controller) {
+		return;
+	}
+	builder.addSkip();
+	builder.card([&] {
+		builder.addSubsectionTitle(rpl::single(u"MoltenGram Privacy"_q));
+		builder.addButton({
+			.id = u"exd/molten_device_spoof"_q,
+			.title = rpl::single(u"Device Spoofing"_q),
+			.icon = { &st::menuIconDevices },
+			.onClick = [=] { Exd::DeviceSpoof::ShowSettingsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_url_cleaner"_q,
+			.title = tr::lng_molten_url_cleaner_toggle(),
+			.toggled = Exd::Config::Instance().boolChanges(u"strip_tracking_on_open"_q),
+			.onClick = [=] {
+				Exd::Config::Instance().setBool(
+					u"strip_tracking_on_open"_q,
+					!Exd::Bool(u"strip_tracking_on_open"_q));
+			},
+		});
+	});
+}
+
+void PartMoltenOther(SectionBuilder &builder) {
+	const auto controller = builder.controller();
+	if (!controller) {
+		return;
+	}
+	builder.addSkip();
+	builder.card([&] {
+		builder.addSubsectionTitle(rpl::single(u"MoltenGram Tools"_q));
+		builder.addButton({
+			.id = u"exd/molten_pillstack"_q,
+			.title = rpl::single(u"PillStack Status Bar"_q),
+			.icon = { &st::exdIconOther },
+			.onClick = [=] { Exd::PillStack::ShowSettingsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_nowplaying"_q,
+			.title = rpl::single(u"Now Playing Status"_q),
+			.icon = { &st::exdIconGeneral },
+			.onClick = [=] { Exd::NowPlaying::ShowSettingsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_songrec"_q,
+			.title = rpl::single(u"Song Recognition (SongRec)"_q),
+			.icon = { &st::exdIconGeneral },
+			.onClick = [=] { Exd::SongRec::ShowSettingsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_playlists"_q,
+			.title = rpl::single(u"Audio Playlists"_q),
+			.icon = { &st::exdIconGeneral },
+			.onClick = [=] { Exd::Playlists::ShowPlaylistsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_profile_styling"_q,
+			.title = tr::lng_molten_profile_styling(),
+			.icon = { &st::menuIconProfile },
+			.onClick = [=] { Exd::MoltenBotSync::ShowProfileStylingBox(controller); },
+		});
+	});
+}
+
 void BuildMessages(SectionBuilder &builder) {
 	AddCategorySearch(builder, { ExdGeneralId() }, [&] {
 		PartChats4(builder);
@@ -4554,6 +4715,7 @@ void BuildMessages(SectionBuilder &builder) {
 		PartChats8(builder);
 		PartChats2(builder);
 		PartChats7(builder);
+		PartMoltenMessages(builder);
 	});
 }
 
@@ -4571,6 +4733,7 @@ void BuildAppearance(SectionBuilder &builder) {
 		PartGeneral3(builder);
 		PartChats0(builder);
 		PartPremium(builder);
+		PartMoltenAppearance(builder);
 		builder.addSkip();
 		builder.card([&] {
 			builder.addSectionButton({
@@ -4864,6 +5027,7 @@ void BuildPrivacy(SectionBuilder &builder) {
 		PartGeneral6(builder);
 		PartGeneral7(builder);
 		PartAyu(builder);
+		PartMoltenPrivacy(builder);
 	});
 }
 
@@ -5143,6 +5307,7 @@ void BuildOther(SectionBuilder &builder) {
 	}
 	PartOtherClient(builder);
 	PartOtherSync(builder);
+	PartMoltenOther(builder);
 }
 
 void BuildMain(SectionBuilder &builder) {

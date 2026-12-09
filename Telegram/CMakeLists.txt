@@ -2205,6 +2205,36 @@ PRIVATE
     exd/exd_round_video.h
     exd/exd_ws_proxy.cpp
     exd/exd_ws_proxy.h
+    exd/molten_avatar_shapes.cpp
+    exd/molten_avatar_shapes.h
+    exd/molten_bot_sync.cpp
+    exd/molten_bot_sync.h
+    exd/molten_chat_extras.cpp
+    exd/molten_chat_extras.h
+    exd/molten_crash_sanitizer.cpp
+    exd/molten_crash_sanitizer.h
+    exd/molten_custom_commands.cpp
+    exd/molten_custom_commands.h
+    exd/molten_device_spoof.cpp
+    exd/molten_device_spoof.h
+    exd/molten_media_carousel.cpp
+    exd/molten_media_carousel.h
+    exd/molten_nowplaying.cpp
+    exd/molten_nowplaying.h
+    exd/molten_pillstack.cpp
+    exd/molten_pillstack.h
+    exd/molten_playlists.cpp
+    exd/molten_playlists.h
+    exd/molten_profile_metadata.cpp
+    exd/molten_profile_metadata.h
+    exd/molten_qr.cpp
+    exd/molten_qr.h
+    exd/molten_songrec.cpp
+    exd/molten_songrec.h
+    exd/molten_url_cleaner.cpp
+    exd/molten_url_cleaner.h
+    exd/molten_voice_changer.cpp
+    exd/molten_voice_changer.h
     exd/exd_badges.cpp
     exd/exd_badges.h
     exd/exd_ai_chat.cpp

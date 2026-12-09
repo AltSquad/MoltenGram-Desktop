@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_widget.h"
+
+#include "exd/molten_pillstack.h"
 #include "ui/style/style_core.h"
 
 #include "ui/widgets/popup_menu.h"
@@ -278,6 +280,7 @@ Widget::Widget(
 , _lockUnlock(
 	_searchControls,
 	object_ptr<Ui::IconButton>(this, st::dialogsLock))
+, _pillStack(this, controller)
 , _addStory(
 	_searchControls,
 	object_ptr<Ui::IconButton>(this, st::dialogsAddStory))
@@ -1816,6 +1819,12 @@ void Widget::setupStories() {
 
 	_stories->emptyValue() | rpl::skip(1) | rpl::on_next([=] {
 		updateStoriesVisibility();
+	if (_pillStack) {
+		const auto showPills = Exd::PillStack::Enabled()
+			&& !isHidden()
+			&& !_searchControls->isHidden();
+		_pillStack->setVisible(showPills);
+	}
 	}, lifetime());
 
 	_stories->widthValue() | rpl::on_next([=] {
@@ -3104,6 +3113,9 @@ void Widget::startSlideAnimation(
 		_stories->setToggledHidden(true, false);
 	}
 	_searchControls->hide();
+	if (_pillStack) {
+		_pillStack->hide();
+	}
 	if (_subsectionTopBar) {
 		_subsectionTopBar->hide();
 	}
@@ -5046,7 +5058,15 @@ void Widget::updateControlsGeometry() {
 		_frozenAccountBar->resize(barw, _frozenAccountBar->height());
 	}
 	_updateScrollGeometryCached = [=] {
-		const auto frozenBarTop = expandedStoriesTop
+		const auto pillStackHeight = (_pillStack && !_pillStack->isHidden())
+		? _pillStack->height()
+		: 0;
+	const auto pillStackTop = expandedStoriesTop;
+	if (_pillStack) {
+		_pillStack->setGeometry(0, pillStackTop, barw, pillStackHeight);
+	}
+	const auto frozenBarTop = pillStackTop + pillStackHeight;
+	[[maybe_unused]] const auto _unusedStoriesTop = expandedStoriesTop
 			+ ((!_stories || _stories->isHidden()) ? 0 : _aboveScrollAdded);
 		if (_frozenAccountBar) {
 			_frozenAccountBar->move(0, frozenBarTop);

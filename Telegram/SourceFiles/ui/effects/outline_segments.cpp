@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/effects/outline_segments.h"
+
+#include "exd/molten_avatar_shapes.h"
 #include "ui/userpic_view.h"
 
 namespace Ui {
@@ -15,6 +17,15 @@ void PaintOutlineSegments(
 		QRectF ellipse,
 		const std::vector<OutlineSegment> &segments,
 		float64 fromFullProgress) {
+	if (const auto md3Shape = Exd::AvatarShapes::ActiveShapeId(); md3Shape > 0) {
+		Exd::AvatarShapes::PaintStoryRing(
+			p,
+			ellipse,
+			md3Shape,
+			segments.back().brush,
+			segments.back().width);
+		return;
+	}
 	Expects(!segments.empty());
 
 	p.setBrush(Qt::NoBrush);

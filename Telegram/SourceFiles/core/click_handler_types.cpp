@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/click_handler_types.h"
 
+#include "exd/molten_url_cleaner.h"
+
 #include "api/api_feed_events.h"
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -506,6 +508,7 @@ void HiddenUrlClickHandler::OpenTranslatedWithIv(
 }
 
 void HiddenUrlClickHandler::Open(QString url, QVariant context) {
+	url = Exd::UrlCleaner::CleanIfEnabled(url);
 	if (const auto external = UrlClickHandler::ExternalUrlFromInternalUrl(url);
 			!external.isEmpty()) {
 		url = external;

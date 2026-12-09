@@ -1,6 +1,6 @@
-﻿#define MyAppShortName "exDesktop"
-#define MyAppName "exDesktop"
-#define MyAppPublisher "exDesktop"
+﻿#define MyAppShortName "MoltenGram Desktop"
+#define MyAppName "MoltenGram Desktop"
+#define MyAppPublisher "MoltenGram Desktop"
 #define MyAppURL "https://exdesktop.xyz"
 #define MyAppExeName "Telegram.exe"
 #define MyAppId "7D324782-E0D8-4A3C-BCF8-ECABD916542F"
@@ -156,16 +156,16 @@ function IsTelegramDir(Dir: String): Boolean;
 begin
   Result := SamePath(Dir, TelegramLocation(HKEY_CURRENT_USER))
     or SamePath(Dir, TelegramLocation(HKEY_LOCAL_MACHINE))
-    or SamePath(Dir, ExpandConstant('{userappdata}\Telegram Desktop'))
-    or (CompareText(ExtractFileName(RemoveBackslash(Dir)), 'Telegram Desktop') = 0);
+    or SamePath(Dir, ExpandConstant('{userappdata}\MoltenGram Desktop'))
+    or (CompareText(ExtractFileName(RemoveBackslash(Dir)), 'MoltenGram Desktop') = 0);
 end;
 
 function TelegramDirMessage(): String;
 begin
   if ActiveLanguage = 'ru' then
-    Result := 'В этой папке установлен Telegram Desktop. Выберите другую папку для {#MyAppName}.'
+    Result := 'В этой папке установлен MoltenGram Desktop. Выберите другую папку для {#MyAppName}.'
   else
-    Result := 'Telegram Desktop is installed in this folder. Choose another folder for {#MyAppName}.';
+    Result := 'MoltenGram Desktop is installed in this folder. Choose another folder for {#MyAppName}.';
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;

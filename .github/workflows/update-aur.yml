@@ -1,0 +1,283 @@
+name: Update AUR Package
+
+on:
+  workflow_run:
+    workflows: ["Linux build"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (e.g. v7.4.4.1 or canary)"
+        required: true
+        type: string
+      commit_repo:
+        description: "Commit updated PKGBUILD/.SRCINFO back to main"
+        required: false
+        default: true
+        type: boolean
+      push_aur:
+        description: "Push updated PKGBUILD/.SRCINFO to AUR (requires AUR_SSH_PRIVATE_KEY)"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  update-aur-bin:
+    name: Update moltengram-desktop-bin AUR
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'release' && github.event.workflow_run.conclusion == 'success')
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+
+      - name: Resolve release tag and tarball SHA-256
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          META_OUT="$(python3 - <<'PY'
+          import json, os, subprocess, sys
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          event = os.environ["EVENT_NAME"]
+          input_tag = os.environ.get("INPUT_TAG", "").strip()
+          head_branch = os.environ.get("RUN_HEAD_BRANCH", "").strip()
+          head_sha = os.environ.get("RUN_HEAD_SHA", "").strip()
+
+          def gh_json(endpoint):
+              proc = subprocess.run(
+                  ["gh", "api", endpoint],
+                  capture_output=True,
+                  text=True,
+              )
+              if proc.returncode != 0:
+                  return None
+              return json.loads(proc.stdout)
+
+          release = None
+          if event == "workflow_dispatch":
+              if not input_tag:
+                  sys.exit("inputs.tag is required")
+              release = gh_json(f"repos/{repo}/releases/tags/{input_tag}")
+              if release is None and not input_tag.startswith("v") and input_tag[:1].isdigit():
+                  release = gh_json(f"repos/{repo}/releases/tags/v{input_tag}")
+              tag = release["tag_name"] if release else input_tag
+              is_prerelease = bool(release.get("prerelease")) if release else False
+              print(f"skip=false")
+              print(f"tag={tag}")
+              print(f"prerelease={'true' if is_prerelease else 'false'}")
+          else:
+              releases = gh_json(f"repos/{repo}/releases?per_page=15") or []
+              non_draft = [r for r in releases if not r.get("draft")]
+              if head_branch:
+                  for r in non_draft:
+                      if r.get("tag_name") == head_branch:
+                          release = r
+                          break
+              if release is None and head_sha:
+                  for r in non_draft:
+                      tag_name = r.get("tag_name", "")
+                      ref = gh_json(f"repos/{repo}/git/ref/tags/{tag_name}")
+                      if not ref:
+                          continue
+                      obj = ref.get("object", {})
+                      sha = obj.get("sha", "")
+                      if obj.get("type") == "tag" and sha:
+                          tag_obj = gh_json(f"repos/{repo}/git/tags/{sha}")
+                          if tag_obj:
+                              sha = tag_obj.get("object", {}).get("sha", sha)
+                      if sha == head_sha:
+                          release = r
+                          break
+              if release is None:
+                  sys.exit(f"Could not match published release for head_branch={head_branch!r} head_sha={head_sha!r}")
+              tag = release["tag_name"]
+              if release.get("prerelease"):
+                  print("skip=true")
+                  print(f"tag={tag}")
+                  print("prerelease=true")
+              else:
+                  print("skip=false")
+                  print(f"tag={tag}")
+                  print("prerelease=false")
+          PY
+          )"
+          echo "$META_OUT"
+          SKIP="$(printf '%s\n' "$META_OUT" | sed -n 's/^skip=//p')"
+          TAG="$(printf '%s\n' "$META_OUT" | sed -n 's/^tag=//p')"
+          if [ "$SKIP" = "true" ]; then
+            echo "Skipping prerelease tag ${TAG} for stable moltengram-desktop-bin AUR package."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          VERSION="${TAG#v}"
+          ASSET="MoltenGram-Desktop-linux-x64.${VERSION}.tar.gz"
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${ASSET}"
+
+          echo "Waiting for release asset ${ASSET} on tag ${TAG}..."
+          for attempt in $(seq 1 12); do
+            if curl -fsSLI "$URL" >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$attempt" -eq 12 ]; then
+              echo "Asset $URL not available after retries"
+              exit 1
+            fi
+            sleep 10
+          done
+
+          TMP_TAR="$(mktemp /tmp/moltengram-aur.XXXXXX.tar.gz)"
+          trap 'rm -f "$TMP_TAR"' EXIT
+          curl -fsSL "$URL" -o "$TMP_TAR"
+          SHA256="$(sha256sum "$TMP_TAR" | awk '{print $1}')"
+          rm -f "$TMP_TAR"
+
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+          echo "url=${URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Update PKGBUILD and .SRCINFO
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          PKGVER: ${{ steps.meta.outputs.version }}
+          SHA256: ${{ steps.meta.outputs.sha256 }}
+          REPO_URL: "https://github.com/${{ github.repository }}"
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          tag = os.environ["TAG"]
+          pkgver = os.environ["PKGVER"]
+          sha256 = os.environ["SHA256"]
+          repo_url = os.environ["REPO_URL"]
+          tag_expr = "v${pkgver}" if tag == f"v{pkgver}" else tag
+
+          def must_sub(pattern, repl, text, label, flags=re.M):
+              new_text, count = re.subn(pattern, repl, text, count=1, flags=flags)
+              if count != 1:
+                  raise SystemExit(f"Expected 1 match for {label}, got {count}")
+              return new_text
+
+          pkgbuild_path = Path("packaging/aur/moltengram-desktop-bin/PKGBUILD")
+          srcinfo_path = Path("packaging/aur/moltengram-desktop-bin/.SRCINFO")
+
+          pb = pkgbuild_path.read_text(encoding="utf-8")
+          pb = must_sub(r"^pkgver=.*$", f"pkgver={pkgver}", pb, "PKGBUILD pkgver")
+          pb = must_sub(r"^pkgrel=.*$", "pkgrel=1", pb, "PKGBUILD pkgrel")
+          pb = must_sub(r'^url=".*"$', f'url="{repo_url}"', pb, "PKGBUILD url")
+          pb = must_sub(
+              r"^source_x86_64=\(.*?\)$",
+              "source_x86_64=(\n"
+              '    "MoltenGram-Desktop-linux-x64.${pkgver}.tar.gz::${url}/releases/download/' + tag_expr + '/MoltenGram-Desktop-linux-x64.${pkgver}.tar.gz"\n'
+              ")",
+              pb,
+              "PKGBUILD source_x86_64",
+              flags=re.M | re.S,
+          )
+          pb = must_sub(
+              r"^sha256sums_x86_64=\(.*\)$",
+              f"sha256sums_x86_64=('{sha256}')",
+              pb,
+              "PKGBUILD sha256sums_x86_64",
+          )
+          pkgbuild_path.write_text(pb, encoding="utf-8")
+
+          si = srcinfo_path.read_text(encoding="utf-8")
+          si = must_sub(r"^\tpkgver = .*$", f"\tpkgver = {pkgver}", si, ".SRCINFO pkgver")
+          si = must_sub(r"^\tpkgrel = .*$", "\tpkgrel = 1", si, ".SRCINFO pkgrel")
+          si = must_sub(r"^\turl = .*$", f"\turl = {repo_url}", si, ".SRCINFO url")
+          si = must_sub(
+              r"^\tsource_x86_64 = .*$",
+              f"\tsource_x86_64 = MoltenGram-Desktop-linux-x64.{pkgver}.tar.gz::{repo_url}/releases/download/{tag}/MoltenGram-Desktop-linux-x64.{pkgver}.tar.gz",
+              si,
+              ".SRCINFO source_x86_64",
+          )
+          si = must_sub(
+              r"^\tsha256sums_x86_64 = .*$",
+              f"\tsha256sums_x86_64 = {sha256}",
+              si,
+              ".SRCINFO sha256sums_x86_64",
+          )
+          srcinfo_path.write_text(si, encoding="utf-8")
+          PY
+          bash -n packaging/aur/moltengram-desktop-bin/PKGBUILD
+
+      - name: Commit updated AUR manifests to repository
+        if: steps.meta.outputs.skip != 'true' && (github.event_name == 'workflow_run' || inputs.commit_repo)
+        env:
+          PKGVER: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packaging/aur/moltengram-desktop-bin/PKGBUILD packaging/aur/moltengram-desktop-bin/.SRCINFO
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(aur): update moltengram-desktop-bin to ${PKGVER}"
+            git push origin HEAD:main
+          else
+            echo "Repository AUR manifests are already up to date."
+          fi
+
+      - name: Publish to AUR
+        if: steps.meta.outputs.skip != 'true' && (github.event_name == 'workflow_run' || inputs.push_aur)
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_USERNAME: ${{ secrets.AUR_USERNAME || 'moltengram-bot' }}
+          AUR_EMAIL: ${{ secrets.AUR_EMAIL || 'bot@moltengram.dev' }}
+          PKGVER: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${AUR_SSH_PRIVATE_KEY:-}" ]; then
+            echo "AUR_SSH_PRIVATE_KEY secret is not configured; skipping AUR push."
+            exit 0
+          fi
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+
+          # Pinned official aur.archlinux.org Ed25519 host key
+          # Fingerprint: SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4
+          cat > ~/.ssh/known_hosts <<'EOF'
+          aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN
+          EOF
+          chmod 600 ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+
+          AUR_DIR="$(mktemp -d /tmp/aur-repo.XXXXXX)"
+          trap 'rm -rf "$AUR_DIR" "$HOME/.ssh/aur"' EXIT
+
+          git clone ssh://aur@aur.archlinux.org/moltengram-desktop-bin.git "$AUR_DIR"
+          cp packaging/aur/moltengram-desktop-bin/PKGBUILD "$AUR_DIR/PKGBUILD"
+          cp packaging/aur/moltengram-desktop-bin/.SRCINFO "$AUR_DIR/.SRCINFO"
+
+          cd "$AUR_DIR"
+          git config user.name "$AUR_USERNAME"
+          git config user.email "$AUR_EMAIL"
+          git add PKGBUILD .SRCINFO
+          if ! git diff --cached --quiet; then
+            git commit -m "Update moltengram-desktop-bin to ${PKGVER}"
+            git push origin master
+          else
+            echo "AUR package is already up to date"
+          fi

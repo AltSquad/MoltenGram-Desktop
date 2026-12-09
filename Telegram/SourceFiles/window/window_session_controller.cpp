@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_session_controller.h"
+
+#include "exd/molten_nowplaying.h"
 #include "base/call_delayed.h"
 #include "ui/widgets/labels.h"
 #include "ui/layers/generic_box.h"
@@ -2301,6 +2303,7 @@ void SessionController::init() {
 	) | rpl::on_next([=](Data::DrawToReplyRequest request) {
 		handleDrawToReplyRequest(std::move(request));
 	}, lifetime());
+	Exd::NowPlaying::Service::Instance().init(&_session);
 	setupShortcuts();
 	setupScreenshotProtection();
 }

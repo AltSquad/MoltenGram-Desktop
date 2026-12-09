@@ -1,14 +1,9 @@
 name: Linux build
-run-name: Linux build ${{ inputs.tag || github.ref_name }}
 
 on:
   release:
     types: [published]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Release tag to attach files to
-        required: false
 
 permissions:
   contents: write
@@ -19,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      IMAGE_TAG: exdesktop:centos_env
+      IMAGE_TAG: moltengram-desktop:centos_env
 
     steps:
       - name: Clone
@@ -79,8 +74,14 @@ jobs:
           API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
         run: |
           if [ -z "$API_ID" ] || [ -z "$API_HASH" ]; then
-            echo "TDESKTOP_API_ID or TDESKTOP_API_HASH secret is not set"
-            exit 1
+            if [ "$GITHUB_EVENT_NAME" = "release" ]; then
+              echo "TDESKTOP_API_ID or TDESKTOP_API_HASH secret is not set"
+              exit 1
+            fi
+            echo "No API secrets, using TEST ONLY credentials"
+            CREDS_ARGS="-D TDESKTOP_API_TEST=ON"
+          else
+            CREDS_ARGS="-D TDESKTOP_API_ID=$API_ID -D TDESKTOP_API_HASH=$API_HASH"
           fi
           mkdir -p "${{ runner.temp }}/ccache"
           docker run --rm \
@@ -90,12 +91,11 @@ jobs:
             -e CCACHE_DIR=/var/cache/ccache \
             -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime \
             -e CONFIG=Release \
-            -e API_ID -e API_HASH \
+            -e CREDS_ARGS="$CREDS_ARGS" \
             "$IMAGE_TAG" \
             bash -c '/usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
               -D CMAKE_CONFIGURATION_TYPES=Release \
-              -D TDESKTOP_API_ID="$API_ID" \
-              -D TDESKTOP_API_HASH="$API_HASH" \
+              $CREDS_ARGS \
               -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
               -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
               -D Python3_EXECUTABLE=/usr/bin/python3.11'
@@ -106,19 +106,12 @@ jobs:
           python3 -m pip install --disable-pip-version-check --target pkgdeps/site-packages \
             --platform manylinux2014_x86_64 --python-version 3.11 --implementation cp --abi cp311 --abi abi3 --abi none \
             --only-binary=:all: requests==2.32.3 beautifulsoup4==4.12.3 lxml==5.3.0 pillow==11.0.0 PyYAML==6.0.2 packaging==24.2
-          python3 -m pip install --disable-pip-version-check --target pkgdeps/tgws-lib \
-            --platform any --python-version 3.8 --implementation py --only-binary=:all: \
-            "httpx[http2]==0.28.1" certifi exceptiongroup typing_extensions
 
       - name: Package
-        env:
-          TAG_INPUT: ${{ inputs.tag }}
         run: |
           VERSION=$(sed -n 's/.*AppVersionStr = "\([^"]*\)".*/\1/p' Telegram/SourceFiles/core/version.h)
           if [ "$GITHUB_EVENT_NAME" = "release" ]; then
             VERSION="${GITHUB_REF_NAME#v}"
-          elif [ -n "$TAG_INPUT" ]; then
-            VERSION="${TAG_INPUT#v}"
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           docker run --rm \
@@ -126,15 +119,14 @@ jobs:
             -v "$PWD:/usr/src/tdesktop" \
             -e VERSION="$VERSION" \
             "$IMAGE_TAG" \
-            bash -euo pipefail -c '
+            bash -euxo pipefail -c '
               cd /usr/src/tdesktop
-              PKG="pkg/exDesktop"
+              PKG="pkg/MoltenGram-Desktop"
               rm -rf pkg
               mkdir -p "$PKG/lib" "$PKG/python" "$PKG/python311/lib"
-              cp out/Release/Telegram "$PKG/exDesktop-bin"
-              python3.11 Telegram/build/exd_symbol_map.py out/Release/Telegram "$PKG/exd.map"
-              cp Telegram/Resources/art/icon256.png "$PKG/exDesktop.png"
-              strip "$PKG/exDesktop-bin"
+              cp out/Release/Telegram "$PKG/MoltenGram-Desktop-bin"
+              cp Telegram/Resources/art/icon256.png "$PKG/MoltenGram-Desktop.png"
+              strip "$PKG/MoltenGram-Desktop-bin"
               cp -L /usr/lib64/libpython3.11.so.1.0 "$PKG/lib/"
               cp -r /usr/lib64/python3.11 "$PKG/python311/lib/python3.11"
               rm -rf "$PKG/python311/lib/python3.11/test" \
@@ -142,24 +134,48 @@ jobs:
               find "$PKG/python311" -name "__pycache__" -type d -prune -exec rm -rf {} +
               ln -s lib "$PKG/python311/lib64"
               for so in "$PKG"/python311/lib/python3.11/lib-dynload/*.so "$PKG"/lib/libpython3.11.so.1.0; do
-                ldd "$so" | grep -o "=> /[^ ]*" | cut -c4-
-              done | sort -u                 | grep -v -E "/(libc|libm|libpthread|libdl|librt|libutil|ld-linux[^/]*)\.so"                 | while read -r dep; do cp -Ln "$dep" "$PKG/lib/" || true; done
+                (ldd "$so" | grep -o "=> /[^ ]*" || true) | cut -c4-
+              done | sort -u | (grep -v -E "/(libc|libm|libpthread|libdl|librt|libutil|ld-linux[^/]*)\.so" || true) | while read -r dep; do cp -Ln "$dep" "$PKG/lib/" || true; done
               mkdir -p "$PKG/python/extera" "$PKG/python/site-packages" "$PKG/python/tgws"
               cp -r Telegram/SourceFiles/exd/python/. "$PKG/python/extera/"
               cp -r pkgdeps/site-packages/. "$PKG/python/site-packages/"
               cp -r Telegram/SourceFiles/exd/tgws/. "$PKG/python/tgws/"
-              mkdir -p "$PKG/python/tgws/lib"
-              cp -r pkgdeps/tgws-lib/. "$PKG/python/tgws/lib/"
               find "$PKG/python" -name "__pycache__" -type d -prune -exec rm -rf {} +
-              cat > "$PKG/exDesktop" <<SH
+              cat > "$PKG/MoltenGram-Desktop" <<SH
           #!/bin/sh
-          DIR="\$(cd "\$(dirname "\$0")" && pwd)"
+          SELF="\$0"
+          case "\$SELF" in
+            */*) ;;
+            *) SELF="\$(command -v -- "\$SELF" 2>/dev/null || printf "%s" "\$SELF")" ;;
+          esac
+          DIR="\$(dirname "\$(readlink -f -- "\$SELF")")"
           export LD_LIBRARY_PATH="\$DIR/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
           export PYTHONHOME="\$DIR/python311"
           export PYTHONNOUSERSITE=1
-          exec "\$DIR/exDesktop-bin" "\$@"
+          exec "\$DIR/MoltenGram-Desktop-bin" "\$@"
           SH
-              chmod +x "$PKG/exDesktop" "$PKG/exDesktop-bin"
+              ln -sf MoltenGram-Desktop "$PKG/moltengram-desktop"
+              ln -sf MoltenGram-Desktop.png "$PKG/moltengram-desktop.png"
+              printf "%s\n" \
+                "[Desktop Entry]" \
+                "Type=Application" \
+                "Name=MoltenGram Desktop" \
+                "Comment=MoltenGram Desktop messaging client" \
+                "TryExec=moltengram-desktop" \
+                "Exec=moltengram-desktop -- %u" \
+                "Icon=moltengram-desktop" \
+                "Terminal=false" \
+                "Categories=Network;InstantMessaging;Chat;Qt;" \
+                "MimeType=x-scheme-handler/tg;x-scheme-handler/tonsite;x-scheme-handler/ton;application/x-moltengram-plugin;" \
+                "StartupWMClass=TelegramDesktop" \
+                "SingleMainWindow=true" \
+                "X-GNOME-UsesNotifications=true" \
+                "X-GNOME-SingleWindow=true" \
+                > "$PKG/moltengram-desktop.desktop"
+              chmod +x "$PKG/MoltenGram-Desktop" "$PKG/MoltenGram-Desktop-bin"
+              sh -n "$PKG/MoltenGram-Desktop"
+              test -x "$PKG/moltengram-desktop"
+              test -s "$PKG/moltengram-desktop.desktop"
               PYTHONHOME="$PKG/python311" PYTHONNOUSERSITE=1 LD_LIBRARY_PATH="$PKG/lib" python3.11 -c "
           import sys
           sys.path[:0] = [\"$PKG/python/site-packages\", \"$PKG/python/extera\"]
@@ -167,20 +183,19 @@ jobs:
           import requests, lxml.etree, PIL.Image, yaml, bs4, packaging
           print(\"plugin runtime ok\", sys.prefix)
           "
-              tar -C pkg -czf "exDesktop-linux-x64.$VERSION.tar.gz" exDesktop
+              tar -C pkg -czf "MoltenGram-Desktop-linux-x64.$VERSION.tar.gz" MoltenGram-Desktop
             '
-          ls -la "exDesktop-linux-x64.$VERSION.tar.gz"
+          ls -la "MoltenGram-Desktop-linux-x64.$VERSION.tar.gz"
 
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: exDesktop-linux-x64
-          path: exDesktop-linux-x64.*.tar.gz
+          name: MoltenGram-Desktop-linux-x64
+          path: MoltenGram-Desktop-linux-x64.*.tar.gz
           retention-days: 7
 
       - name: Attach to release
-        if: github.event_name == 'release' || inputs.tag != ''
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event_name == 'release' && github.ref_name || inputs.tag }}
-        run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "exDesktop-linux-x64.$VERSION.tar.gz" --clobber
+        run: gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "MoltenGram-Desktop-linux-x64.$VERSION.tar.gz" --clobber
