@@ -78,18 +78,18 @@
 
 ### Быстрая установка (все ОС)
 
-- **Arch Linux / EndeavourOS / CachyOS / Manjaro (AUR):**
-  ```bash
-  yay -S moltengram-desktop-bin
-  # или сборка из исходников: packaging/aur/moltengram-desktop-git
-  ```
 - **Linux / macOS (универсальный скрипт):**
   ```bash
   curl -fsSL https://raw.githubusercontent.com/AltSquad/MoltenGram-Desktop/main/install.sh | sh
   ```
+- **Flatpak (Linux / Flathub):** манифест и AppStream-метаданные в [`packaging/flatpak/`](packaging/flatpak/) (`io.github.AltSquad.MoltenGramDesktop`)
+  ```bash
+  flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.AltSquad.MoltenGramDesktop.yml
+  ```
+- **Arch Linux / EndeavourOS / CachyOS / Manjaro:** PKGBUILD в [`packaging/aur/`](packaging/aur/) (публикация в AUR планируется после открытия регистрации)
 - **Windows (Winget):** `winget install AltSquad.MoltenGramDesktop` (манифесты в [`packaging/winget/`](packaging/winget/))
 - **macOS (Homebrew Cask):** `brew install --cask packaging/homebrew/Casks/moltengram-desktop.rb`
-- **AppImage / Flatpak / `.deb` / `.rpm`:** см. полное руководство в [`packaging/README.md`](packaging/README.md) и матрицу паритета Android → Desktop в [`PARITY_MATRIX.md`](PARITY_MATRIX.md).
+- **AppImage / `.deb` / `.rpm`:** см. полное руководство в [`packaging/README.md`](packaging/README.md) и матрицу паритета Android → Desktop в [`PARITY_MATRIX.md`](PARITY_MATRIX.md).
 
 ### Сборка из исходников (C++20 / Qt 6)
 
@@ -118,7 +118,7 @@ cd MoltenGram-Desktop
   cmake --build out --config Release --target Telegram
   ```
 
-Все готовые бинарные пакеты, установщики и портативные архивы доступны на [странице релизов](https://github.com/AltSquad/MoltenGram-Desktop/releases/latest).
+Все готовые бинарные пакеты, установщики и портативные архивы доступны на [странице релизов](https://github.com/AltSquad/MoltenGram-Desktop/releases/latest) и в [GitHub Actions](https://github.com/AltSquad/MoltenGram-Desktop/actions).
 
 </details>
 

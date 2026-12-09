@@ -78,18 +78,18 @@
 
 ### Quick Install (All OSes)
 
-- **Arch Linux / EndeavourOS / CachyOS / Manjaro (AUR):**
-  ```bash
-  yay -S moltengram-desktop-bin
-  # or build from git: packaging/aur/moltengram-desktop-git
-  ```
 - **Linux / macOS (Universal Installer):**
   ```bash
   curl -fsSL https://raw.githubusercontent.com/AltSquad/MoltenGram-Desktop/main/install.sh | sh
   ```
+- **Flatpak (Linux / Flathub):** manifest and AppStream metadata in [`packaging/flatpak/`](packaging/flatpak/) (`io.github.AltSquad.MoltenGramDesktop`)
+  ```bash
+  flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.AltSquad.MoltenGramDesktop.yml
+  ```
+- **Arch Linux / EndeavourOS / CachyOS / Manjaro:** PKGBUILD in [`packaging/aur/`](packaging/aur/) (AUR submission pending registration)
 - **Windows (Winget):** `winget install AltSquad.MoltenGramDesktop` (manifests in [`packaging/winget/`](packaging/winget/))
 - **macOS (Homebrew Cask):** `brew install --cask packaging/homebrew/Casks/moltengram-desktop.rb`
-- **AppImage / Flatpak / `.deb` / `.rpm`:** see the full guide in [`packaging/README.md`](packaging/README.md) and Android → Desktop parity in [`PARITY_MATRIX.md`](PARITY_MATRIX.md).
+- **AppImage / `.deb` / `.rpm`:** see the full guide in [`packaging/README.md`](packaging/README.md) and Android → Desktop parity in [`PARITY_MATRIX.md`](PARITY_MATRIX.md).
 
 ### Build from Source (C++20 / Qt 6)
 
@@ -118,7 +118,7 @@ cd MoltenGram-Desktop
   cmake --build out --config Release --target Telegram
   ```
 
-Pre-compiled release packages and portable archives are available on the [Releases page](https://github.com/AltSquad/MoltenGram-Desktop/releases/latest).
+Pre-compiled release packages and portable archives are available on the [Releases page](https://github.com/AltSquad/MoltenGram-Desktop/releases/latest) and in [GitHub Actions](https://github.com/AltSquad/MoltenGram-Desktop/actions).
 
 </details>
 

@@ -29,8 +29,8 @@ modules:
     buildsystem: simple
     build-commands:
       - install -d /app/lib/moltengram-desktop /app/bin /app/share/applications /app/share/icons/hicolor/256x256/apps /app/share/metainfo /app/share/mime/packages
-      - install -Dm644 io.github.AltSquad.MoltenGramDesktop.appdata.xml /app/share/metainfo/io.github.AltSquad.MoltenGramDesktop.appdata.xml
-      - rm -f io.github.AltSquad.MoltenGramDesktop.appdata.xml
+      - install -Dm644 io.github.AltSquad.MoltenGramDesktop.metainfo.xml /app/share/metainfo/io.github.AltSquad.MoltenGramDesktop.metainfo.xml
+      - rm -f io.github.AltSquad.MoltenGramDesktop.metainfo.xml
       - cp -a . /app/lib/moltengram-desktop/
       - chmod 0755 /app/lib/moltengram-desktop/MoltenGram-Desktop /app/lib/moltengram-desktop/MoltenGram-Desktop-bin
       - ln -sf /app/lib/moltengram-desktop/MoltenGram-Desktop /app/bin/moltengram-desktop
@@ -47,9 +47,9 @@ modules:
         </mime-info>
         EOF
     sources:
-      # NOTE: v7.4.4 is a pending stable release template matching Telegram/build/version
-      # (currently only tag v7.4.4.1 and prerelease 'canary' exist on GitHub).
-      # Update both url and sha256 to a published release tarball before building.
+      # Before submitting PR to flathub/flathub:
+      # 1. Publish a GitHub Release with MoltenGram-Desktop-linux-x64.<version>.tar.gz
+      # 2. Replace url and sha256 below with the published release archive's URL and sha256sum
       - type: archive
         only-arches:
           - x86_64
@@ -57,4 +57,4 @@ modules:
         sha256: REPLACE_WITH_RELEASE_TARBALL_SHA256
         strip-components: 1
       - type: file
-        path: io.github.AltSquad.MoltenGramDesktop.appdata.xml
+        path: io.github.AltSquad.MoltenGramDesktop.metainfo.xml

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.AltSquad.MoltenGramDesktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>MoltenGram Desktop</name>
+  <summary>Material 3 Expressive Telegram client with plugins and badges</summary>
+  <description>
+    <p>
+      MoltenGram Desktop is an open-source Telegram Desktop client enhanced with
+      Material 3 Expressive styling, dynamic Monet color palettes, Liquid Glass
+      effects, AltSquad MoltenGram Badges, a Python plugin engine with guard and
+      trust verification, enhanced media and audio tools, and built-in TG WS Proxy.
+    </p>
+    <ul>
+      <li>Material 3 Expressive UI with dynamic Monet palettes and Liquid Glass</li>
+      <li>Built-in Python plugin engine with permission guard and badge support</li>
+      <li>Enhanced audio, voice, and media controls</li>
+      <li>Integrated TG WS Proxy and privacy features</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.AltSquad.MoltenGramDesktop.desktop</launchable>
+  <url type="homepage">https://github.com/AltSquad/MoltenGram-Desktop</url>
+  <url type="bugtracker">https://github.com/AltSquad/MoltenGram-Desktop/issues</url>
+  <url type="vcs-browser">https://github.com/AltSquad/MoltenGram-Desktop</url>
+  <developer id="io.github.AltSquad">
+    <name>AltSquad</name>
+  </developer>
+  <categories>
+    <category>Network</category>
+    <category>InstantMessaging</category>
+  </categories>
+  <branding>
+    <color type="primary" scheme_preference="light">#ffe4d6</color>
+    <color type="primary" scheme_preference="dark">#2c0a0c</color>
+  </branding>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+    <content_attribute id="social-info">intense</content_attribute>
+    <content_attribute id="social-audio">intense</content_attribute>
+  </content_rating>
+  <provides>
+    <binary>moltengram-desktop</binary>
+  </provides>
+  <releases>
+    <release version="7.4.4" date="2026-12-08">
+      <description>
+        <p>Updated branding to the official MoltenGram logo, fixed Rust/Cargo build dependencies, and improved Linux Flatpak packaging.</p>
+      </description>
+    </release>
+  </releases>
+</component>
