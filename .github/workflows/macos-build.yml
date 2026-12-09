@@ -96,6 +96,9 @@ jobs:
             ${{ github.workspace }}/ThirdParty
           key: ${{ steps.libs.outputs.cache-primary-key }}-${{ github.run_id }}
 
+      - name: Patch nullability annotations
+        run: python3 tdesktop/.github/patches/fix_owt_nullability.py
+
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639 # v1.2
         with:
