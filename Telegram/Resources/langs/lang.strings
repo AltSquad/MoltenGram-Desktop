@@ -11034,6 +11034,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_exd_monet_dynamic" = "Dynamic Monet Palette";
 "lng_exd_monet_color" = "Monet Accent Color";
 "lng_exd_monet_color_about" = "Choose a color from the Material You palette or create a custom accent.";
+"lng_exd_icon_pack_default" = "Default (Telegram)";
+"lng_exd_icon_pack_material" = "Material Symbols (MD3 Rounded)";
+"lng_exd_icon_packs" = "Icon Packs";
+"lng_extera_md3_sliders" = "Slider Style";
+"lng_extera_md3_switches" = "Switch Style";
+"lng_extera_restart" = "Restart";
 "lng_molten_gestures_title" = "Double-Tap & Gesture Shortcuts";
 "lng_molten_gestures_about" = "Trigger quick reply, translation, copy, edit, forward, save, or reactions with double-tap, and configure preserved quotes.";
 "lng_molten_gestures_configure" = "Configure Gestures & Preserved Quotes";
