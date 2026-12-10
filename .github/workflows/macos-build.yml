@@ -40,13 +40,33 @@ jobs:
       - name: Patch tgcalls CryptoHelper.h for C++ linkage
         run: python3 tdesktop/.github/patches/fix_tgcalls_crypto.py
 
-      - name: Install build dependencies
-        run: brew install automake libtool cmake wget pkg-config gnu-tar ninja nasm meson
-
       - name: Set up Python 3.11
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.11'
+
+      - name: Install build dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: |
+          MISSING=()
+          for pkg in automake libtool cmake wget pkg-config gnu-tar ninja nasm; do
+            if ! brew list --formula "$pkg" >/dev/null 2>&1; then
+              if [ "$pkg" = "pkg-config" ] && brew list --formula pkgconf >/dev/null 2>&1; then
+                continue
+              fi
+              MISSING+=("$pkg")
+            fi
+          done
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "Installing missing Homebrew formulas: ${MISSING[*]}"
+            brew install "${MISSING[@]}"
+          else
+            echo "All Homebrew build dependencies are already installed."
+          fi
+          python3 -m pip install --disable-pip-version-check meson
 
       - name: Restore ThirdParty libraries
         id: libs
