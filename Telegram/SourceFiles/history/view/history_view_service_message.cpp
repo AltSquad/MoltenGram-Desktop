@@ -664,7 +664,7 @@ void Service::paintSelection(
 	}
 }
 
-void Service::draw(QPainter &p, const PaintContext &context) const {
+void Service::draw(QPainter &p, PaintContext context) const {
 	auto g = countGeometry();
 	if (g.width() < 1) {
 		return;
