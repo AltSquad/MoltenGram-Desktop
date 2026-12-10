@@ -419,6 +419,17 @@ public:
 	virtual bool consumeHorizontalScroll(QPoint position, int delta) {
 		return false;
 	}
+	virtual bool consumeHorizontalScrollPhase(
+			QPoint position,
+			int delta,
+			Qt::ScrollPhase phase) {
+		return consumeHorizontalScroll(position, delta);
+	}
+	[[nodiscard]] virtual bool canConsumeHorizontalScroll(
+			QPoint position,
+			int delta) const {
+		return false;
+	}
 
 	[[nodiscard]] bool hasPurchasedTag() const;
 	void drawPurchasedTag(
