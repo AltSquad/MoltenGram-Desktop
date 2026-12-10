@@ -720,12 +720,12 @@ void Reply::updateName(
 	_maxWidth = std::max(nameMaxWidth, optimalTextSize.width());
 	if (!data->displaying()) {
 		const auto unavailable = data->unavailable();
-		if (!Exd::ChatExtras::ResolveDeletedReplyState(
+		if (!unavailable
+			|| !Exd::ChatExtras::ResolveDeletedReplyState(
 				fields.externalPeerId ? fields.externalPeerId : history->peer->id,
 				fields.messageId,
 				_stateText,
-				_maxWidth,
-				unavailable)) {
+				history->session().userId().bare)) {
 			_stateText = ((fields.messageId || fields.storyId) && !unavailable)
 				? tr::lng_profile_loading(tr::now)
 				: fields.storyId
@@ -1092,7 +1092,6 @@ void Reply::paint(
 							bar),
 						bar / 2.,
 						bar / 2.);
-					p.setTextPalette(stm->textPalette);
 				} else _text.draw(p, {
 					.position = { textLeft, textTop },
 					.geometry = textGeometry(textw, firstLineSkip),
