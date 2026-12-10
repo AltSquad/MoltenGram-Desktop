@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_peer.h"
+#include "ui/painter.h"
 #include "exd/exd_utils.h"
 #include "exd/exd_config.h"
 #include "exd/molten_avatar_shapes.h"

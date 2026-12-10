@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_media_grouped.h"
+#include "ui/painter.h"
 
 #include "exd/exd_config.h"
 #include "data/data_peer.h"

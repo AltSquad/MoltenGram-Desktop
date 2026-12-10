@@ -59,6 +59,7 @@ struct PeerUserpicView {
 
 void SetUserpicCorners(int corners, bool singleRadius);
 [[nodiscard]] int UserpicCorners();
+[[nodiscard]] bool UserpicIsCircle();
 void DrawUserpicShape(QPainter &p, QRectF rect, int shapeId = -1);
 [[nodiscard]] QImage ApplyMd3ShapeMask(QImage &&image, int shapeId);
 

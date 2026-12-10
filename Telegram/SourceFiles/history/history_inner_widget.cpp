@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_inner_widget.h"
+#include "ui/painter.h"
 
 #include <QtGui/QStyleHints>
 #include "exd/exd_flood.h"

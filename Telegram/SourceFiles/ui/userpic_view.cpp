@@ -73,6 +73,10 @@ int UserpicCorners() {
 	return Corners;
 }
 
+bool UserpicIsCircle() {
+	return (Corners >= kMaxCorners);
+}
+
 void DrawUserpicShape(QPainter &p, QRectF rect) {
 	DrawUserpicShape(p, rect, -1);
 }
