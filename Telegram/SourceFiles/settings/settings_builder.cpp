@@ -428,7 +428,6 @@ Ui::RpWidget *SectionBuilder::add(
 					});
 				}
 			}
-			}
 		}, [&](const SearchContext &sctx) {
 			if (auto entry = search ? search() : SearchEntry()) {
 				entry.section = sctx.sectionId;

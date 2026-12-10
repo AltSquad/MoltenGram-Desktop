@@ -2303,7 +2303,7 @@ void SessionController::init() {
 	) | rpl::on_next([=](Data::DrawToReplyRequest request) {
 		handleDrawToReplyRequest(std::move(request));
 	}, lifetime());
-	Exd::NowPlaying::Service::Instance().init(&_session);
+	Exd::NowPlaying::Service::Instance().init(&session());
 	setupShortcuts();
 	setupScreenshotProtection();
 }

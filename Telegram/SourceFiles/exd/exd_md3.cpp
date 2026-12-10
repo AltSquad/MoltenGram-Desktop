@@ -3,9 +3,9 @@
 
 #include "core/application.h"
 #include "exd/exd_ai_chat.h"
-#include "exd/extera_feed.h"
+#include "exd/exd_feed.h"
 #include "exd/exd_full_player.h"
-#include "exd/extera_pdf_viewer.h"
+#include "exd/exd_pdf_viewer.h"
 #include "window/window_controller.h"
 #include "core/core_settings.h"
 #include "exd/exd_config.h"

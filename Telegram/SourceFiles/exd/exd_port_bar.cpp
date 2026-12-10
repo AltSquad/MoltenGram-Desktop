@@ -156,7 +156,6 @@ void PortBar::paint(QPainter &p, QRect clip) {
 		outerw);
 
 	p.setPen(st::windowSubTextFg);
-	p.setTextPalette(st::defaultTextPalette);
 	_info.drawLeftElided(
 		p,
 		st::downloadInfoLeft,

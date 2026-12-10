@@ -4627,14 +4627,14 @@ void PartMoltenMessages(SectionBuilder &builder) {
 		builder.addButton({
 			.id = u"exd/molten_voice_changer"_q,
 			.title = rpl::single(u"Voice Changer"_q),
-			.icon = { &st::menuIconVoice },
+			.icon = { &st::menuIconSoundOn },
 			.onClick = [=] { Exd::VoiceChanger::ShowSettingsBox(controller); },
 		});
 		builder.addButton({
 			.id = u"exd/molten_custom_commands"_q,
 			.title = rpl::single(u"Custom Commands"_q),
 			.icon = { &st::exdIconChats },
-			.onClick = [=] { Exd::CustomCommands::ShowSettingsBox(controller); },
+			.onClick = [=] { Exd::MoltenCommands::ShowSettingsBox(controller); },
 		});
 	});
 }
