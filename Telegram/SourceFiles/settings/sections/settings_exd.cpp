@@ -22,6 +22,7 @@
 #include "exd/molten_nowplaying.h"
 #include "exd/molten_pillstack.h"
 #include "exd/molten_playlists.h"
+#include "exd/molten_plugin_store.h"
 #include "exd/molten_profile_metadata.h"
 #include "exd/molten_qr.h"
 #include "exd/molten_songrec.h"
@@ -4686,6 +4687,12 @@ void PartMoltenOther(SectionBuilder &builder) {
 			.title = rpl::single(u"PillStack Status Bar"_q),
 			.icon = { &st::exdIconOther },
 			.onClick = [=] { Exd::PillStack::ShowSettingsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_plugin_store"_q,
+			.title = rpl::single(u"Plugin Store & Repositories"_q),
+			.icon = { &st::exdIconOther },
+			.onClick = [=] { Exd::PluginStore::ShowStoreBox(controller); },
 		});
 		builder.addButton({
 			.id = u"exd/molten_nowplaying"_q,

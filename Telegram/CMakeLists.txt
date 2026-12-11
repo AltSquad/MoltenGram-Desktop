@@ -2227,6 +2227,8 @@ PRIVATE
     exd/molten_pillstack.h
     exd/molten_playlists.cpp
     exd/molten_playlists.h
+    exd/molten_plugin_store.cpp
+    exd/molten_plugin_store.h
     exd/molten_profile_metadata.cpp
     exd/molten_profile_metadata.h
     exd/molten_qr.cpp

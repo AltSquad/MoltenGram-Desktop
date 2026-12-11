@@ -49,6 +49,7 @@ void Scan(const QString &path, Fn<void(Report)> done);
 
 [[nodiscard]] QString LevelTitle(const QString &level);
 [[nodiscard]] QString RuleTitle(const QString &rule);
+[[nodiscard]] QStringList Categories(const Report &report);
 [[nodiscard]] QString Summary(const Report &report);
 
 } // namespace Exd::PluginGuard
