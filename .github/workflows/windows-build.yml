@@ -170,8 +170,12 @@ jobs:
           New-Item -ItemType Directory -Force $stage | Out-Null
 
           $archiveBase = Join-Path $stage "$key.7z"
-          & 7z a -t7z -mx=3 -mmt=on -v1800m "$archiveBase" "$parent\Libraries" "$parent\ThirdParty"
-          if ($LASTEXITCODE -ne 0) { throw "7z packaging of ThirdParty libraries failed" }
+          & 7z a -t7z -mx=3 -mmt=on -v1800m -xr!msys64\etc\mtab "$archiveBase" "$parent\Libraries" "$parent\ThirdParty"
+          if ($LASTEXITCODE -gt 1) {
+            Write-Warning "7z packaging of ThirdParty libraries failed with code $LASTEXITCODE (non-fatal)"
+            Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+            exit 0
+          }
 
           $parts = Get-ChildItem $stage -Filter "$key.7z.*" | Sort-Object Name
           $shaLines = foreach ($p in $parts) {
