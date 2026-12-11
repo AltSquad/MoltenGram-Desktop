@@ -17,6 +17,7 @@
 #include "exd/molten_bot_sync.h"
 #include "exd/molten_chat_extras.h"
 #include "exd/molten_custom_commands.h"
+#include "exd/molten_inline_math.h"
 #include "exd/molten_device_spoof.h"
 #include "exd/molten_nowplaying.h"
 #include "exd/molten_pillstack.h"
@@ -4635,6 +4636,12 @@ void PartMoltenMessages(SectionBuilder &builder) {
 			.title = rpl::single(u"Custom Commands"_q),
 			.icon = { &st::exdIconChats },
 			.onClick = [=] { Exd::MoltenCommands::ShowSettingsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_inline_math"_q,
+			.title = rpl::single(u"Inline Math & Converters"_q),
+			.icon = { &st::exdIconChats },
+			.onClick = [=] { Exd::InlineMath::ShowSettingsBox(controller); },
 		});
 	});
 }

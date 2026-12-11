@@ -414,6 +414,16 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"video_seekbar_indicator"_q, 1 },
 		{ u"delete_animation_style"_q, 1 },
 		{ u"crash_auto_sanitize"_q, true },
+		{ u"inline_math_enabled"_q, true },
+		{ u"inline_math_calculator"_q, true },
+		{ u"inline_math_units"_q, true },
+		{ u"inline_math_currency"_q, true },
+		{ u"inline_math_timezones"_q, true },
+		{ u"inline_math_degrees"_q, true },
+		{ u"inline_math_grouping"_q, true },
+		{ u"inline_math_measure_system"_q, 0 },
+		{ u"inline_math_target_currency"_q, QString() },
+		{ u"inline_math_replace_expr"_q, false },
 	};
 	return result;
 }

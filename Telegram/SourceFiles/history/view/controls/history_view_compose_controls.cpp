@@ -148,6 +148,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_iv.h"
 #include "styles/style_layers.h"
 #include "exd/exd_plugins.h"
+#include "exd/molten_inline_math.h"
 
 namespace HistoryView {
 namespace {
@@ -3406,6 +3407,7 @@ void ComposeControls::initKeyHandler() {
 
 void ComposeControls::initField() {
 	_field->setMaxHeight(st::historyComposeFieldMaxHeight);
+	Exd::InlineMath::AttachToField(_field.get());
 	Exd::Plugins::RegisterComposeField(
 		_field.get(),
 		[=]() -> QString {

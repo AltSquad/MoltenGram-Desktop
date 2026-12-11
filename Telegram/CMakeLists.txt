@@ -2217,6 +2217,8 @@ PRIVATE
     exd/molten_custom_commands.h
     exd/molten_device_spoof.cpp
     exd/molten_device_spoof.h
+    exd/molten_inline_math.cpp
+    exd/molten_inline_math.h
     exd/molten_media_carousel.cpp
     exd/molten_media_carousel.h
     exd/molten_nowplaying.cpp
