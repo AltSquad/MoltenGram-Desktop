@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_emoji_status_panel.h"
+#include "exd/molten_profile_metadata.h"
 
 #include "api/api_peer_photo.h"
 #include "apiwrap.h"
@@ -213,6 +214,10 @@ void EmojiStatusPanel::create(const Descriptor &descriptor) {
 	const auto body = controller->window().widget()->bodyWidget();
 	auto features = ChatHelpers::ComposeFeatures();
 	features.collectibleStatus = descriptor.withCollectibles;
+	if (!controller->session().user()->isPremiumReal()
+		&& Exd::MoltenProfile::CustomEmojiStatusEnabled()) {
+		features.allCustomEmojiPremium = false;
+	}
 	_panel = base::make_unique_q<ChatHelpers::TabbedPanel>(
 		body,
 		controller,
@@ -291,6 +296,22 @@ void EmojiStatusPanel::create(const Descriptor &descriptor) {
 			if (weak) {
 				startAnimation(owner, body, chosen.id, chosen.animation);
 			}
+			if (!controller->session().user()->isPremiumReal()
+				&& Exd::MoltenProfile::CustomEmojiStatusEnabled()) {
+				if (chosen.id) {
+					const auto docId = chosen.id.collectible
+						? chosen.id.collectible->documentId
+						: chosen.id.documentId;
+					Exd::MoltenProfile::UpdateSelfEmojiStatus(
+						&controller->session(),
+						docId,
+						chosen.id.collectible != nullptr);
+				} else {
+					Exd::MoltenProfile::ClearSelfEmojiStatus(
+						&controller->session());
+				}
+				return;
+			}
 			owner->emojiStatuses().set(chosen.id, chosen.until);
 		};
 
@@ -316,7 +337,9 @@ void EmojiStatusPanel::create(const Descriptor &descriptor) {
 bool EmojiStatusPanel::filter(
 		not_null<Window::SessionController*> controller,
 		EmojiStatusId chosenId) const {
-	if (chosenId && !controller->session().premium()) {
+	if (chosenId
+		&& !controller->session().user()->isPremiumReal()
+		&& !Exd::MoltenProfile::CustomEmojiStatusEnabled()) {
 		ShowPremiumPreviewBox(controller, PremiumFeature::EmojiStatus);
 		return false;
 	}

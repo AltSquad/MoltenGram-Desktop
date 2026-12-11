@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "exd/molten_ui_tweaks.h"
+#include "main/main_session.h"
+#include "main/main_session_settings.h"
 
 #include "base/weak_ptr.h"
 #include "exd/exd_config.h"
@@ -126,7 +128,17 @@ void ShowHideElementsBox(not_null<Window::SessionController*> controller) {
 		Exd::Md3::AddSectionLabel(content, isRu ? u"Список чатов"_q : u"Chat list"_q);
 		const auto listCard = Exd::Md3::AddCard(content);
 		AddConfigToggle(listCard, u"hide_stories"_q, u"Скрыть истории"_q, u"Hide Stories"_q);
-		AddConfigToggle(listCard, u"hide_archive"_q, u"Скрыть архив в списке чатов"_q, u"Hide Archive in chat list"_q);
+		Exd::Md3::AddCardToggle(
+			listCard,
+			isRu ? u"Скрыть архив в списке чатов"_q : u"Hide Archive in chat list"_q,
+			controller->session().settings().archiveInMainMenu(),
+			[=](bool value) {
+				auto &settings = controller->session().settings();
+				if (settings.archiveInMainMenu() != value) {
+					settings.setArchiveInMainMenu(value);
+					controller->session().saveSettingsDelayed();
+				}
+			});
 		AddConfigToggle(listCard, u"hide_all_chats"_q, u"Скрыть вкладку «Все чаты»"_q, u"Hide 'All Chats' folder"_q);
 
 		Exd::Md3::AddSectionLabel(content, isRu ? u"Профиль"_q : u"Profile"_q);

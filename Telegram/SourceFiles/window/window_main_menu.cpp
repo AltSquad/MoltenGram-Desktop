@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_main_menu.h"
+#include "exd/molten_profile_metadata.h"
 #include "ui/wrap/padding_wrap.h"
 #include "exd/exd_md3.h"
 
@@ -1093,6 +1094,12 @@ void MainMenu::chooseEmojiStatus() {
 	} else if (const auto widget = _badge->widget()) {
 		setupEmojiStatusDismiss();
 		_emojiStatusPanel->show(_controller, widget, _badge->sizeTag());
+	} else if (Exd::MoltenProfile::CustomEmojiStatusEnabled()) {
+		setupEmojiStatusDismiss();
+		_emojiStatusPanel->show(
+			_controller,
+			_setEmojiStatus.data(),
+			_badge->sizeTag());
 	} else {
 		ShowPremiumPreviewBox(_controller, PremiumFeature::EmojiStatus);
 	}

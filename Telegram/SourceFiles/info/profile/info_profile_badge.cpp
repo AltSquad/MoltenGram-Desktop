@@ -35,7 +35,9 @@ namespace {
 [[nodiscard]] bool HasPremiumClick(const Badge::Content &content) {
 	return content.badge == BadgeType::Premium
 		|| content.badge == BadgeType::Trusted
-		|| (content.badge == BadgeType::Verified && content.emojiStatusId);
+		|| (content.badge == BadgeType::Verified && content.emojiStatusId)
+		|| (content.emojiStatusId
+			&& Exd::MoltenProfile::CustomEmojiStatusEnabled());
 }
 
 } // namespace
