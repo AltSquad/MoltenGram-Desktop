@@ -447,7 +447,7 @@ MainMenu::MainMenu(
 
 	_telegram->setMarkedText(tr::link(
 		AppName.utf16(),
-		u"https://exdesktop.xyz"_q));
+		u"https://moltenstar.space"_q));
 	_telegram->setLinksTrusted();
 	// The canary version is too long for the "Version {version}" form.
 	_version->setMarkedText(

@@ -400,7 +400,7 @@ void BuildSectionButtons(SectionBuilder &builder) {
 		.title = tr::lng_exd_title(),
 		.icon = { &st::exdIconLogo },
 		.onClick = [=] { showOther(ExdId()); },
-		.keywords = { u"exdesktop"_q },
+		.keywords = { u"moltengram"_q, u"molten"_q },
 	});
 	if (Exd::Bool(u"ai_chat_main"_q)) {
 		const auto ai = builder.addButton({

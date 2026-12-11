@@ -3382,7 +3382,16 @@ not_null<Ui::AbstractButton*> AddCardRow(
 		QColor badgeFg,
 		bool active,
 		const style::icon *icon) {
-	const auto btn = card->add(object_ptr<Ui::AbstractButton>(card));
+	class CardRowButton final : public Ui::AbstractButton {
+	public:
+		using Ui::AbstractButton::AbstractButton;
+	protected:
+		void onStateChanged(State was, StateChangeSource source) override {
+			Ui::AbstractButton::onStateChanged(was, source);
+			update();
+		}
+	};
+	const auto btn = card->add(object_ptr<CardRowButton>(card));
 	const auto h = subtitle.isEmpty()
 		? style::ConvertScale(46)
 		: style::ConvertScale(58);

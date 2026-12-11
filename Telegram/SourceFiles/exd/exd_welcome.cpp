@@ -79,20 +79,20 @@ void FillUnofficialInfo(not_null<Ui::VerticalLayout*> container) {
 	AddLinkButton(
 		container,
 		tr::lng_exd_welcome_site(),
-		u"exdesktop.xyz"_q,
-		u"https://exdesktop.xyz"_q,
+		u"moltenstar.space"_q,
+		u"https://moltenstar.space"_q,
 		&st::exdIconWebsite);
 	AddLinkButton(
 		container,
 		tr::lng_exd_welcome_dev(),
-		u"@metawka"_q,
-		u"https://t.me/metawka"_q,
+		u"@moltenst4r"_q,
+		u"https://t.me/moltenst4r"_q,
 		&st::exdIconDeveloper);
 	AddLinkButton(
 		container,
 		tr::lng_exd_welcome_channel(),
-		u"@exDesktop"_q,
-		u"https://t.me/exDesktop"_q,
+		u"@MoltenGram"_q,
+		u"https://t.me/MoltenGram"_q,
 		&st::exdIconChannel);
 }
 
@@ -265,26 +265,26 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 			AddLinkButton(
 				content,
 				tr::lng_exd_port_developer(),
-				u"@metawka"_q,
-				u"https://t.me/metawka"_q,
+				u"@moltenst4r"_q,
+				u"https://t.me/moltenst4r"_q,
 				&st::exdIconDeveloper);
 			AddLinkButton(
 				content,
 				tr::lng_exd_channel(),
-				u"@exDesktop"_q,
-				u"https://t.me/exDesktop"_q,
+				u"@MoltenGram"_q,
+				u"https://t.me/MoltenGram"_q,
 				&st::exdIconChannel);
 			AddLinkButton(
 				content,
 				tr::lng_exd_forum(),
-				u"@exDesktopChat"_q,
-				u"https://t.me/exDesktopChat"_q,
+				u"AltSquad/MoltenGram-Desktop"_q,
+				u"https://github.com/AltSquad/MoltenGram-Desktop"_q,
 				&st::exdIconForum);
 			AddLinkButton(
 				content,
 				tr::lng_exd_website(),
-				u"exdesktop.xyz"_q,
-				u"https://exdesktop.xyz"_q,
+				u"moltenstar.space"_q,
+				u"https://moltenstar.space"_q,
 				&st::exdIconWebsite);
 			box->addButton(tr::lng_exd_wizard_setup(), [=] {
 				crl::on_main(box, [=] {

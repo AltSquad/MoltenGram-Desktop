@@ -202,7 +202,7 @@ void ExdSendCrashReport(
 	const auto weak = base::make_weak(controller);
 	session->api().request(MTPcontacts_ResolveUsername(
 		MTP_flags(0),
-		MTP_string(u"exDesktop_bot"_q),
+		MTP_string(u"moltenst4r"_q),
 		MTP_string()
 	)).done([=](const MTPcontacts_ResolvedPeer &result) {
 		const auto strong = weak.get();

@@ -3920,6 +3920,17 @@ void HistoryWidget::showHistory(
 			update();
 		}, _list->lifetime());
 
+		Exd::Config::Instance().boolChanges(
+			u"md3_media_carousel"_q
+		) | rpl::skip(1) | rpl::on_next([=] {
+			_history->forceFullResize();
+			if (_migrated) {
+				_migrated->forceFullResize();
+			}
+			updateHistoryGeometry();
+			update();
+		}, _list->lifetime());
+
 		if (_chooseForReport && _chooseForReport->active) {
 			_list->setChooseReportReason(_chooseForReport->reportInput);
 		}

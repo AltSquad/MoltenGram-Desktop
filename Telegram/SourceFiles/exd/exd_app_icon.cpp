@@ -54,7 +54,7 @@ namespace {
 
 [[nodiscard]] QString IconPath(const QString &id, bool square) {
 	return IconFolder()
-		+ u"/exDesktop_"_q
+		+ u"/MoltenGram_"_q
 		+ (id.isEmpty() ? u"default"_q : id)
 		+ (square ? u"_square"_q : u"_round"_q)
 		+ u".ico"_q;
@@ -63,7 +63,7 @@ namespace {
 void RemoveOldIcons(const QString &keep) {
 	const auto dir = QDir(IconFolder());
 	for (const auto &info : dir.entryInfoList(
-			{ u"exDesktop.ico"_q, u"exDesktop_*.ico"_q },
+			{ u"exDesktop.ico"_q, u"exDesktop_*.ico"_q, u"MoltenGram.ico"_q, u"MoltenGram_*.ico"_q },
 			QDir::Files)) {
 		if (info.absoluteFilePath() != QFileInfo(keep).absoluteFilePath()) {
 			QFile::remove(info.absoluteFilePath());
@@ -248,155 +248,148 @@ void UpdateUninstallIcon(const QString &icon) {
 std::vector<Variant> Variants() {
 	const auto accent = AccentColor();
 	return {
-		{ QString(), QColor(233, 89, 51), QColor(251, 123, 119), Qt::white },
-		{
-			u"telegram"_q,
-			QColor(34, 135, 203),
-			QColor(85, 190, 240),
-			Qt::white,
-		},
+		{ QString(), QColor(), QColor(), QColor(), u":/gui/art/molten_icons/default.png"_q },
 		{ u"accent"_q, accent, Lighter(accent, 0.35), Qt::white },
-		{
-			u"dark"_q,
-			QColor(28, 28, 32),
-			QColor(58, 58, 66),
-			QColor(251, 124, 116),
-		},
-		{
-			u"light"_q,
-			QColor(240, 240, 244),
-			QColor(255, 255, 255),
-			QColor(233, 89, 51),
-		},
-		{ u"material"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/material.png"_q },
-		{ u"material_dark"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/material_dark.png"_q },
-		{ u"google"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/google.png"_q },
-		{ u"google_dark"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/google_dark.png"_q },
-		{ u"nothing"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/nothing.png"_q },
-		{ u"nothing_light"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/nothing_light.png"_q },
-		{ u"newyear"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/newyear.png"_q },
-		{ u"newyear_night"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/newyear_night.png"_q },
-		{ u"pixel"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/pixel.png"_q },
-		{ u"pixel_light"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/pixel_light.png"_q },
-		{ u"engraved"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/engraved.png"_q },
-		{ u"glitch"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/glitch.png"_q },
-		{ u"molten_classic"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/classic.png"_q },
-		{ u"proton"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/proton.png"_q },
-		{ u"sad"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/sad.png"_q },
-		{ u"schizophrenia"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/schizophrenia.png"_q },
-		{ u"burning"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/burning.png"_q },
-		{ u"anotherchance"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/anotherchance.png"_q },
-		{ u"cinema"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/cinema.png"_q },
-		{ u"sunrise"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/sunrise.png"_q },
-		{ u"star"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/star.png"_q },
-		{ u"coffee"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/coffee.png"_q },
-		{ u"glacier"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/glacier.png"_q },
-		{ u"molten_google"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/google.png"_q },
-		{ u"beer"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/beer.png"_q },
+		{ u"classic"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/classic.png"_q },
+		{ u"light"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/light.png"_q },
+		{ u"altsquad_dark"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/altsquad_dark.png"_q },
+		{ u"altsquad"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/altsquad.png"_q },
 		{ u"magma"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/magma.png"_q },
-		{ u"stilllife"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/stilllife.png"_q },
-		{ u"toxic"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/toxic.png"_q },
-		{ u"coral"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/coral.png"_q },
-		{ u"onyx"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/onyx.png"_q },
-		{ u"candy"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/candy.png"_q },
+		{ u"blueprint_dark"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/blueprint_dark.png"_q },
+		{ u"blueprint_light"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/blueprint_light.png"_q },
+		{ u"mono_dark"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/mono_dark.png"_q },
+		{ u"mono_light"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/mono_light.png"_q },
+		{ u"nothing"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/nothing.png"_q },
+		{ u"nothing_light"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/nothing_light.png"_q },
+		{ u"google"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/google.png"_q },
+		{ u"proton"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/proton.png"_q },
+		{ u"exteragram_dark"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/exteragram_dark.png"_q },
 		{ u"exteragram"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/exteragram.png"_q },
-		{ u"molten_nothing"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/nothing.png"_q },
-		{ u"pizza"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/pizza.png"_q },
-		{ u"yinyang"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/yinyang.png"_q },
-		{ u"rage"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/rage.png"_q },
+		{ u"coffee"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/coffee.png"_q },
+		{ u"coffee_light"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/coffee_light.png"_q },
+		{ u"damagedfile"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/damagedfile.png"_q },
+		{ u"damagedfile_light"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/damagedfile_light.png"_q },
 		{ u"aero"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/aero.png"_q },
+		{ u"aerosolid"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/aerosolid.png"_q },
+		{ u"aqua"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/aqua.png"_q },
+		{ u"dreams"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/dreams.png"_q },
+		{ u"childhood"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/childhood.png"_q },
+		{ u"schizophrenia"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/schizophrenia.png"_q },
+		{ u"winter"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/winter.png"_q },
+		{ u"glacier"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/glacier.png"_q },
+		{ u"sunrise"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/sunrise.png"_q },
+		{ u"sunshine"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/sunshine.png"_q },
+		{ u"coral"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/coral.png"_q },
+		{ u"candy"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/candy.png"_q },
+		{ u"burning"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/burning.png"_q },
+		{ u"rage"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/rage.png"_q },
+		{ u"toxic"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/toxic.png"_q },
+		{ u"onyx"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/onyx.png"_q },
 		{ u"stone"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/stone.png"_q },
-
+		{ u"star"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/star.png"_q },
+		{ u"cinema"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/cinema.png"_q },
+		{ u"pizza"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/pizza.png"_q },
+		{ u"beer"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/beer.png"_q },
+		{ u"sad"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/sad.png"_q },
+		{ u"stilllife"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/stilllife.png"_q },
+		{ u"yinyang"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/yinyang.png"_q },
+		{ u"anotherchance"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/anotherchance.png"_q },
 	};
 }
 
 QString Title(const QString &id) {
 	if (id.isEmpty()) {
 		return tr::lng_exd_app_icon_default(tr::now);
-	} else if (id == u"telegram"_q) {
-		return tr::lng_exd_app_icon_telegram(tr::now);
 	} else if (id == u"accent"_q) {
 		return tr::lng_exd_app_icon_accent(tr::now);
-	} else if (id == u"dark"_q) {
-		return tr::lng_exd_app_icon_dark(tr::now);
-	} else if (id == u"light"_q) {
-		return tr::lng_exd_app_icon_light(tr::now);
-	} else if (id == u"material"_q) {
-		return tr::lng_exd_app_icon_material(tr::now);
-	} else if (id == u"material_dark"_q) {
-		return tr::lng_exd_app_icon_material_dark(tr::now);
-	} else if (id == u"google"_q) {
-		return tr::lng_exd_app_icon_google(tr::now);
-	} else if (id == u"google_dark"_q) {
-		return tr::lng_exd_app_icon_google_dark(tr::now);
-	} else if (id == u"nothing"_q) {
-		return tr::lng_exd_app_icon_nothing(tr::now);
-	} else if (id == u"nothing_light"_q) {
-		return tr::lng_exd_app_icon_nothing_light(tr::now);
-	} else if (id == u"newyear"_q) {
-		return tr::lng_exd_app_icon_newyear(tr::now);
-	} else if (id == u"newyear_night"_q) {
-		return tr::lng_exd_app_icon_newyear_night(tr::now);
-	} else if (id == u"pixel"_q) {
-		return tr::lng_exd_app_icon_pixel(tr::now);
-	} else if (id == u"pixel_light"_q) {
-		return tr::lng_exd_app_icon_pixel_light(tr::now);
-	} else if (id == u"engraved"_q) {
-		return tr::lng_exd_app_icon_engraved(tr::now);
-	} else if (id == u"glitch"_q) {
-		return tr::lng_exd_app_icon_glitch(tr::now);
-	} else if (id == u"molten_classic"_q) {
+	} else if (id == u"classic"_q || id == u"molten_classic"_q) {
 		return u"Molten Classic"_q;
-	} else if (id == u"proton"_q) {
-		return u"Proton"_q;
-	} else if (id == u"sad"_q) {
-		return u"Sad"_q;
-	} else if (id == u"schizophrenia"_q) {
-		return u"Schizophrenia"_q;
-	} else if (id == u"burning"_q) {
-		return u"Burning"_q;
-	} else if (id == u"anotherchance"_q) {
-		return u"Another Chance"_q;
-	} else if (id == u"cinema"_q) {
-		return u"Cinema"_q;
-	} else if (id == u"sunrise"_q) {
-		return u"Sunrise"_q;
-	} else if (id == u"star"_q) {
-		return u"Star"_q;
-	} else if (id == u"coffee"_q) {
-		return u"Coffee"_q;
-	} else if (id == u"glacier"_q) {
-		return u"Glacier"_q;
-	} else if (id == u"molten_google"_q) {
-		return u"Google (Molten)"_q;
-	} else if (id == u"beer"_q) {
-		return u"Beer"_q;
+	} else if (id == u"light"_q) {
+		return u"Molten Light"_q;
+	} else if (id == u"altsquad_dark"_q) {
+		return u"AltSquad Dark"_q;
+	} else if (id == u"altsquad"_q) {
+		return u"AltSquad Light"_q;
 	} else if (id == u"magma"_q) {
 		return u"Magma"_q;
-	} else if (id == u"stilllife"_q) {
-		return u"Still Life"_q;
-	} else if (id == u"toxic"_q) {
-		return u"Toxic"_q;
-	} else if (id == u"coral"_q) {
-		return u"Coral"_q;
-	} else if (id == u"onyx"_q) {
-		return u"Onyx"_q;
-	} else if (id == u"candy"_q) {
-		return u"Candy"_q;
+	} else if (id == u"blueprint_dark"_q) {
+		return u"Blueprint Dark"_q;
+	} else if (id == u"blueprint_light"_q) {
+		return u"Blueprint Light"_q;
+	} else if (id == u"mono_dark"_q) {
+		return u"Mono Dark"_q;
+	} else if (id == u"mono_light"_q) {
+		return u"Mono Light"_q;
+	} else if (id == u"nothing"_q || id == u"molten_nothing"_q) {
+		return u"Nothing"_q;
+	} else if (id == u"nothing_light"_q) {
+		return u"Nothing Light"_q;
+	} else if (id == u"google"_q || id == u"molten_google"_q) {
+		return u"Google"_q;
+	} else if (id == u"proton"_q) {
+		return u"Proton"_q;
+	} else if (id == u"exteragram_dark"_q) {
+		return u"exteraGram Dark"_q;
 	} else if (id == u"exteragram"_q) {
-		return u"ExteraGram"_q;
-	} else if (id == u"molten_nothing"_q) {
-		return u"Nothing (Molten)"_q;
-	} else if (id == u"pizza"_q) {
-		return u"Pizza"_q;
-	} else if (id == u"yinyang"_q) {
-		return u"Yin-Yang"_q;
-	} else if (id == u"rage"_q) {
-		return u"Rage"_q;
+		return u"exteraGram"_q;
+	} else if (id == u"coffee"_q) {
+		return u"Coffee"_q;
+	} else if (id == u"coffee_light"_q) {
+		return u"Coffee Light"_q;
+	} else if (id == u"damagedfile"_q) {
+		return u"Damaged File"_q;
+	} else if (id == u"damagedfile_light"_q) {
+		return u"Damaged File Light"_q;
 	} else if (id == u"aero"_q) {
 		return u"Aero"_q;
+	} else if (id == u"aerosolid"_q) {
+		return u"Aero Solid"_q;
+	} else if (id == u"aqua"_q) {
+		return u"Aqua"_q;
+	} else if (id == u"dreams"_q) {
+		return u"Dreams"_q;
+	} else if (id == u"childhood"_q) {
+		return u"Childhood"_q;
+	} else if (id == u"schizophrenia"_q) {
+		return u"Schizophrenia"_q;
+	} else if (id == u"winter"_q) {
+		return u"Winter"_q;
+	} else if (id == u"glacier"_q) {
+		return u"Glacier"_q;
+	} else if (id == u"sunrise"_q) {
+		return u"Sunrise"_q;
+	} else if (id == u"sunshine"_q) {
+		return u"Sunshine"_q;
+	} else if (id == u"coral"_q) {
+		return u"Coral"_q;
+	} else if (id == u"candy"_q) {
+		return u"Candy"_q;
+	} else if (id == u"burning"_q) {
+		return u"Burning"_q;
+	} else if (id == u"rage"_q) {
+		return u"Rage"_q;
+	} else if (id == u"toxic"_q) {
+		return u"Toxic"_q;
+	} else if (id == u"onyx"_q) {
+		return u"Onyx"_q;
 	} else if (id == u"stone"_q) {
 		return u"Stone"_q;
+	} else if (id == u"star"_q) {
+		return u"Star"_q;
+	} else if (id == u"cinema"_q) {
+		return u"Cinema"_q;
+	} else if (id == u"pizza"_q) {
+		return u"Pizza"_q;
+	} else if (id == u"beer"_q) {
+		return u"Beer"_q;
+	} else if (id == u"sad"_q) {
+		return u"Sad"_q;
+	} else if (id == u"stilllife"_q) {
+		return u"Still Life"_q;
+	} else if (id == u"yinyang"_q) {
+		return u"Yin-Yang"_q;
+	} else if (id == u"anotherchance"_q) {
+		return u"Another Chance"_q;
 	}
 	return id;
 }

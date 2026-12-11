@@ -536,8 +536,8 @@ class System(JavaObject):
             "line.separator": "\n",
             "file.separator": os.sep,
             "user.language": language(),
-            "java.vm.name": "exDesktop",
-            "http.agent": "exDesktop",
+            "java.vm.name": "MoltenGram",
+            "http.agent": "MoltenGram",
         }
         return values.get(str(name), default)
 
@@ -1503,7 +1503,7 @@ class _BuildVersion(JavaObject):
     SDK_INT = 34
     RELEASE = "14"
     CODENAME = "REL"
-    INCREMENTAL = "exdesktop"
+    INCREMENTAL = "moltengram"
 
 
 class _BuildCodes(JavaObject):
@@ -1524,14 +1524,14 @@ class Build(JavaObject):
     _java_name = "android.os.Build"
     VERSION = _BuildVersion
     VERSION_CODES = _BuildCodes
-    MODEL = "exDesktop"
-    MANUFACTURER = "exDesktop"
-    BRAND = "exDesktop"
+    MODEL = "MoltenGram"
+    MANUFACTURER = "MoltenGram"
+    BRAND = "MoltenGram"
     DEVICE = "desktop"
-    PRODUCT = "exDesktop"
+    PRODUCT = "MoltenGram"
     HARDWARE = "desktop"
     BOARD = "desktop"
-    FINGERPRINT = "exDesktop/desktop"
+    FINGERPRINT = "MoltenGram/desktop"
     SUPPORTED_ABIS = ["x86_64"]
 
 

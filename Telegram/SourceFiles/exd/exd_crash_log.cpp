@@ -156,7 +156,7 @@ void AppendHeader(const char *reason) {
 	SYSTEMTIME time;
 	GetLocalTime(&time);
 	Append(
-		"exDesktop crash report\n"
+		"MoltenGram crash report\n"
 		"======================\n"
 		"Version: %s (base %s), Windows, build %08lx\n"
 		"Time: %04d-%02d-%02d %02d:%02d:%02d, thread %lu\n"
@@ -535,7 +535,7 @@ void AppendHeader(const char *reason) {
 	auto parts = tm();
 	localtime_r(&now, &parts);
 	Append(
-		"exDesktop crash report\n"
+		"MoltenGram crash report\n"
 		"======================\n"
 		"Version: %s (base %s), %s, build %s\n"
 		"Time: %04d-%02d-%02d %02d:%02d:%02d\n"

@@ -62,7 +62,7 @@ Rules for the file:
 | `getFilesDir()`, `/sdcard/...` | `file_utils.get_plugin_dir()` |
 | `AndroidUtilities.runOnUIThread(r, delay)` | `run_on_ui_thread(fn, delay)` |
 | Drawing on `Canvas` in chat cells | change text through `ChatMessageCell.setMessageObject`, drop the drawing |
-| Hooks on `isPremium`, `premiumFeaturesBlocked` | keep the hook; exDesktop also has local Premium settings that unlock the same client features |
+| Hooks on `isPremium`, `premiumFeaturesBlocked` | keep the hook; MoltenGram also has local Premium settings that unlock the same client features |
 | Camera capture | drop (no camera API on desktop); `ChatAttachAlert` and `openAttachMenu` hooks are kept, they fire on the attach button |
 | Embedded DEX code | find what it does from the Python call sites; rewrite all its logic in Python, including its screens with Android views, BaseFragment or WebView; drop only drawing code, delete the blob |
 | DEX or native code downloaded at runtime | rewrite in Python or drop: such plugins are blocked |
