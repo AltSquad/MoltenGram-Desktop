@@ -10,12 +10,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 #include "core/click_handler_types.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "exd/exd_plugin_guard.h"
 #include "exd/exd_plugins_ui.h"
 #include "lang/lang_keys.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
+#include "ui/abstract_button.h"
 #include "ui/layers/generic_box.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
@@ -534,24 +536,33 @@ void FetchJsonCatalogs(Fn<void(std::vector<CatalogPlugin>)> done) {
 void ShowReposBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"\u0420\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0438 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432"_q
 			: u"Plugin Repositories"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		const auto addField = content->add(
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu ? u"\u0418\u0441\u0442\u043E\u0447\u043D\u0438\u043A\u0438 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432"_q : u"Plugin Sources"_q,
+			isRu ? u"\u041A\u0430\u043D\u0430\u043B\u044B Telegram \u0438 JSON-\u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0438"_q : u"Telegram channels & custom JSON repositories"_q,
+			&st::exdIconOther);
+
+		const auto inputCard = Exd::Md3::AddCard(content, 6);
+		const auto addField = inputCard->add(
 			object_ptr<Ui::InputField>(
-				content,
+				inputCard,
 				st::defaultInputField,
 				rpl::single(isRu
 					? u"@channel, t.me/MoltenPluginRepo?c=... \u0438\u043B\u0438 URL JSON"_q
 					: u"@channel, t.me/MoltenPluginRepo?c=..., or JSON URL"_q)),
-			st::boxRowPadding);
+			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(6)));
 
-		const auto listWrap = content->add(object_ptr<Ui::VerticalLayout>(box));
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0451\u043D\u043D\u044B\u0435 \u0438\u0441\u0442\u043E\u0447\u043D\u0438\u043A\u0438"_q : u"Configured Sources"_q);
+		const auto listCard = Exd::Md3::AddCard(content);
 		const auto weakBox = base::make_weak(box.get());
-		const auto weakList = QPointer<Ui::VerticalLayout>(listWrap);
+		const auto weakList = QPointer<Ui::VerticalLayout>(listCard);
 		const auto weakController = base::make_weak(controller);
 		const auto rebuild = box->lifetime().make_state<Fn<void()>>();
 
@@ -559,15 +570,14 @@ void ShowReposBox(not_null<Window::SessionController*> controller) {
 			if (!weakBox || !weakList) {
 				return;
 			}
-			while (weakList->count() > 0) {
-				delete weakList->widgetAt(0);
-			}
+			weakList->clear();
 			const auto sources = Sources();
 			for (const auto &src : sources) {
 				const auto subtitle = src.isJsonRepo
-					? u" [JSON]"_q
-					: (src.username.isEmpty() ? QString() : (u" (@"_q + src.username + u")"_q));
-				const auto label = (src.title.isEmpty() ? src.id : src.title) + subtitle;
+					? u"JSON"_q
+					: (src.username.isEmpty() ? QString() : (u"@"_q + src.username));
+				const auto label = (src.title.isEmpty() ? src.id : src.title)
+					+ (subtitle.isEmpty() ? QString() : (u" - "_q + subtitle));
 				const auto btn = weakList->add(
 					object_ptr<Ui::SettingsButton>(
 						weakList,
@@ -615,6 +625,7 @@ void ShowReposBox(not_null<Window::SessionController*> controller) {
 		};
 		(*rebuild)();
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(rpl::single(isRu ? u"\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C"_q : u"Add Source"_q), [=] {
 			const auto raw = addField->getLastText().trimmed();
 			if (!AddSource(raw)) {
@@ -639,20 +650,29 @@ void ShowReposBox(not_null<Window::SessionController*> controller) {
 void ShowStoreBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"\u041C\u0430\u0433\u0430\u0437\u0438\u043D \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432 MoltenGram"_q
 			: u"MoltenGram Plugin Store"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		const auto searchField = content->add(
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu ? u"\u041A\u0430\u0442\u0430\u043B\u043E\u0433 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432"_q : u"Plugin Catalog"_q,
+			isRu ? u"\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 \u0440\u0438\u0441\u043A\u043E\u0432 \u0438 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u0438\u0437 \u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0435\u0432"_q : u"Static risk analysis and direct repository install"_q,
+			&st::exdIconOther,
+			u"STORE"_q);
+
+		const auto searchCard = Exd::Md3::AddCard(content, 6);
+		const auto searchField = searchCard->add(
 			object_ptr<Ui::InputField>(
-				content,
+				searchCard,
 				st::defaultInputField,
 				rpl::single(isRu
 					? u"\u041F\u043E\u0438\u0441\u043A \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432 \u0438 \u043A\u0430\u043D\u0430\u043B\u043E\u0432..."_q
 					: u"Search plugins and channels..."_q)),
-			st::boxRowPadding);
+			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(6)));
 
 		const auto listWrap = content->add(object_ptr<Ui::VerticalLayout>(box));
 		const auto weakBox = base::make_weak(box.get());
@@ -660,21 +680,31 @@ void ShowStoreBox(not_null<Window::SessionController*> controller) {
 		const auto weakController = base::make_weak(controller);
 		const auto loadedPlugins = box->lifetime().make_state<std::vector<CatalogPlugin>>();
 
+		const auto riskColors = [](const QString &level) -> std::pair<QColor, QColor> {
+			const auto l = level.trimmed().toLower();
+			if (l == u"critical"_q || l == u"high"_q) {
+				return { QColor(0xB3, 0x26, 0x1E, 45), QColor(0xD9, 0x30, 0x25) };
+			}
+			if (l == u"medium"_q) {
+				return { QColor(0xF2, 0x99, 0x00, 45), QColor(0xE3, 0x74, 0x00) };
+			}
+			return { QColor(0x1E, 0x8E, 0x3E, 40), QColor(0x1E, 0x8E, 0x3E) };
+		};
+
 		const auto rebuild = box->lifetime().make_state<Fn<void()>>();
 		*rebuild = [=] {
 			if (!weakBox || !weakList) {
 				return;
 			}
-			while (weakList->count() > 0) {
-				delete weakList->widgetAt(0);
-			}
+			weakList->clear();
 			const auto needle = searchField->getLastText().trimmed();
 
-			// 1. JSON Catalog plugins (with risk badge)
+			// 1. JSON Catalog plugins (with MD3 risk pill)
 			if (!loadedPlugins->empty()) {
-				Ui::AddSubsectionTitle(
+				Exd::Md3::AddSectionLabel(
 					weakList,
-					rpl::single(isRu ? u"\u041A\u0430\u0442\u0430\u043B\u043E\u0433 \u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0435\u0432"_q : u"Repository Catalog"_q));
+					isRu ? u"\u041A\u0430\u0442\u0430\u043B\u043E\u0433 \u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0435\u0432"_q : u"Repository Catalog"_q);
+				const auto catCard = Exd::Md3::AddCard(weakList);
 				for (const auto &pl : *loadedPlugins) {
 					if (!needle.isEmpty()
 						&& !pl.name.contains(needle, Qt::CaseInsensitive)
@@ -683,61 +713,70 @@ void ShowStoreBox(not_null<Window::SessionController*> controller) {
 						continue;
 					}
 					const auto risk = RiskBadgeLabel(pl.riskLevel, pl.riskScore, isRu);
-					auto label = pl.name;
+					const auto [badgeBg, badgeFg] = riskColors(pl.riskLevel);
+					auto sub = QString();
 					if (!pl.version.isEmpty()) {
-						label += u" v"_q + pl.version;
+						sub += u"v"_q + pl.version;
 					}
-					label += u" "_q + risk;
 					if (!pl.author.isEmpty()) {
-						label += u" - "_q + pl.author;
+						sub += (sub.isEmpty() ? QString() : u"  |  "_q) + pl.author;
 					}
-					const auto btn = weakList->add(
-						object_ptr<Ui::SettingsButton>(
-							weakList,
-							rpl::single(label),
-							st::settingsButtonNoIcon));
-					btn->setClickedCallback([=] {
-						const auto strong = weakController.get();
-						if (!strong) {
-							return;
-						}
-						strong->show(Box([=](not_null<Ui::GenericBox*> detBox) {
-							detBox->setTitle(rpl::single(pl.name));
-							const auto detBody = detBox->verticalLayout();
-							auto meta = risk + u" ("_q + QString::number(pl.riskScore) + u"/100)"_q;
-							if (!pl.author.isEmpty()) {
-								meta += u" | "_q + pl.author;
+					if (!pl.description.isEmpty()) {
+						sub += (sub.isEmpty() ? QString() : u"  |  "_q) + pl.description;
+					}
+					Exd::Md3::AddCardRow(
+						catCard,
+						pl.name,
+						sub,
+						[=] {
+							const auto strong = weakController.get();
+							if (!strong) {
+								return;
 							}
-							if (!pl.version.isEmpty()) {
-								meta += u" | v"_q + pl.version;
-							}
-							detBody->add(
-								object_ptr<Ui::FlatLabel>(detBody, rpl::single(meta), st::boxDividerLabel),
-								st::boxRowPadding);
-							if (!pl.description.isEmpty()) {
-								detBody->add(
-									object_ptr<Ui::FlatLabel>(detBody, rpl::single(pl.description), st::boxLabel),
-									st::boxRowPadding);
-							}
-							detBox->addButton(rpl::single(isRu ? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C"_q : u"Install"_q), [=] {
-								detBox->closeBox();
-								if (const auto c = weakController.get()) {
-									DownloadAndInstallPlugin(c, pl);
+							strong->show(Box([=](not_null<Ui::GenericBox*> detBox) {
+								detBox->setWidth(Exd::Md3::BoxWidth());
+								detBox->setTitle(rpl::single(pl.name));
+								detBox->addTopButton(st::boxTitleClose, [=] { detBox->closeBox(); });
+								const auto detBody = detBox->verticalLayout();
+								auto meta = QString();
+								if (!pl.author.isEmpty()) {
+									meta += pl.author;
 								}
-							});
-							detBox->addButton(tr::lng_cancel(), [=] { detBox->closeBox(); });
-						}));
-					});
+								if (!pl.version.isEmpty()) {
+									meta += (meta.isEmpty() ? QString() : u" | "_q) + u"v"_q + pl.version;
+								}
+								Exd::Md3::AddHeroHeader(
+									detBody,
+									pl.name,
+									meta,
+									&st::exdIconOther,
+									risk + u" "_q + QString::number(pl.riskScore) + u"/100"_q);
+								if (!pl.description.isEmpty()) {
+									const auto descCard = Exd::Md3::AddCard(detBody, 10);
+									descCard->add(
+										object_ptr<Ui::FlatLabel>(descCard, rpl::single(pl.description), st::boxLabel),
+										style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(4)));
+								}
+								detBox->addButton(rpl::single(isRu ? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C"_q : u"Install"_q), [=] {
+									detBox->closeBox();
+									if (const auto c = weakController.get()) {
+										DownloadAndInstallPlugin(c, pl);
+									}
+								});
+								detBox->addButton(tr::lng_cancel(), [=] { detBox->closeBox(); });
+							}));
+						},
+						risk,
+						badgeBg,
+						badgeFg);
 				}
-				Ui::AddSkip(weakList, 6);
-				Ui::AddDivider(weakList);
-				Ui::AddSkip(weakList, 6);
 			}
 
 			// 2. Telegram Plugin Channels (MoltenPluginRepo defaults + custom)
-			Ui::AddSubsectionTitle(
+			Exd::Md3::AddSectionLabel(
 				weakList,
-				rpl::single(isRu ? u"\u041A\u0430\u043D\u0430\u043B\u044B \u0441 \u043F\u043B\u0430\u0433\u0438\u043D\u0430\u043C\u0438"_q : u"Plugin Channels"_q));
+				isRu ? u"\u041A\u0430\u043D\u0430\u043B\u044B \u0441 \u043F\u043B\u0430\u0433\u0438\u043D\u0430\u043C\u0438"_q : u"Plugin Channels"_q);
+			const auto chCard = Exd::Md3::AddCard(weakList);
 			for (const auto &src : Sources()) {
 				if (!src.enabled || src.isJsonRepo) {
 					continue;
@@ -748,19 +787,17 @@ void ShowStoreBox(not_null<Window::SessionController*> controller) {
 					continue;
 				}
 				const auto title = src.title.isEmpty() ? src.id : src.title;
-				const auto text = src.username.isEmpty()
-					? title
-					: (title + u" (@"_q + src.username + u")"_q);
-				const auto btn = weakList->add(
-					object_ptr<Ui::SettingsButton>(
-						weakList,
-						rpl::single(text),
-						st::settingsButtonNoIcon));
-				btn->setClickedCallback([=] {
-					if (!src.username.isEmpty()) {
-						UrlClickHandler::Open(u"https://t.me/"_q + src.username);
-					}
-				});
+				const auto sub = src.username.isEmpty() ? QString() : (u"@"_q + src.username);
+				Exd::Md3::AddCardRow(
+					chCard,
+					title,
+					sub,
+					[=] {
+						if (!src.username.isEmpty()) {
+							UrlClickHandler::Open(u"https://t.me/"_q + src.username);
+						}
+					},
+					isRu ? u"\u041A\u0430\u043D\u0430\u043B"_q : u"Channel"_q);
 			}
 			weakList->resizeToWidth(weakBox->width());
 		};
@@ -783,6 +820,7 @@ void ShowStoreBox(not_null<Window::SessionController*> controller) {
 			}
 		});
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(rpl::single(isRu ? u"\u0420\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0438"_q : u"Repositories"_q), [=] {
 			if (const auto c = weakController.get()) {
 				ShowReposBox(c);

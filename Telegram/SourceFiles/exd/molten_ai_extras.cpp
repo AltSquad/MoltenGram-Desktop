@@ -10,10 +10,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 #include "exd/exd_ai_chat.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "lang/lang_keys.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
+#include "ui/abstract_button.h"
 #include "ui/layers/generic_box.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
@@ -165,77 +167,96 @@ void RunQuickAction(
 void ShowAiCatalogBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"\u041A\u0430\u0442\u0430\u043B\u043E\u0433 \u0418\u0418-\u043C\u043E\u0434\u0435\u043B\u0435\u0439 \u0438 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u043E\u0432"_q
 			: u"AI Models Catalog & Providers"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
+		const auto weakBox = base::make_weak(box.get());
 		const auto weakController = base::make_weak(controller);
 
-		const auto filterToggle = content->add(
-			object_ptr<Ui::SettingsButton>(
-				content,
-				rpl::single(isRu
-					? u"\u0424\u0438\u043B\u044C\u0442\u0440\u043E\u0432\u0430\u0442\u044C \u0431\u043B\u043E\u043A\u0438 <think> (\u0440\u0430\u0441\u0441\u0443\u0436\u0434\u0435\u043D\u0438\u044F)"_q
-					: u"Filter <think> reasoning blocks"_q),
-				st::settingsButtonNoIcon));
-		filterToggle->toggleOn(rpl::single(FilterReasoningEnabled()));
-		filterToggle->toggledChanges(
-		) | rpl::on_next([=](bool value) {
-			Exd::Config::Instance().setBool(kKeyFilterReasoning, value);
-		}, filterToggle->lifetime());
-
-		Ui::AddSkip(content, 4);
-		Ui::AddDivider(content);
-		Ui::AddSkip(content, 4);
-
-		Ui::AddSubsectionTitle(
+		Exd::Md3::AddHeroHeader(
 			content,
-			rpl::single(isRu ? u"\u041F\u0440\u0435\u0441\u0435\u0442\u044B \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u043E\u0432"_q : u"Provider Presets"_q));
+			isRu ? u"\u041C\u0443\u043B\u044C\u0442\u0438\u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u043D\u044B\u0439 \u0418\u0418"_q : u"Multi-Provider AI Catalog"_q,
+			isRu ? u"OpenAI, Gemini, OpenRouter, Perplexity, Ollama \u0438 LM Studio"_q : u"OpenAI, Gemini, OpenRouter, Perplexity, Ollama & LM Studio"_q,
+			&st::exdIconOther,
+			u"AI"_q);
 
-		for (const auto &preset : ProviderPresets()) {
-			const auto btn = content->add(
-				object_ptr<Ui::SettingsButton>(
-					content,
-					rpl::single(preset.title),
-					st::settingsButtonNoIcon));
-			btn->setClickedCallback([=] {
-				ApplyProviderPreset(preset);
+		const auto filterCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardToggle(
+			filterCard,
+			isRu
+				? u"\u0424\u0438\u043B\u044C\u0442\u0440\u043E\u0432\u0430\u0442\u044C \u0431\u043B\u043E\u043A\u0438 <think> (\u0440\u0430\u0441\u0441\u0443\u0436\u0434\u0435\u043D\u0438\u044F)"_q
+				: u"Filter <think> reasoning blocks"_q,
+			FilterReasoningEnabled(),
+			[](bool value) { Exd::Config::Instance().setBool(kKeyFilterReasoning, value); });
+
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u041F\u0440\u0435\u0441\u0435\u0442\u044B \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u043E\u0432"_q : u"Provider Presets"_q);
+		const auto presetsCard = Exd::Md3::AddCard(content);
+		const auto weakPresets = QPointer<Ui::VerticalLayout>(presetsCard);
+		const auto rebuildPresets = box->lifetime().make_state<Fn<void()>>();
+		*rebuildPresets = [=] {
+			if (!weakBox || !weakPresets) {
+				return;
+			}
+			weakPresets->clear();
+			const auto activeModel = Exd::String(kKeyLlmModel);
+			const auto activeEndpoint = Exd::String(kKeyLlmEndpoint);
+			for (const auto &preset : ProviderPresets()) {
+				const auto isActive = (preset.id == u"gemini"_q)
+					? (Exd::Int(kKeyLlmProvider) == 0 && activeEndpoint.isEmpty())
+					: (activeModel == preset.defaultModel
+						&& activeEndpoint == preset.baseUrl);
+				Exd::Md3::AddCardRow(
+					weakPresets,
+					preset.title,
+					preset.defaultModel.isEmpty() ? preset.baseUrl : (preset.defaultModel + u"  |  "_q + preset.baseUrl),
+					[=] {
+						ApplyProviderPreset(preset);
+						if (weakBox && *rebuildPresets) {
+							(*rebuildPresets)();
+						}
+						if (const auto c = weakController.get()) {
+							c->showToast((isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440: "_q : u"Active provider: "_q)
+								+ preset.title);
+						}
+					},
+					isActive ? (isRu ? u"\u0410\u043A\u0442\u0438\u0432\u0435\u043D"_q : u"Active"_q) : QString(),
+					QColor(),
+					QColor(),
+					isActive);
+			}
+			weakPresets->resizeToWidth(weakBox->width());
+		};
+		(*rebuildPresets)();
+
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u044F"_q : u"Quick Actions"_q);
+		const auto actionsCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			isRu ? u"\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0418\u0418-\u0447\u0430\u0442"_q : u"Open AI Chat"_q,
+			isRu ? u"\u041F\u0435\u0440\u0435\u0439\u0442\u0438 \u043A \u0434\u0438\u0430\u043B\u043E\u0433\u0443 \u0441 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u0439 \u043C\u043E\u0434\u0435\u043B\u044C\u044E"_q : u"Open conversation with selected model"_q,
+			[=] {
+				box->closeBox();
 				if (const auto c = weakController.get()) {
-					c->showToast((isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440: "_q : u"Active provider: "_q)
-						+ preset.title);
+					Exd::ShowAiChat(c);
 				}
 			});
-		}
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			isRu ? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C API-\u043A\u043B\u044E\u0447"_q : u"Configure API Key"_q,
+			isRu ? u"\u0412\u0432\u0435\u0441\u0442\u0438 \u0442\u043E\u043A\u0435\u043D \u0438 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u0441\u0435\u0440\u0432\u0435\u0440\u0430"_q : u"Set API token and endpoint settings"_q,
+			[=] {
+				if (const auto c = weakController.get()) {
+					Exd::ShowKeyBox(c);
+				}
+			});
 
-		Ui::AddSkip(content, 4);
-		Ui::AddDivider(content);
-		Ui::AddSkip(content, 4);
-
-		const auto openChatBtn = content->add(
-			object_ptr<Ui::SettingsButton>(
-				content,
-				rpl::single(isRu ? u"\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0418\u0418-\u0447\u0430\u0442"_q : u"Open AI Chat"_q),
-				st::settingsButtonNoIcon));
-		openChatBtn->setClickedCallback([=] {
-			box->closeBox();
-			if (const auto c = weakController.get()) {
-				Exd::ShowAiChat(c);
-			}
-		});
-
-		const auto keyBtn = content->add(
-			object_ptr<Ui::SettingsButton>(
-				content,
-				rpl::single(isRu ? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C API-\u043A\u043B\u044E\u0447"_q : u"Configure API Key"_q),
-				st::settingsButtonNoIcon));
-		keyBtn->setClickedCallback([=] {
-			if (const auto c = weakController.get()) {
-				Exd::ShowKeyBox(c);
-			}
-		});
-
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }

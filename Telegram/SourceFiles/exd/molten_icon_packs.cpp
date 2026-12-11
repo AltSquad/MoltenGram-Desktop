@@ -13,6 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
+#include "exd/exd_md3.h"
+#include "ui/abstract_button.h"
 #include "ui/layers/generic_box.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
@@ -194,15 +196,23 @@ void ClearRenderCache() {
 void ShowIconPacksBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"\u0418\u043A\u043E\u043D\u043F\u0430\u043A\u0438 \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u0430"_q
 			: u"UI Icon Packs"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		const auto listWrap = content->add(object_ptr<Ui::VerticalLayout>(box));
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu ? u"SVG \u0438\u043A\u043E\u043D\u043F\u0430\u043A\u0438"_q : u"Custom SVG Icon Packs"_q,
+			isRu ? u"\u041C\u0430\u043D\u0438\u0444\u0435\u0441\u0442 + SVG, \u043F\u0435\u0440\u0435\u043A\u0440\u0430\u0441\u043A\u0430 \u043F\u043E\u0434 \u0442\u0435\u043A\u0443\u0449\u0443\u044E \u0442\u0435\u043C\u0443"_q : u"Manifest + SVG, recolored to match the current theme"_q,
+			&st::exdIconAppearance,
+			u"SVG"_q);
+
+		const auto listCard = Exd::Md3::AddCard(content);
 		const auto weakBox = base::make_weak(box.get());
-		const auto weakList = QPointer<Ui::VerticalLayout>(listWrap);
+		const auto weakList = QPointer<Ui::VerticalLayout>(listCard);
 		const auto weakController = base::make_weak(controller);
 		const auto rebuild = box->lifetime().make_state<Fn<void()>>();
 
@@ -210,39 +220,41 @@ void ShowIconPacksBox(not_null<Window::SessionController*> controller) {
 			if (!weakBox || !weakList) {
 				return;
 			}
-			while (weakList->count() > 0) {
-				delete weakList->widgetAt(0);
-			}
+			weakList->clear();
 			const auto active = ActivePackId();
-			const auto defLabel = (active.isEmpty() ? u"[Active] "_q : QString())
-				+ (isRu ? u"\u0421\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u044B\u0435 \u0438\u043A\u043E\u043D\u043A\u0438"_q : u"Default Icons"_q);
-			const auto defBtn = weakList->add(
-				object_ptr<Ui::SettingsButton>(
-					weakList,
-					rpl::single(defLabel),
-					st::settingsButtonNoIcon));
-			defBtn->setClickedCallback([=] {
-				SetActivePackId(QString());
-				if (weakBox && *rebuild) (*rebuild)();
-			});
+			Exd::Md3::AddCardRow(
+				weakList,
+				isRu ? u"\u0421\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u044B\u0435 \u0438\u043A\u043E\u043D\u043A\u0438"_q : u"Default Icons"_q,
+				isRu ? u"\u0412\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0439 \u043D\u0430\u0431\u043E\u0440 Telegram"_q : u"Built-in Telegram set"_q,
+				[=] {
+					SetActivePackId(QString());
+					if (weakBox && *rebuild) (*rebuild)();
+				},
+				active.isEmpty() ? (isRu ? u"\u0410\u043A\u0442\u0438\u0432\u0435\u043D"_q : u"Active"_q) : QString(),
+				QColor(),
+				QColor(),
+				active.isEmpty());
 
 			for (const auto &pack : InstalledPacks()) {
-				auto label = (active == pack.id ? u"[Active] "_q : QString())
-					+ pack.name + u" ("_q + QString::number(pack.iconCount) + u" SVG)"_q;
-				const auto btn = weakList->add(
-					object_ptr<Ui::SettingsButton>(
-						weakList,
-						rpl::single(label),
-						st::settingsButtonNoIcon));
-				btn->setClickedCallback([=] {
-					SetActivePackId(pack.id);
-					if (weakBox && *rebuild) (*rebuild)();
-				});
+				const auto isActive = (active == pack.id);
+				Exd::Md3::AddCardRow(
+					weakList,
+					pack.name,
+					QString::number(pack.iconCount) + u" SVG"_q,
+					[=] {
+						SetActivePackId(pack.id);
+						if (weakBox && *rebuild) (*rebuild)();
+					},
+					isActive ? (isRu ? u"\u0410\u043A\u0442\u0438\u0432\u0435\u043D"_q : u"Active"_q) : QString(),
+					QColor(),
+					QColor(),
+					isActive);
 			}
 			weakList->resizeToWidth(weakBox->width());
 		};
 		(*rebuild)();
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(rpl::single(isRu ? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0438\u0437 \u043F\u0430\u043F\u043A\u0438"_q : u"Install from Folder"_q), [=] {
 			const auto folder = QFileDialog::getExistingDirectory(
 				nullptr,

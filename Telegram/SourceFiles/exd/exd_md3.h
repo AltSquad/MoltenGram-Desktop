@@ -15,6 +15,10 @@
 
 namespace style {
 class palette;
+namespace internal {
+class Icon;
+} // namespace internal
+using icon = internal::Icon;
 } // namespace style
 
 namespace Window {
@@ -22,6 +26,8 @@ class SessionController;
 } // namespace Window
 
 namespace Ui {
+class AbstractButton;
+class SettingsButton;
 class VerticalLayout;
 } // namespace Ui
 
@@ -350,5 +356,40 @@ void PaintCircularProgressIndicator(
 	double progress,
 	double penWidth,
 	const SurfaceTokens &tokens);
+
+// --- Material Design 3 Box & Card UI Helpers ---
+[[nodiscard]] int BoxWidth();
+
+not_null<Ui::VerticalLayout*> AddCard(
+	not_null<Ui::VerticalLayout*> container,
+	int verticalPadding = 4);
+
+void AddHeroHeader(
+	not_null<Ui::VerticalLayout*> container,
+	const QString &title,
+	const QString &subtitle,
+	const style::icon *icon = nullptr,
+	const QString &badge = QString());
+
+void AddSectionLabel(
+	not_null<Ui::VerticalLayout*> container,
+	const QString &title);
+
+not_null<Ui::SettingsButton*> AddCardToggle(
+	not_null<Ui::VerticalLayout*> card,
+	const QString &title,
+	bool checked,
+	Fn<void(bool)> onChanged);
+
+not_null<Ui::AbstractButton*> AddCardRow(
+	not_null<Ui::VerticalLayout*> card,
+	const QString &title,
+	const QString &subtitle,
+	Fn<void()> onClick,
+	const QString &badgeText = QString(),
+	QColor badgeBg = QColor(),
+	QColor badgeFg = QColor(),
+	bool active = false,
+	const style::icon *icon = nullptr);
 
 } // namespace Exd::Md3

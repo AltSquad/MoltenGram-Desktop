@@ -11,12 +11,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/qt_signal_producer.h"
 #include "base/weak_ptr.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
+#include "styles/style_basic.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
 #include "ui/layers/generic_box.h"
+#include "ui/painter.h"
 #include <QtGui/QFontMetrics>
 #include <QtGui/QPainter>
 #include "ui/rp_widget.h"
@@ -1435,23 +1438,50 @@ protected:
 		}
 		const auto cursorRect = _edit->cursorRect();
 		QPainter p(this);
-		p.setRenderHint(QPainter::Antialiasing, true);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setFont(_edit->font());
 
-		auto color = _edit->palette().color(QPalette::Text);
-		color.setAlphaF(0.45);
-		p.setPen(color);
-
 		const auto fm = QFontMetrics(_edit->font());
-		const auto x = cursorRect.right() + 2;
-		const auto baseline = cursorRect.top() + fm.ascent()
-			+ std::max(0, (cursorRect.height() - fm.height()) / 2);
-		const auto availWidth = width() - x - 6;
-		if (availWidth <= 8) {
+		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+		const auto x = cursorRect.right() + 4;
+		const auto padX = 8;
+		const auto pillH = std::max(fm.height() + 4, cursorRect.height());
+		const auto pillTop = cursorRect.top() + (cursorRect.height() - pillH) / 2;
+		const auto tabText = u"Tab"_q;
+		const auto tabW = st::semiboldFont->width(tabText) + 10;
+		const auto maxPillW = width() - x - 6;
+		if (maxPillW <= tabW + padX * 2 + 12) {
 			return;
 		}
-		const auto elided = fm.elidedText(_ghostText, Qt::ElideRight, availWidth);
-		p.drawText(x, baseline, elided);
+		const auto textAvail = maxPillW - padX * 2 - tabW - 8;
+		const auto elided = fm.elidedText(_ghostText, Qt::ElideRight, textAvail);
+		const auto textW = fm.horizontalAdvance(elided);
+		const auto pillW = std::min(maxPillW, padX + textW + 6 + tabW + 6);
+		const auto pillRect = QRectF(x, pillTop, pillW, pillH);
+
+		auto bg = tokens.primaryContainer;
+		bg.setAlpha(215);
+		const auto radius = pillH / 2.;
+		Exd::Md3::PaintSquircle(p, pillRect, bg, radius, 0.65);
+		p.setPen(QPen(tokens.outlineVariant, 1.));
+		p.setBrush(Qt::NoBrush);
+		p.drawPath(Exd::Md3::SquirclePath(pillRect, radius, 0.65));
+
+		p.setFont(_edit->font());
+		p.setPen(tokens.onPrimaryContainer);
+		const auto baseline = pillTop + fm.ascent() + std::max(0, (pillH - fm.height()) / 2);
+		p.drawText(x + padX, baseline, elided);
+
+		const auto tabH = std::max(14, pillH - 6);
+		const auto tabRect = QRectF(
+			pillRect.right() - tabW - 5,
+			pillTop + (pillH - tabH) / 2.,
+			tabW,
+			tabH);
+		Exd::Md3::PaintSquircle(p, tabRect, tokens.primary, tabH / 2., 0.65);
+		p.setFont(st::semiboldFont);
+		p.setPen(tokens.onPrimary);
+		p.drawText(tabRect, Qt::AlignCenter, tabText);
 	}
 
 private:
@@ -1743,112 +1773,106 @@ void AttachToField(not_null<Ui::InputField*> field) {
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsCyrillicLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"\u0418\u043D\u043B\u0430\u0439\u043D-\u0432\u044B\u0447\u0438\u0441\u043B\u0435\u043D\u0438\u044F"_q
 			: u"Inline Math & Converters"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-
-		auto addToggle = [&](const QString &key, const QString &ru, const QString &en) {
-			const auto btn = content->add(
-				object_ptr<Ui::SettingsButton>(
-					content,
-					rpl::single(isRu ? ru : en),
-					st::settingsButtonNoIcon));
-			btn->toggleOn(rpl::single(Exd::Bool(key)));
-			btn->toggledChanges(
-			) | rpl::on_next([=](bool value) {
-				Exd::Config::Instance().setBool(key, value);
-			}, btn->lifetime());
-			return btn;
-		};
-
-		addToggle(
-			kKeyEnabled,
-			u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0438 \u043F\u043E '=' "_q.trimmed(),
-			u"Enable inline results on '=' "_q.trimmed());
-
-		Ui::AddSkip(content, 4);
-		Ui::AddDivider(content);
-		Ui::AddSkip(content, 4);
-
-		Ui::AddSubsectionTitle(
+		Exd::Md3::AddHeroHeader(
 			content,
-			rpl::single(isRu
-				? u"\u0420\u0435\u0436\u0438\u043C\u044B"_q
-				: u"Modules"_q));
+			isRu ? u"\u041C\u0433\u043D\u043E\u0432\u0435\u043D\u043D\u044B\u0435 \u0432\u044B\u0447\u0438\u0441\u043B\u0435\u043D\u0438\u044F"_q : u"Instant Inline Evaluator"_q,
+			isRu ? u"\u041C\u0430\u0442\u0435\u043C\u0430\u0442\u0438\u043A\u0430, \u0432\u0430\u043B\u044E\u0442\u044B, \u0435\u0434\u0438\u043D\u0438\u0446\u044B \u0438 \u0447\u0430\u0441\u043E\u0432\u044B\u0435 \u043F\u043E\u044F\u0441\u0430 \u043F\u043E '=' "_q.trimmed() : u"Math, currencies, units and timezones after '=' "_q.trimmed(),
+			&st::exdIconChats,
+			u"MD3"_q);
 
-		addToggle(
-			kKeyCalculator,
-			u"\u041A\u0430\u043B\u044C\u043A\u0443\u043B\u044F\u0442\u043E\u0440 (250*14=, sqrt(144)=)"_q,
-			u"Calculator (250*14=, sqrt(144)=)"_q);
-		addToggle(
-			kKeyUnits,
-			u"\u0415\u0434\u0438\u043D\u0438\u0446\u044B \u0438\u0437\u043C\u0435\u0440\u0435\u043D\u0438\u044F (10 km to mi=, 30c=)"_q,
-			u"Unit conversions (10 km to mi=, 30c=)"_q);
-		addToggle(
-			kKeyCurrency,
-			u"\u0412\u0430\u043B\u044E\u0442\u044B \u0438 \u043A\u0440\u0438\u043F\u0442\u0430 (100 usd to rub=, 10 ton=)"_q,
-			u"Currencies & crypto (100 usd to rub=, 10 ton=)"_q);
-		addToggle(
-			kKeyTimeZones,
-			u"\u0427\u0430\u0441\u043E\u0432\u044B\u0435 \u043F\u043E\u044F\u0441\u0430 (18:00 msk to utc=, now in tokyo=)"_q,
-			u"Time zones (18:00 msk to utc=, now in tokyo=)"_q);
+		const auto masterCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardToggle(
+			masterCard,
+			isRu ? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0438 \u043F\u043E '=' "_q.trimmed() : u"Enable inline results on '=' "_q.trimmed(),
+			Exd::Bool(kKeyEnabled),
+			[](bool value) { Exd::Config::Instance().setBool(kKeyEnabled, value); });
 
-		Ui::AddSkip(content, 4);
-		Ui::AddDivider(content);
-		Ui::AddSkip(content, 4);
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u0420\u0435\u0436\u0438\u043C\u044B"_q : u"Modules"_q);
+		const auto modulesCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardToggle(
+			modulesCard,
+			isRu ? u"\u041A\u0430\u043B\u044C\u043A\u0443\u043B\u044F\u0442\u043E\u0440 (250*14=, sqrt(144)=)"_q : u"Calculator (250*14=, sqrt(144)=)"_q,
+			Exd::Bool(kKeyCalculator),
+			[](bool value) { Exd::Config::Instance().setBool(kKeyCalculator, value); });
+		Exd::Md3::AddCardToggle(
+			modulesCard,
+			isRu ? u"\u0415\u0434\u0438\u043D\u0438\u0446\u044B \u0438\u0437\u043C\u0435\u0440\u0435\u043D\u0438\u044F (10 km to mi=, 30c=)"_q : u"Unit conversions (10 km to mi=, 30c=)"_q,
+			Exd::Bool(kKeyUnits),
+			[](bool value) { Exd::Config::Instance().setBool(kKeyUnits, value); });
+		Exd::Md3::AddCardToggle(
+			modulesCard,
+			isRu ? u"\u0412\u0430\u043B\u044E\u0442\u044B \u0438 \u043A\u0440\u0438\u043F\u0442\u0430 (100 usd to rub=, 10 ton=)"_q : u"Currencies & crypto (100 usd to rub=, 10 ton=)"_q,
+			Exd::Bool(kKeyCurrency),
+			[](bool value) { Exd::Config::Instance().setBool(kKeyCurrency, value); });
+		Exd::Md3::AddCardToggle(
+			modulesCard,
+			isRu ? u"\u0427\u0430\u0441\u043E\u0432\u044B\u0435 \u043F\u043E\u044F\u0441\u0430 (18:00 msk to utc=, now in tokyo=)"_q : u"Time zones (18:00 msk to utc=, now in tokyo=)"_q,
+			Exd::Bool(kKeyTimeZones),
+			[](bool value) { Exd::Config::Instance().setBool(kKeyTimeZones, value); });
 
-		Ui::AddSubsectionTitle(
-			content,
-			rpl::single(isRu
-				? u"\u041F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B"_q
-				: u"Options"_q));
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B"_q : u"Options"_q);
+		const auto optionsCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardToggle(
+			optionsCard,
+			isRu ? u"\u0422\u0440\u0438\u0433\u043E\u043D\u043E\u043C\u0435\u0442\u0440\u0438\u044F \u0432 \u0433\u0440\u0430\u0434\u0443\u0441\u0430\u0445"_q : u"Use degrees for trigonometry"_q,
+			Exd::Bool(kKeyDegrees),
+			[](bool value) { Exd::Config::Instance().setBool(kKeyDegrees, value); });
+		Exd::Md3::AddCardToggle(
+			optionsCard,
+			isRu ? u"\u0420\u0430\u0437\u0434\u0435\u043B\u044F\u0442\u044C \u0440\u0430\u0437\u0440\u044F\u0434\u044B \u0442\u044B\u0441\u044F\u0447"_q : u"Group thousands in results"_q,
+			Exd::Bool(kKeyGrouping),
+			[](bool value) { Exd::Config::Instance().setBool(kKeyGrouping, value); });
+		Exd::Md3::AddCardToggle(
+			optionsCard,
+			isRu ? u"\u0417\u0430\u043C\u0435\u043D\u044F\u0442\u044C \u0432\u044B\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u0432\u043C\u0435\u0441\u0442\u043E \u0434\u043E\u043F\u0438\u0441\u044B\u0432\u0430\u043D\u0438\u044F"_q : u"Replace expression instead of appending"_q,
+			Exd::Bool(kKeyReplaceExpr),
+			[](bool value) { Exd::Config::Instance().setBool(kKeyReplaceExpr, value); });
 
-		addToggle(
-			kKeyDegrees,
-			u"\u0422\u0440\u0438\u0433\u043E\u043D\u043E\u043C\u0435\u0442\u0440\u0438\u044F \u0432 \u0433\u0440\u0430\u0434\u0443\u0441\u0430\u0445"_q,
-			u"Use degrees for trigonometry"_q);
-		addToggle(
-			kKeyGrouping,
-			u"\u0420\u0430\u0437\u0434\u0435\u043B\u044F\u0442\u044C \u0440\u0430\u0437\u0440\u044F\u0434\u044B \u0442\u044B\u0441\u044F\u0447"_q,
-			u"Group thousands in results"_q);
-		addToggle(
-			kKeyReplaceExpr,
-			u"\u0417\u0430\u043C\u0435\u043D\u044F\u0442\u044C \u0432\u044B\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u0432\u043C\u0435\u0441\u0442\u043E \u0434\u043E\u043F\u0438\u0441\u044B\u0432\u0430\u043D\u0438\u044F"_q,
-			u"Replace expression instead of appending"_q);
-
-		const auto measureText = [=](int mode) -> QString {
+		const auto measureName = [=](int mode) -> QString {
 			if (isRu) {
-				if (mode == 1) return u"\u0421\u0438\u0441\u0442\u0435\u043C\u0430 \u043C\u0435\u0440: \u041C\u0435\u0442\u0440\u0438\u0447\u0435\u0441\u043A\u0430\u044F"_q;
-				if (mode == 2) return u"\u0421\u0438\u0441\u0442\u0435\u043C\u0430 \u043C\u0435\u0440: \u0418\u043C\u043F\u0435\u0440\u0441\u043A\u0430\u044F"_q;
-				return u"\u0421\u0438\u0441\u0442\u0435\u043C\u0430 \u043C\u0435\u0440: \u0410\u0432\u0442\u043E"_q;
+				if (mode == 1) return u"\u041C\u0435\u0442\u0440\u0438\u0447\u0435\u0441\u043A\u0430\u044F"_q;
+				if (mode == 2) return u"\u0418\u043C\u043F\u0435\u0440\u0441\u043A\u0430\u044F"_q;
+				return u"\u0410\u0432\u0442\u043E"_q;
 			}
-			if (mode == 1) return u"Measurement system: Metric"_q;
-			if (mode == 2) return u"Measurement system: Imperial"_q;
-			return u"Measurement system: Auto"_q;
+			if (mode == 1) return u"Metric"_q;
+			if (mode == 2) return u"Imperial"_q;
+			return u"Auto"_q;
 		};
-		const auto measureBtn = content->add(
-			object_ptr<Ui::SettingsButton>(
-				content,
-				Exd::Config::Instance().intChanges(kKeyMeasureSystem)
-					| rpl::map(measureText),
-				st::settingsButtonNoIcon));
-		measureBtn->setClickedCallback([=] {
-			const auto next = (Exd::Int(kKeyMeasureSystem) + 1) % 3;
-			Exd::Config::Instance().setInt(kKeyMeasureSystem, next);
-		});
+		const auto measureWrap = optionsCard->add(object_ptr<Ui::VerticalLayout>(optionsCard));
+		const auto weakMeasure = QPointer<Ui::VerticalLayout>(measureWrap);
+		const auto rebuildMeasure = optionsCard->lifetime().make_state<Fn<void()>>();
+		*rebuildMeasure = [=] {
+			if (!weakMeasure) return;
+			weakMeasure->clear();
+			const auto mode = Exd::Int(kKeyMeasureSystem);
+			Exd::Md3::AddCardRow(
+				weakMeasure,
+				isRu ? u"\u0421\u0438\u0441\u0442\u0435\u043C\u0430 \u043C\u0435\u0440"_q : u"Measurement system"_q,
+				isRu ? u"\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F"_q : u"Click to cycle target units"_q,
+				[=] {
+					Exd::Config::Instance().setInt(kKeyMeasureSystem, (Exd::Int(kKeyMeasureSystem) + 1) % 3);
+					if (weakMeasure && *rebuildMeasure) (*rebuildMeasure)();
+				},
+				measureName(mode));
+		};
+		(*rebuildMeasure)();
 
-		const auto currencyField = content->add(
+		const auto currencyField = optionsCard->add(
 			object_ptr<Ui::InputField>(
-				content,
+				optionsCard,
 				st::defaultInputField,
 				rpl::single(isRu
 					? u"\u0412\u0430\u043B\u044E\u0442\u0430 \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E (\u043F\u0443\u0441\u0442\u043E = \u0430\u0432\u0442\u043E, \u043D\u0430\u043F\u0440. RUB, USD)"_q
 					: u"Default currency (empty = auto, e.g. USD, EUR, RUB)"_q),
 				Exd::String(kKeyTargetCurrency)),
-			st::boxRowPadding);
+			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(8)));
 		currencyField->setMaxLength(8);
 		currencyField->changes(
 		) | rpl::on_next([=] {
@@ -1857,34 +1881,28 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				currencyField->getLastText().trimmed().toUpper());
 		}, currencyField->lifetime());
 
-		Ui::AddSkip(content, 6);
-		Ui::AddDivider(content);
-		Ui::AddSkip(content, 6);
-
-		Ui::AddSubsectionTitle(
-			content,
-			rpl::single(isRu
-				? u"\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430"_q
-				: u"Live Preview"_q));
-		const auto testField = content->add(
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430"_q : u"Live Preview"_q);
+		const auto previewCard = Exd::Md3::AddCard(content, 8);
+		const auto testField = previewCard->add(
 			object_ptr<Ui::InputField>(
-				content,
+				previewCard,
 				st::defaultInputField,
 				rpl::single(isRu
 					? u"\u0412\u0432\u0435\u0434\u0438\u0442\u0435 250*14= \u0438 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 Tab \u0438\u043B\u0438 \u043F\u0440\u043E\u0431\u0435\u043B"_q
 					: u"Type 250*14= and press Tab or Space"_q)),
-			st::boxRowPadding);
+			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(4)));
 		AttachToField(testField);
 
-		content->add(
+		previewCard->add(
 			object_ptr<Ui::FlatLabel>(
-				content,
+				previewCard,
 				rpl::single(isRu
 					? u"\u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430 \u043F\u043E\u044F\u0432\u043B\u044F\u0435\u0442\u0441\u044F \u043F\u043E\u0441\u043B\u0435 '='. Tab \u0438\u043B\u0438 \u043F\u0440\u043E\u0431\u0435\u043B \u0432\u0441\u0442\u0430\u0432\u043B\u044F\u0435\u0442 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442, Backspace \u0441\u0440\u0430\u0437\u0443 \u043E\u0442\u043C\u0435\u043D\u044F\u0435\u0442 \u0432\u0441\u0442\u0430\u0432\u043A\u0443."_q
 					: u"Preview appears after '='. Press Tab or Space to insert, Backspace immediately to undo."_q),
 				st::boxDividerLabel),
-			st::boxRowPadding);
+			style::margins(style::ConvertScale(14), style::ConvertScale(2), style::ConvertScale(14), style::ConvertScale(4)));
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }

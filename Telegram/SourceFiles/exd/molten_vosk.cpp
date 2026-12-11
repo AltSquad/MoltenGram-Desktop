@@ -12,7 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
+#include "exd/exd_md3.h"
+#include "ui/abstract_button.h"
 #include "ui/layers/generic_box.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
@@ -166,48 +169,68 @@ QString TranscribePcm16k(const QByteArray &pcm16Mono, QString *errorOut) {
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"\u041E\u0444\u0444\u043B\u0430\u0439\u043D-\u0440\u0430\u0441\u0448\u0438\u0444\u0440\u043E\u0432\u043A\u0430 (Vosk)"_q
 			: u"Offline Speech-to-Text (Vosk)"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		const auto toggle = content->add(
-			object_ptr<Ui::SettingsButton>(
-				content,
-				rpl::single(isRu ? u"\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 Vosk"_q : u"Use local offline Vosk"_q),
-				st::settingsButtonNoIcon));
-		toggle->toggleOn(rpl::single(Enabled()));
-		toggle->toggledChanges(
-		) | rpl::on_next([=](bool value) {
-			Exd::Config::Instance().setBool(kKeyEnabled, value);
-		}, toggle->lifetime());
+		const auto available = IsLibraryAvailable();
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu ? u"\u0420\u0430\u0441\u0448\u0438\u0444\u0440\u043E\u0432\u043A\u0430 \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u044B\u0445 \u0431\u0435\u0437 \u0438\u043D\u0442\u0435\u0440\u043D\u0435\u0442\u0430"_q : u"Voice Transcription Without Internet"_q,
+			available
+				? (isRu ? u"\u0411\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0430 libvosk \u043D\u0430\u0439\u0434\u0435\u043D\u0430"_q : u"libvosk library detected"_q)
+				: (isRu ? u"libvosk \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430 (\u043F\u043E\u043B\u043E\u0436\u0438\u0442\u0435 \u0432 molten_vosk/)"_q : u"libvosk not found (place it in molten_vosk/)"_q),
+			&st::menuIconSoundOn,
+			available ? u"READY"_q : u"NO LIB"_q);
 
-		const auto status = IsLibraryAvailable()
-			? (isRu ? u"\u0411\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0430 libvosk: \u043D\u0430\u0439\u0434\u0435\u043D\u0430"_q : u"libvosk library: available"_q)
-			: (isRu ? u"\u0411\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0430 libvosk: \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430 (\u043F\u043E\u043B\u043E\u0436\u0438\u0442\u0435 \u0432 molten_vosk/)"_q : u"libvosk library: not found (place in molten_vosk/)"_q);
-		content->add(
-			object_ptr<Ui::FlatLabel>(content, rpl::single(status), st::boxDividerLabel),
-			st::boxRowPadding);
+		const auto toggleCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardToggle(
+			toggleCard,
+			isRu ? u"\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 Vosk"_q : u"Use local offline Vosk"_q,
+			Enabled(),
+			[](bool value) { Exd::Config::Instance().setBool(kKeyEnabled, value); });
 
-		Ui::AddSkip(content, 4);
-		Ui::AddSubsectionTitle(content, rpl::single(isRu ? u"\u041C\u043E\u0434\u0435\u043B\u0438"_q : u"Models"_q));
-
-		const auto active = ActiveModelId();
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041C\u043E\u0434\u0435\u043B\u0438"_q : u"Models"_q);
+		const auto modelsCard = Exd::Md3::AddCard(content);
+		const auto weakBox = base::make_weak(box.get());
+		const auto weakModels = QPointer<Ui::VerticalLayout>(modelsCard);
 		const auto weakController = base::make_weak(controller);
-		for (const auto &m : AvailableModels()) {
-			auto label = (active == m.id ? u"[Selected] "_q : QString()) + m.title
-				+ (m.installed ? u" [Installed]"_q : u" [Not installed]"_q);
-			const auto btn = content->add(
-				object_ptr<Ui::SettingsButton>(content, rpl::single(label), st::settingsButtonNoIcon));
-			btn->setClickedCallback([=] {
-				SetActiveModelId(m.id);
-				if (const auto c = weakController.get()) {
-					c->showToast((isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430 \u043C\u043E\u0434\u0435\u043B\u044C: "_q : u"Selected model: "_q) + m.id);
-				}
-			});
-		}
+		const auto rebuild = box->lifetime().make_state<Fn<void()>>();
+		*rebuild = [=] {
+			if (!weakBox || !weakModels) {
+				return;
+			}
+			weakModels->clear();
+			const auto active = ActiveModelId();
+			for (const auto &m : AvailableModels()) {
+				const auto isActive = (active == m.id);
+				Exd::Md3::AddCardRow(
+					weakModels,
+					m.title,
+					(m.installed
+						? (isRu ? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430"_q : u"Installed"_q)
+						: (isRu ? u"\u041D\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430"_q : u"Not installed"_q))
+						+ (m.language.isEmpty() ? QString() : (u"  |  "_q + m.language)),
+					[=] {
+						SetActiveModelId(m.id);
+						if (weakBox && *rebuild) (*rebuild)();
+						if (const auto c = weakController.get()) {
+							c->showToast((isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430 \u043C\u043E\u0434\u0435\u043B\u044C: "_q : u"Selected model: "_q) + m.id);
+						}
+					},
+					isActive ? (isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430"_q : u"Selected"_q) : QString(),
+					QColor(),
+					QColor(),
+					isActive);
+			}
+			weakModels->resizeToWidth(weakBox->width());
+		};
+		(*rebuild)();
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }

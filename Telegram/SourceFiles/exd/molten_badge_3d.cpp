@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
+#include "exd/exd_md3.h"
+#include "ui/abstract_button.h"
 #include "ui/layers/generic_box.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/labels.h"
@@ -211,30 +213,32 @@ void ShowBadgeSheet(
 		const auto pill = (badgeNumber > 0)
 			? ((isRu ? u"\u0411\u0435\u0439\u0434\u0436 #"_q : u"Badge #"_q) + QString::number(badgeNumber))
 			: (isRu ? u"\u0411\u0435\u0439\u0434\u0436 MoltenGram"_q : u"MoltenGram Badge"_q);
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(pill));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		content->add(
-			object_ptr<Widget>(content, badgeNumber, QColor(0xE8, 0xA8, 0x92)),
-			st::boxRowPadding);
+		const auto stageCard = Exd::Md3::AddCard(content, 8);
+		stageCard->add(
+			object_ptr<Widget>(stageCard, badgeNumber, QColor(0xE8, 0xA8, 0x92)),
+			style::margins(style::ConvertScale(10), 0, style::ConvertScale(10), 0));
 
 		const auto headline = ownerName.isEmpty()
 			? (isRu ? u"\u041F\u043E\u0434\u0434\u0435\u0440\u0436\u043A\u0430 MoltenGram"_q : u"MoltenGram Supporter"_q)
 			: (ownerName + (isRu ? u" \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 MoltenGram"_q : u" supports MoltenGram"_q));
-		content->add(
-			object_ptr<Ui::FlatLabel>(content, rpl::single(headline), st::boxTitle),
-			st::boxRowPadding);
-
 		const auto desc = subtitle.isEmpty()
 			? (isRu
 				? u"\u041F\u043E\u043A\u0440\u0443\u0442\u0438\u0442\u0435 \u0431\u0435\u0439\u0434\u0436 \u043C\u044B\u0448\u044C\u044E, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0433\u0440\u0430\u0432\u0438\u0440\u043E\u0432\u043A\u0443 \u043D\u0430 \u043E\u0431\u0440\u0430\u0442\u043D\u043E\u0439 \u0441\u0442\u043E\u0440\u043E\u043D\u0435."_q
 				: u"Drag the badge to inspect the back-face engraving."_q)
 			: subtitle;
-		content->add(
-			object_ptr<Ui::FlatLabel>(content, rpl::single(desc), st::boxDividerLabel),
-			st::boxRowPadding);
+		Exd::Md3::AddHeroHeader(
+			content,
+			headline,
+			desc,
+			&st::exdIconOther,
+			(badgeNumber > 0) ? (u"#"_q + QString::number(badgeNumber)) : QString());
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }

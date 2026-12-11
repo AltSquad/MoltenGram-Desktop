@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/weak_ptr.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "exd/molten_ai_extras.h"
 #include "exd/molten_backup.h"
 #include "exd/molten_badge_3d.h"
@@ -23,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
+#include "ui/abstract_button.h"
 #include "ui/layers/generic_box.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
@@ -41,21 +43,16 @@ namespace {
 }
 
 void AddConfigToggle(
-		not_null<Ui::VerticalLayout*> content,
+		not_null<Ui::VerticalLayout*> card,
 		const QString &key,
 		const QString &ru,
 		const QString &en) {
 	const auto isRu = IsRuLocale();
-	const auto btn = content->add(
-		object_ptr<Ui::SettingsButton>(
-			content,
-			rpl::single(isRu ? ru : en),
-			st::settingsButtonNoIcon));
-	btn->toggleOn(rpl::single(Exd::Bool(key)));
-	btn->toggledChanges(
-	) | rpl::on_next([=](bool value) {
-		Exd::Config::Instance().setBool(key, value);
-	}, btn->lifetime());
+	Exd::Md3::AddCardToggle(
+		card,
+		isRu ? ru : en,
+		Exd::Bool(key),
+		[=](bool value) { Exd::Config::Instance().setBool(key, value); });
 }
 
 void OpenIndexedSetting(
@@ -113,23 +110,39 @@ std::vector<SettingIndexEntry> SettingsIndex() {
 void ShowHideElementsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"Скрытие элементов"_q
 			: u"Hide UI Elements"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		AddConfigToggle(content, u"hide_stories"_q, u"Скрыть истории"_q, u"Hide Stories"_q);
-		AddConfigToggle(content, u"hide_archive"_q, u"Скрыть архив в списке чатов"_q, u"Hide Archive in chat list"_q);
-		AddConfigToggle(content, u"hide_all_chats"_q, u"Скрыть вкладку «Все чаты»"_q, u"Hide 'All Chats' folder"_q);
-		AddConfigToggle(content, u"hide_phone"_q, u"Скрыть номер телефона"_q, u"Hide phone number"_q);
-		AddConfigToggle(content, u"hide_status"_q, u"Скрыть эмодзи-статусы"_q, u"Hide emoji statuses"_q);
-		AddConfigToggle(content, u"hide_reactions_private"_q, u"Скрыть реакции в личных чатах"_q, u"Hide reactions in private chats"_q);
-		AddConfigToggle(content, u"hide_reactions_groups"_q, u"Скрыть реакции в группах"_q, u"Hide reactions in groups"_q);
-		AddConfigToggle(content, u"hide_reactions_channels"_q, u"Скрыть реакции в каналах"_q, u"Hide reactions in channels"_q);
-		AddConfigToggle(content, u"hide_share_button"_q, u"Скрыть кнопку «Поделиться»"_q, u"Hide share button"_q);
-		AddConfigToggle(content, u"hide_send_as"_q, u"Скрыть кнопку «Отправить от имени»"_q, u"Hide 'Send As' button"_q);
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu ? u"Чистый интерфейс"_q : u"Clean Interface"_q,
+			isRu ? u"Отключите лишние элементы списка чатов и профиля"_q : u"Turn off extra elements in chat list and profile"_q,
+			&st::exdIconAppearance);
 
+		Exd::Md3::AddSectionLabel(content, isRu ? u"Список чатов"_q : u"Chat list"_q);
+		const auto listCard = Exd::Md3::AddCard(content);
+		AddConfigToggle(listCard, u"hide_stories"_q, u"Скрыть истории"_q, u"Hide Stories"_q);
+		AddConfigToggle(listCard, u"hide_archive"_q, u"Скрыть архив в списке чатов"_q, u"Hide Archive in chat list"_q);
+		AddConfigToggle(listCard, u"hide_all_chats"_q, u"Скрыть вкладку «Все чаты»"_q, u"Hide 'All Chats' folder"_q);
+
+		Exd::Md3::AddSectionLabel(content, isRu ? u"Профиль"_q : u"Profile"_q);
+		const auto profileCard = Exd::Md3::AddCard(content);
+		AddConfigToggle(profileCard, u"hide_phone"_q, u"Скрыть номер телефона"_q, u"Hide phone number"_q);
+		AddConfigToggle(profileCard, u"hide_status"_q, u"Скрыть эмодзи-статусы"_q, u"Hide emoji statuses"_q);
+
+		Exd::Md3::AddSectionLabel(content, isRu ? u"Сообщения"_q : u"Messages"_q);
+		const auto msgCard = Exd::Md3::AddCard(content);
+		AddConfigToggle(msgCard, u"hide_reactions_private"_q, u"Скрыть реакции в личных чатах"_q, u"Hide reactions in private chats"_q);
+		AddConfigToggle(msgCard, u"hide_reactions_groups"_q, u"Скрыть реакции в группах"_q, u"Hide reactions in groups"_q);
+		AddConfigToggle(msgCard, u"hide_reactions_channels"_q, u"Скрыть реакции в каналах"_q, u"Hide reactions in channels"_q);
+		AddConfigToggle(msgCard, u"hide_share_button"_q, u"Скрыть кнопку «Поделиться»"_q, u"Hide share button"_q);
+		AddConfigToggle(msgCard, u"hide_send_as"_q, u"Скрыть кнопку «Отправить от имени»"_q, u"Hide 'Send As' button"_q);
+
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
@@ -137,15 +150,24 @@ void ShowHideElementsBox(not_null<Window::SessionController*> controller) {
 void ShowMenusButtonsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"Удаление и сообщения"_q
 			: u"Delete & Message Defaults"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		AddConfigToggle(content, u"molten_delete_for_all_default"_q, u"Удалять у всех по умолчанию"_q, u"Check 'Delete for everyone' by default"_q);
-		AddConfigToggle(content, u"hide_copy_toast"_q, u"Скрыть уведомление при копировании"_q, u"Hide copy toast notification"_q);
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu ? u"Поведение по умолчанию"_q : u"Default Behavior"_q,
+			isRu ? u"Удаление сообщений и уведомления"_q : u"Message deletion and notifications"_q,
+			&st::exdIconChats);
 
+		const auto card = Exd::Md3::AddCard(content);
+		AddConfigToggle(card, u"molten_delete_for_all_default"_q, u"Удалять у всех по умолчанию"_q, u"Check 'Delete for everyone' by default"_q);
+		AddConfigToggle(card, u"hide_copy_toast"_q, u"Скрыть уведомление при копировании"_q, u"Hide copy toast notification"_q);
+
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
@@ -153,6 +175,7 @@ void ShowMenusButtonsBox(not_null<Window::SessionController*> controller) {
 void ShowWhatsNewBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"Что нового в MoltenGram Desktop"_q
 			: u"What's New in MoltenGram Desktop"_q));
@@ -160,25 +183,32 @@ void ShowWhatsNewBox(not_null<Window::SessionController*> controller) {
 
 		const auto content = box->verticalLayout();
 		const auto weakController = base::make_weak(controller);
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu ? u"Новые возможности"_q : u"New Features"_q,
+			isRu ? u"Нажмите на карточку, чтобы открыть настройку"_q : u"Tap a card to open its settings"_q,
+			&st::exdIconOther,
+			u"NEW"_q);
 
+		const auto card = Exd::Md3::AddCard(content);
 		for (const auto &entry : SettingsIndex()) {
 			if (!entry.isNew || entry.id == u"whats_new"_q) {
 				continue;
 			}
-			const auto label = u"[NEW] "_q + (isRu ? entry.titleRu : entry.titleEn);
-			const auto btn = content->add(
-				object_ptr<Ui::SettingsButton>(
-					content,
-					rpl::single(label),
-					st::settingsButtonNoIcon));
-			btn->setClickedCallback([=] {
-				box->closeBox();
-				if (const auto c = weakController.get()) {
-					OpenIndexedSetting(c, entry.id);
-				}
-			});
+			Exd::Md3::AddCardRow(
+				card,
+				isRu ? entry.titleRu : entry.titleEn,
+				QString(),
+				[=] {
+					box->closeBox();
+					if (const auto c = weakController.get()) {
+						OpenIndexedSetting(c, entry.id);
+					}
+				},
+				u"NEW"_q);
 		}
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
@@ -186,18 +216,20 @@ void ShowWhatsNewBox(not_null<Window::SessionController*> controller) {
 void ShowSettingsSearchBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"Поиск по настройкам MoltenGram"_q
 			: u"Search MoltenGram Settings"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		const auto queryField = content->add(
+		const auto searchCard = Exd::Md3::AddCard(content, 6);
+		const auto queryField = searchCard->add(
 			object_ptr<Ui::InputField>(
-				content,
+				searchCard,
 				st::defaultInputField,
 				rpl::single(isRu ? u"Введите название фишки..."_q : u"Type feature name..."_q)),
-			st::boxRowPadding);
+			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(6)));
 
 		const auto listWrap = content->add(object_ptr<Ui::VerticalLayout>(box));
 		const auto weakBox = base::make_weak(box.get());
@@ -211,6 +243,8 @@ void ShowSettingsSearchBox(not_null<Window::SessionController*> controller) {
 			}
 			weakList->clear();
 			const auto needle = queryField->getLastText().trimmed().toLower();
+			const auto card = Exd::Md3::AddCard(weakList);
+			auto any = false;
 			for (const auto &entry : SettingsIndex()) {
 				if (!needle.isEmpty()
 					&& !entry.titleEn.toLower().contains(needle)
@@ -218,21 +252,26 @@ void ShowSettingsSearchBox(not_null<Window::SessionController*> controller) {
 					&& !entry.tags.toLower().contains(needle)) {
 					continue;
 				}
-				auto label = isRu ? entry.titleRu : entry.titleEn;
-				if (entry.isNew) {
-					label = u"[NEW] "_q + label;
-				}
-				const auto btn = weakList->add(
-					object_ptr<Ui::SettingsButton>(
-						weakList,
-						rpl::single(label),
-						st::settingsButtonNoIcon));
-				btn->setClickedCallback([=] {
-					box->closeBox();
-					if (const auto c = weakController.get()) {
-						OpenIndexedSetting(c, entry.id);
-					}
-				});
+				any = true;
+				Exd::Md3::AddCardRow(
+					card,
+					isRu ? entry.titleRu : entry.titleEn,
+					QString(),
+					[=] {
+						box->closeBox();
+						if (const auto c = weakController.get()) {
+							OpenIndexedSetting(c, entry.id);
+						}
+					},
+					entry.isNew ? u"NEW"_q : QString());
+			}
+			if (!any) {
+				card->add(
+					object_ptr<Ui::FlatLabel>(
+						card,
+						rpl::single(isRu ? u"Ничего не найдено"_q : u"Nothing found"_q),
+						st::boxDividerLabel),
+					style::margins(style::ConvertScale(16), style::ConvertScale(12), style::ConvertScale(16), style::ConvertScale(12)));
 			}
 			weakList->resizeToWidth(weakBox->width());
 		};

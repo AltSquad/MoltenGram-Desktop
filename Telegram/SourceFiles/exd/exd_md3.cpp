@@ -17,6 +17,7 @@
 #include "ui/boxes/single_choice_box.h"
 #include "ui/layers/generic_box.h"
 #include "ui/painter.h"
+#include "ui/abstract_button.h"
 #include "ui/style/style_core.h"
 #include "ui/style/style_core_font.h"
 #include "ui/style/style_core_palette.h"
@@ -3203,6 +3204,276 @@ bool ShowIntroIfNeeded(not_null<Window::SessionController*> controller) {
 		box->setWidth(std::max(st::boxWidth, buttons));
 	}));
 	return true;
+}
+
+int BoxWidth() {
+	return std::max(st::boxWideWidth, style::ConvertScale(500));
+}
+
+not_null<Ui::VerticalLayout*> AddCard(
+		not_null<Ui::VerticalLayout*> container,
+		int verticalPadding) {
+	const auto vPad = style::ConvertScale(verticalPadding);
+	const auto hMargin = style::ConvertScale(12);
+	const auto card = container->add(
+		object_ptr<Ui::RpWidget>(container),
+		style::margins(hMargin, 0, hMargin, 0));
+	const auto inner = Ui::CreateChild<Ui::VerticalLayout>(card);
+
+	const auto syncSize = [=] {
+		const auto w = card->width();
+		if (w <= 0) {
+			return;
+		}
+		inner->resizeToWidth(w);
+		inner->moveToLeft(0, vPad);
+		card->resize(w, inner->height() + vPad * 2);
+	};
+	card->widthValue() | rpl::on_next([=](int) {
+		syncSize();
+	}, card->lifetime());
+	inner->heightValue() | rpl::on_next([=](int) {
+		syncSize();
+	}, inner->lifetime());
+
+	card->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(card);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto tokens = CurrentSurfaceTokens();
+		const auto rect = QRectF(card->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+		const auto radius = ShapeRadius(ShapeScale::Large);
+		PaintSquircle(p, rect, tokens.surfaceContainerLow, radius, 0.65);
+		p.setPen(QPen(tokens.outlineVariant, 1.));
+		p.setBrush(Qt::NoBrush);
+		p.drawPath(SquirclePath(rect, radius, 0.65));
+	}, card->lifetime());
+
+	return inner;
+}
+
+void AddHeroHeader(
+		not_null<Ui::VerticalLayout*> container,
+		const QString &title,
+		const QString &subtitle,
+		const style::icon *icon,
+		const QString &badge) {
+	const auto hMargin = style::ConvertScale(12);
+	const auto pad = style::ConvertScale(14);
+	const auto iconBoxSize = style::ConvertScale(40);
+	const auto gap = style::ConvertScale(12);
+	const auto titleFont = st::semiboldFont;
+	const auto subFont = st::normalFont;
+	const auto textHeight = titleFont->height
+		+ (subtitle.isEmpty() ? 0 : (style::ConvertScale(3) + subFont->height));
+	const auto height = std::max(
+		icon ? iconBoxSize : 0,
+		textHeight) + pad * 2;
+
+	const auto header = container->add(
+		object_ptr<Ui::FixedHeightWidget>(container, height),
+		style::margins(hMargin, style::ConvertScale(4), hMargin, style::ConvertScale(8)));
+
+	header->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(header);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto tokens = CurrentSurfaceTokens();
+		const auto rect = QRectF(header->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+		const auto radius = ShapeRadius(ShapeScale::Large);
+		const auto bg = anim::color(tokens.surfaceContainerHigh, tokens.primaryContainer, 0.35);
+		PaintSquircle(p, rect, bg, radius, 0.65);
+		p.setPen(QPen(tokens.outlineVariant, 1.));
+		p.setBrush(Qt::NoBrush);
+		p.drawPath(SquirclePath(rect, radius, 0.65));
+
+		auto left = pad;
+		if (icon) {
+			const auto iconRect = QRectF(
+				left,
+				(header->height() - iconBoxSize) / 2.,
+				iconBoxSize,
+				iconBoxSize);
+			PaintSquircle(p, iconRect, tokens.primaryContainer, ShapeRadius(ShapeScale::Medium), 0.65);
+			icon->paintInCenter(p, iconRect.toRect(), tokens.onPrimaryContainer);
+			left += iconBoxSize + gap;
+		}
+
+		auto right = header->width() - pad;
+		if (!badge.isEmpty()) {
+			const auto badgeFont = st::semiboldFont;
+			const auto badgePadX = style::ConvertScale(10);
+			const auto badgeH = style::ConvertScale(24);
+			const auto badgeW = badgeFont->width(badge) + badgePadX * 2;
+			const auto badgeRect = QRectF(
+				right - badgeW,
+				(header->height() - badgeH) / 2.,
+				badgeW,
+				badgeH);
+			PaintSquircle(p, badgeRect, tokens.primary, badgeH / 2., 0.65);
+			p.setFont(badgeFont);
+			p.setPen(tokens.onPrimary);
+			p.drawText(badgeRect, Qt::AlignCenter, badge);
+			right -= badgeW + gap;
+		}
+
+		const auto avail = std::max(0, right - left);
+		const auto totalTextH = titleFont->height
+			+ (subtitle.isEmpty() ? 0 : (style::ConvertScale(3) + subFont->height));
+		auto y = (header->height() - totalTextH) / 2;
+		p.setFont(titleFont);
+		p.setPen(EnsureWcagAaBody(tokens.onSurface, bg));
+		p.drawText(
+			QRect(left, y, avail, titleFont->height),
+			Qt::AlignLeft | Qt::AlignVCenter,
+			titleFont->elided(title, avail));
+		if (!subtitle.isEmpty()) {
+			y += titleFont->height + style::ConvertScale(3);
+			p.setFont(subFont);
+			p.setPen(EnsureWcagAaBody(tokens.onSurfaceVariant, bg));
+			p.drawText(
+				QRect(left, y, avail, subFont->height),
+				Qt::AlignLeft | Qt::AlignVCenter,
+				subFont->elided(subtitle, avail));
+		}
+	}, header->lifetime());
+}
+
+void AddSectionLabel(
+		not_null<Ui::VerticalLayout*> container,
+		const QString &title) {
+	container->add(
+		object_ptr<Ui::FlatLabel>(
+			container,
+			rpl::single(title),
+			st::defaultSubsectionTitle),
+		style::margins(
+			style::ConvertScale(18),
+			style::ConvertScale(10),
+			style::ConvertScale(18),
+			style::ConvertScale(4)));
+}
+
+not_null<Ui::SettingsButton*> AddCardToggle(
+		not_null<Ui::VerticalLayout*> card,
+		const QString &title,
+		bool checked,
+		Fn<void(bool)> onChanged) {
+	const auto btn = card->add(
+		object_ptr<Ui::SettingsButton>(
+			card,
+			rpl::single(title),
+			st::settingsButtonNoIcon));
+	btn->toggleOn(rpl::single(checked));
+	btn->toggledChanges(
+	) | rpl::on_next([cb = std::move(onChanged)](bool value) {
+		if (cb) {
+			cb(value);
+		}
+	}, btn->lifetime());
+	return btn;
+}
+
+not_null<Ui::AbstractButton*> AddCardRow(
+		not_null<Ui::VerticalLayout*> card,
+		const QString &title,
+		const QString &subtitle,
+		Fn<void()> onClick,
+		const QString &badgeText,
+		QColor badgeBg,
+		QColor badgeFg,
+		bool active,
+		const style::icon *icon) {
+	const auto btn = card->add(object_ptr<Ui::AbstractButton>(card));
+	const auto h = subtitle.isEmpty()
+		? style::ConvertScale(46)
+		: style::ConvertScale(58);
+	btn->resize(btn->width(), h);
+	btn->setMinimumHeight(h);
+	btn->setMaximumHeight(h);
+	btn->setClickedCallback(std::move(onClick));
+
+	btn->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(btn);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto tokens = CurrentSurfaceTokens();
+		const auto full = QRectF(btn->rect());
+		const auto inset = full.adjusted(
+			style::ConvertScale(6),
+			style::ConvertScale(2),
+			-style::ConvertScale(6),
+			-style::ConvertScale(2));
+		const auto radius = ShapeRadius(ShapeScale::Medium);
+
+		if (active) {
+			auto activeBg = tokens.primaryContainer;
+			activeBg.setAlpha(140);
+			PaintSquircle(p, inset, activeBg, radius, 0.65);
+		}
+		if (btn->isDown()) {
+			PaintStateLayer(p, inset, tokens.onSurface, StateLayer::Pressed, radius);
+		} else if (btn->isOver()) {
+			PaintStateLayer(p, inset, tokens.onSurface, StateLayer::Hover, radius);
+		}
+
+		auto left = style::ConvertScale(16);
+		if (icon) {
+			const auto iconTop = (btn->height() - icon->height()) / 2;
+			icon->paint(
+				p,
+				left,
+				iconTop,
+				btn->width(),
+				active ? tokens.primary : tokens.onSurfaceVariant);
+			left += icon->width() + style::ConvertScale(12);
+		}
+
+		auto right = btn->width() - style::ConvertScale(16);
+		if (!badgeText.isEmpty()) {
+			const auto badgeFont = st::semiboldFont;
+			const auto padX = style::ConvertScale(10);
+			const auto badgeH = style::ConvertScale(22);
+			const auto badgeW = badgeFont->width(badgeText) + padX * 2;
+			const auto badgeRect = QRectF(
+				right - badgeW,
+				(btn->height() - badgeH) / 2.,
+				badgeW,
+				badgeH);
+			const auto bg = badgeBg.isValid()
+				? badgeBg
+				: (active ? tokens.primary : tokens.secondaryContainer);
+			const auto fg = badgeFg.isValid()
+				? badgeFg
+				: (active ? tokens.onPrimary : tokens.onSecondaryContainer);
+			PaintSquircle(p, badgeRect, bg, badgeH / 2., 0.65);
+			p.setFont(badgeFont);
+			p.setPen(fg);
+			p.drawText(badgeRect, Qt::AlignCenter, badgeText);
+			right -= badgeW + style::ConvertScale(10);
+		}
+
+		const auto avail = std::max(0, right - left);
+		const auto titleFont = active ? st::semiboldFont : st::normalFont;
+		const auto subFont = st::normalFont;
+		const auto totalH = titleFont->height
+			+ (subtitle.isEmpty() ? 0 : (style::ConvertScale(2) + subFont->height));
+		auto y = (btn->height() - totalH) / 2;
+		p.setFont(titleFont);
+		p.setPen(active ? tokens.onPrimaryContainer : tokens.onSurface);
+		p.drawText(
+			QRect(left, y, avail, titleFont->height),
+			Qt::AlignLeft | Qt::AlignVCenter,
+			titleFont->elided(title, avail));
+		if (!subtitle.isEmpty()) {
+			y += titleFont->height + style::ConvertScale(2);
+			p.setFont(subFont);
+			p.setPen(tokens.onSurfaceVariant);
+			p.drawText(
+				QRect(left, y, avail, subFont->height),
+				Qt::AlignLeft | Qt::AlignVCenter,
+				subFont->elided(subtitle, avail));
+		}
+	}, btn->lifetime());
+
+	return btn;
 }
 
 } // namespace Exd::Md3

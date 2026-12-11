@@ -16,6 +16,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
+#include "exd/exd_md3.h"
+#include "ui/abstract_button.h"
 #include "ui/layers/generic_box.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
@@ -203,6 +205,7 @@ void Restart() {
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"\u0412\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0439 Tor"_q
 			: u"Built-in Tor Proxy"_q));
@@ -211,60 +214,63 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		const auto content = box->verticalLayout();
 		const auto weakController = base::make_weak(controller);
 
-		const auto toggle = content->add(
-			object_ptr<Ui::SettingsButton>(
-				content,
-				rpl::single(isRu ? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 Tor (SOCKS5)"_q : u"Enable local Tor daemon (SOCKS5)"_q),
-				st::settingsButtonNoIcon));
-		toggle->toggleOn(rpl::single(Enabled()));
-		toggle->toggledChanges(
-		) | rpl::on_next([=](bool value) {
-			Exd::Config::Instance().setBool(kKeyEnabled, value);
-			if (value) {
-				const auto ok = Start();
-				if (!ok) {
-					if (const auto c = weakController.get()) {
-						c->showToast(CurrentStatus().lastMessage);
-					}
-				}
-			} else {
-				Stop();
-			}
-		}, toggle->lifetime());
-
 		const auto st = CurrentStatus();
-		const auto diag = (st.running
-			? ((isRu ? u"\u0421\u0442\u0430\u0442\u0443\u0441: \u0437\u0430\u043F\u0443\u0449\u0435\u043D, Bootstrap "_q : u"Status: running, Bootstrap "_q)
-				+ QString::number(st.bootstrapPercent) + u"%, SOCKS5 127.0.0.1:"_q + QString::number(st.socksPort))
-			: (isRu ? u"\u0421\u0442\u0430\u0442\u0443\u0441: \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D"_q : u"Status: stopped"_q));
-		content->add(
-			object_ptr<Ui::FlatLabel>(content, rpl::single(diag), st::boxDividerLabel),
-			st::boxRowPadding);
+		const auto diag = st.running
+			? ((isRu ? u"\u0417\u0430\u043F\u0443\u0449\u0435\u043D, Bootstrap "_q : u"Running, bootstrap "_q)
+				+ QString::number(st.bootstrapPercent) + u"%  |  SOCKS5 127.0.0.1:"_q + QString::number(st.socksPort))
+			: (isRu ? u"\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D"_q : u"Stopped"_q);
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu ? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 Tor (SOCKS5)"_q : u"Local Tor Daemon (SOCKS5)"_q,
+			diag,
+			&st::exdIconOther,
+			st.running ? u"ON"_q : u"OFF"_q);
 
-		const auto binField = content->add(
+		const auto toggleCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardToggle(
+			toggleCard,
+			isRu ? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 Tor"_q : u"Enable local Tor daemon"_q,
+			Enabled(),
+			[=](bool value) {
+				Exd::Config::Instance().setBool(kKeyEnabled, value);
+				if (value) {
+					if (!Start()) {
+						if (const auto c = weakController.get()) {
+							c->showToast(CurrentStatus().lastMessage);
+						}
+					}
+				} else {
+					Stop();
+				}
+			});
+
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438"_q : u"Settings"_q);
+		const auto settingsCard = Exd::Md3::AddCard(content, 6);
+		const auto binField = settingsCard->add(
 			object_ptr<Ui::InputField>(
-				content,
+				settingsCard,
 				st::defaultInputField,
 				rpl::single(isRu ? u"\u041F\u0443\u0442\u044C \u043A \u0431\u0438\u043D\u0430\u0440\u043D\u0438\u043A\u0443 tor (\u043F\u0443\u0441\u0442\u043E = \u0430\u0432\u0442\u043E)"_q : u"Path to tor binary (empty = auto)"_q),
 				Exd::String(kKeyBinary)),
-			st::boxRowPadding);
+			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(6)));
 		binField->changes(
 		) | rpl::on_next([=] {
 			Exd::Config::Instance().setString(kKeyBinary, binField->getLastText().trimmed());
 		}, binField->lifetime());
 
-		const auto restartBtn = content->add(
-			object_ptr<Ui::SettingsButton>(
-				content,
-				rpl::single(isRu ? u"\u041F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u0446\u0435\u043F\u043E\u0447\u043A\u0443 Tor"_q : u"Restart Tor Circuit"_q),
-				st::settingsButtonNoIcon));
-		restartBtn->setClickedCallback([=] {
-			Restart();
-			if (const auto c = weakController.get()) {
-				c->showToast(CurrentStatus().lastMessage);
-			}
-		});
+		const auto actionsCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			isRu ? u"\u041F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u0446\u0435\u043F\u043E\u0447\u043A\u0443 Tor"_q : u"Restart Tor Circuit"_q,
+			isRu ? u"\u041F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u043D\u043E\u0432\u044B\u0439 \u043C\u0430\u0440\u0448\u0440\u0443\u0442"_q : u"Obtain a fresh route"_q,
+			[=] {
+				Restart();
+				if (const auto c = weakController.get()) {
+					c->showToast(CurrentStatus().lastMessage);
+				}
+			});
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }

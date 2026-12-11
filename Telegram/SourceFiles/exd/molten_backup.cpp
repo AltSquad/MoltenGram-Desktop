@@ -10,10 +10,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 #include "core/application.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "lang/lang_keys.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
+#include "ui/abstract_button.h"
 #include "ui/layers/generic_box.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
@@ -398,6 +400,7 @@ BackupResult ImportAyuDatabase(const QString &filePath) {
 void ShowBackupBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"\u0411\u044D\u043A\u0430\u043F \u0438 \u043C\u0438\u0433\u0440\u0430\u0446\u0438\u044F"_q
 			: u"Backup & Migration"_q));
@@ -406,32 +409,29 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 		const auto content = box->verticalLayout();
 		const auto weakController = base::make_weak(controller);
 
-		const auto passField = content->add(
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu ? u"\u0420\u0435\u0437\u0435\u0440\u0432\u043D\u043E\u0435 \u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435"_q : u"Encrypted Backup & Import"_q,
+			isRu ? u"\u0428\u0438\u0444\u0440\u043E\u0432\u0430\u043D\u0438\u0435 AES-256-GCM \u0438 \u043F\u0435\u0440\u0435\u043D\u043E\u0441 \u0438\u0437 exteraGram / AyuGram"_q : u"AES-256-GCM container & exteraGram / AyuGram migration"_q,
+			&st::exdIconOther,
+			u"AES-256"_q);
+
+		const auto passCard = Exd::Md3::AddCard(content, 6);
+		const auto passField = passCard->add(
 			object_ptr<Ui::InputField>(
-				content,
+				passCard,
 				st::defaultInputField,
 				rpl::single(isRu
 					? u"\u041F\u0430\u0440\u043E\u043B\u044C \u0448\u0438\u0444\u0440\u043E\u0432\u0430\u043D\u0438\u044F AES-256 (\u043D\u0435\u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E)"_q
 					: u"AES-256 encryption password (optional)"_q)),
-			st::boxRowPadding);
+			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(6)));
 
-		auto addAction = [&](const QString &ru, const QString &en, Fn<void()> cb) {
-			const auto btn = content->add(
-				object_ptr<Ui::SettingsButton>(
-					content,
-					rpl::single(isRu ? ru : en),
-					st::settingsButtonNoIcon));
-			btn->setClickedCallback(std::move(cb));
-		};
-
-		Ui::AddSkip(content, 4);
-		Ui::AddSubsectionTitle(
-			content,
-			rpl::single(isRu ? u"MoltenBackup"_q : u"MoltenBackup"_q));
-
-		addAction(
-			u"\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0431\u044D\u043A\u0430\u043F \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043A"_q,
-			u"Export MoltenGram Backup"_q,
+		Exd::Md3::AddSectionLabel(content, u"MoltenBackup"_q);
+		const auto backupCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			backupCard,
+			isRu ? u"\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0431\u044D\u043A\u0430\u043F \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043A"_q : u"Export MoltenGram Backup"_q,
+			isRu ? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043A\u043E\u043D\u0444\u0438\u0433, \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 \u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0438"_q : u"Save config, commands and plugin sources"_q,
 			[=] {
 				const auto pass = passField->getLastText();
 				const auto defaultName = pass.isEmpty()
@@ -451,11 +451,13 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 						? (isRu ? u"\u0411\u044D\u043A\u0430\u043F \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D"_q : u"Backup exported"_q)
 						: res.error);
 				}
-			});
+			},
+			u"Export"_q);
 
-		addAction(
-			u"\u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0438\u0437 \u0431\u044D\u043A\u0430\u043F\u0430"_q,
-			u"Restore MoltenGram Backup"_q,
+		Exd::Md3::AddCardRow(
+			backupCard,
+			isRu ? u"\u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0438\u0437 \u0431\u044D\u043A\u0430\u043F\u0430"_q : u"Restore MoltenGram Backup"_q,
+			isRu ? u"\u0424\u0430\u0439\u043B\u044B .molten (\u0448\u0438\u0444\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435) \u0438 .json"_q : u"Supports encrypted .molten and plain .json"_q,
 			[=] {
 				const auto path = QFileDialog::getOpenFileName(
 					nullptr,
@@ -472,18 +474,15 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 							+ QString::number(res.restoredKeys))
 						: res.error);
 				}
-			});
+			},
+			u"Restore"_q);
 
-		Ui::AddSkip(content, 4);
-		Ui::AddDivider(content);
-		Ui::AddSkip(content, 4);
-		Ui::AddSubsectionTitle(
-			content,
-			rpl::single(isRu ? u"\u041C\u0438\u0433\u0440\u0430\u0446\u0438\u044F"_q : u"Migration"_q));
-
-		addAction(
-			u"\u0418\u043C\u043F\u043E\u0440\u0442 \u0438\u0437 exteraGram (.json)"_q,
-			u"Import from exteraGram (.json)"_q,
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041C\u0438\u0433\u0440\u0430\u0446\u0438\u044F"_q : u"Migration"_q);
+		const auto migCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			migCard,
+			isRu ? u"\u0418\u043C\u043F\u043E\u0440\u0442 \u0438\u0437 exteraGram"_q : u"Import from exteraGram"_q,
+			isRu ? u"\u041F\u0435\u0440\u0435\u043D\u043E\u0441 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u044E\u0449\u0438\u0445 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u043E\u0432 \u0438\u0437 \u0431\u044D\u043A\u0430\u043F\u0430"_q : u"Map matching settings from exteraGram JSON"_q,
 			[=] {
 				const auto path = QFileDialog::getOpenFileName(
 					nullptr,
@@ -500,11 +499,13 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 							+ QString::number(res.restoredKeys))
 						: res.error);
 				}
-			});
+			},
+			u".json"_q);
 
-		addAction(
-			u"\u0418\u043C\u043F\u043E\u0440\u0442 \u0431\u0430\u0437\u044B AyuGram (.db)"_q,
-			u"Import AyuGram Database (.db)"_q,
+		Exd::Md3::AddCardRow(
+			migCard,
+			isRu ? u"\u0418\u043C\u043F\u043E\u0440\u0442 \u0431\u0430\u0437\u044B AyuGram"_q : u"Import AyuGram Database"_q,
+			isRu ? u"\u0421\u043B\u0438\u044F\u043D\u0438\u0435 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 \u0438 \u043F\u0440\u0430\u0432\u043E\u043A \u0431\u0435\u0437 \u0434\u0443\u0431\u043B\u0435\u0439"_q : u"Merge deleted messages & edit history without duplicates"_q,
 			[=] {
 				const auto path = QFileDialog::getOpenFileName(
 					nullptr,
@@ -522,8 +523,10 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 							: u"AyuGram database imported. Restart client to apply."_q)
 						: res.error);
 				}
-			});
+			},
+			u".db"_q);
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
