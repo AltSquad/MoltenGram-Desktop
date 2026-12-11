@@ -24,6 +24,12 @@
 #include "exd/molten_pillstack.h"
 #include "exd/molten_playlists.h"
 #include "exd/molten_plugin_store.h"
+#include "exd/molten_ai_extras.h"
+#include "exd/molten_badge_3d.h"
+#include "exd/molten_icon_packs.h"
+#include "exd/molten_tor.h"
+#include "exd/molten_ui_tweaks.h"
+#include "exd/molten_vosk.h"
 #include "exd/molten_profile_metadata.h"
 #include "exd/molten_qr.h"
 #include "exd/molten_songrec.h"
@@ -4700,6 +4706,60 @@ void PartMoltenOther(SectionBuilder &builder) {
 			.title = rpl::single(u"Backup & Migration"_q),
 			.icon = { &st::exdIconOther },
 			.onClick = [=] { Exd::MoltenBackup::ShowBackupBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_ai_catalog"_q,
+			.title = rpl::single(u"AI Models Catalog & Providers"_q),
+			.icon = { &st::exdIconOther },
+			.onClick = [=] { Exd::AiExtras::ShowAiCatalogBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_hide_elements"_q,
+			.title = rpl::single(u"Hide UI Elements"_q),
+			.icon = { &st::exdIconAppearance },
+			.onClick = [=] { Exd::UiTweaks::ShowHideElementsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_menus_buttons"_q,
+			.title = rpl::single(u"Menus & Profile Buttons"_q),
+			.icon = { &st::exdIconAppearance },
+			.onClick = [=] { Exd::UiTweaks::ShowMenusButtonsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_fonts_glass"_q,
+			.title = rpl::single(u"Fonts & Liquid Glass"_q),
+			.icon = { &st::exdIconAppearance },
+			.onClick = [=] { Exd::UiTweaks::ShowFontAndGlassBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_whats_new"_q,
+			.title = rpl::single(u"What's New & Settings Search"_q),
+			.icon = { &st::exdIconOther },
+			.onClick = [=] { Exd::UiTweaks::ShowSettingsSearchBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_badge_3d"_q,
+			.title = rpl::single(u"3D Supporter Badge Preview"_q),
+			.icon = { &st::exdIconAppearance },
+			.onClick = [=] { Exd::Badge3D::ShowBadgeSheet(controller, QString(), 1); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_icon_packs"_q,
+			.title = rpl::single(u"UI Icon Packs"_q),
+			.icon = { &st::exdIconAppearance },
+			.onClick = [=] { Exd::IconPacks::ShowIconPacksBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_vosk"_q,
+			.title = rpl::single(u"Offline Speech-to-Text (Vosk)"_q),
+			.icon = { &st::menuIconSoundOn },
+			.onClick = [=] { Exd::Vosk::ShowSettingsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_tor"_q,
+			.title = rpl::single(u"Built-in Tor Proxy"_q),
+			.icon = { &st::exdIconOther },
+			.onClick = [=] { Exd::Tor::ShowSettingsBox(controller); },
 		});
 		builder.addButton({
 			.id = u"exd/molten_nowplaying"_q,

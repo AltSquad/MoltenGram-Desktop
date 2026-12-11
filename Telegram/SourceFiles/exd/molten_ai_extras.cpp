@@ -1,0 +1,220 @@
+/*
+This file is part of MoltenGram Desktop,
+based on Telegram Desktop and exteraGram.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "exd/molten_ai_extras.h"
+
+#include "base/weak_ptr.h"
+#include "exd/exd_ai_chat.h"
+#include "exd/exd_config.h"
+#include "lang/lang_keys.h"
+#include "styles/style_boxes.h"
+#include "styles/style_layers.h"
+#include "styles/style_settings.h"
+#include "ui/layers/generic_box.h"
+#include "ui/vertical_list.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/labels.h"
+#include "ui/wrap/vertical_layout.h"
+#include "window/window_session_controller.h"
+
+#include <QtCore/QRegularExpression>
+
+namespace Exd::AiExtras {
+namespace {
+
+const auto kKeyFilterReasoning = u"ai_chat_filter_reasoning"_q;
+const auto kKeyCustomUrl = u"ai_chat_custom_url"_q;
+const auto kKeyCustomModel = u"ai_chat_custom_model"_q;
+
+[[nodiscard]] bool IsRuLocale() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+}
+
+} // namespace
+
+std::vector<ProviderPreset> ProviderPresets() {
+	return {
+		{
+			.id = u"gemini"_q,
+			.title = u"Google Gemini (gemini-2.5-flash)"_q,
+			.baseUrl = u"https://generativelanguage.googleapis.com/v1beta/openai/"_q,
+			.defaultModel = u"gemini-2.5-flash"_q,
+			.requiresKey = true,
+		},
+		{
+			.id = u"perplexity"_q,
+			.title = u"Perplexity Web Search (sonar-pro)"_q,
+			.baseUrl = u"https://api.perplexity.ai/"_q,
+			.defaultModel = u"sonar-pro"_q,
+			.requiresKey = true,
+		},
+		{
+			.id = u"openrouter"_q,
+			.title = u"OpenRouter (deepseek/deepseek-r1)"_q,
+			.baseUrl = u"https://openrouter.ai/api/v1/"_q,
+			.defaultModel = u"deepseek/deepseek-r1"_q,
+			.requiresKey = true,
+		},
+		{
+			.id = u"openai"_q,
+			.title = u"OpenAI (gpt-4o-mini)"_q,
+			.baseUrl = u"https://api.openai.com/v1/"_q,
+			.defaultModel = u"gpt-4o-mini"_q,
+			.requiresKey = true,
+		},
+		{
+			.id = u"ollama"_q,
+			.title = u"Ollama Local (localhost:11434)"_q,
+			.baseUrl = u"http://127.0.0.1:11434/v1/"_q,
+			.defaultModel = u"qwen2.5:7b"_q,
+			.requiresKey = false,
+		},
+		{
+			.id = u"lmstudio"_q,
+			.title = u"LM Studio Local (localhost:1234)"_q,
+			.baseUrl = u"http://127.0.0.1:1234/v1/"_q,
+			.defaultModel = u"local-model"_q,
+			.requiresKey = false,
+		},
+	};
+}
+
+FilteredResponse FilterReasoning(const QString &raw) {
+	static const QRegularExpression thinkRe(
+		u"<think>([\\s\\S]*?)</think>"_q,
+		QRegularExpression::CaseInsensitiveOption);
+	QStringList thoughts;
+	auto cleaned = raw;
+	auto it = thinkRe.globalMatch(raw);
+	while (it.hasNext()) {
+		const auto m = it.next();
+		const auto t = m.captured(1).trimmed();
+		if (!t.isEmpty()) {
+			thoughts.push_back(t);
+		}
+	}
+	cleaned.remove(thinkRe);
+	// Handle unclosed streaming <think> tag
+	const auto openIdx = cleaned.indexOf(u"<think>"_q, 0, Qt::CaseInsensitive);
+	if (openIdx >= 0) {
+		const auto tail = cleaned.mid(openIdx + 7).trimmed();
+		if (!tail.isEmpty()) {
+			thoughts.push_back(tail);
+		}
+		cleaned = cleaned.left(openIdx);
+	}
+	return {
+		.reasoning = thoughts.join(u"\n\n"_q),
+		.answer = cleaned.trimmed(),
+	};
+}
+
+bool FilterReasoningEnabled() {
+	return Exd::Bool(kKeyFilterReasoning);
+}
+
+void ApplyProviderPreset(const ProviderPreset &preset) {
+	auto &cfg = Exd::Config::Instance();
+	if (preset.id == u"gemini"_q) {
+		cfg.setInt(u"ai_chat_llm_provider"_q, 0);
+	} else {
+		cfg.setInt(u"ai_chat_llm_provider"_q, 1);
+		cfg.setString(kKeyCustomUrl, preset.baseUrl);
+		cfg.setString(kKeyCustomModel, preset.defaultModel);
+	}
+	cfg.saveNow();
+}
+
+void RunQuickAction(
+		not_null<Window::SessionController*> controller,
+		const QString &instruction,
+		const QString &inputText) {
+	const auto prompt = instruction + u"\n\n"_q + inputText;
+	Exd::ShowAiChat(controller);
+	Exd::AiChatSend(controller, prompt);
+}
+
+void ShowAiCatalogBox(not_null<Window::SessionController*> controller) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto isRu = IsRuLocale();
+		box->setTitle(rpl::single(isRu
+			? u"\u041A\u0430\u0442\u0430\u043B\u043E\u0433 \u0418\u0418-\u043C\u043E\u0434\u0435\u043B\u0435\u0439 \u0438 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u043E\u0432"_q
+			: u"AI Models Catalog & Providers"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+
+		const auto content = box->verticalLayout();
+		const auto weakController = base::make_weak(controller);
+
+		const auto filterToggle = content->add(
+			object_ptr<Ui::SettingsButton>(
+				content,
+				rpl::single(isRu
+					? u"\u0424\u0438\u043B\u044C\u0442\u0440\u043E\u0432\u0430\u0442\u044C \u0431\u043B\u043E\u043A\u0438 <think> (\u0440\u0430\u0441\u0441\u0443\u0436\u0434\u0435\u043D\u0438\u044F)"_q
+					: u"Filter <think> reasoning blocks"_q),
+				st::settingsButtonNoIcon));
+		filterToggle->toggleOn(rpl::single(FilterReasoningEnabled()));
+		filterToggle->toggledChanges(
+		) | rpl::on_next([=](bool value) {
+			Exd::Config::Instance().setBool(kKeyFilterReasoning, value);
+		}, filterToggle->lifetime());
+
+		Ui::AddSkip(content, 4);
+		Ui::AddDivider(content);
+		Ui::AddSkip(content, 4);
+
+		Ui::AddSubsectionTitle(
+			content,
+			rpl::single(isRu ? u"\u041F\u0440\u0435\u0441\u0435\u0442\u044B \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u043E\u0432"_q : u"Provider Presets"_q));
+
+		for (const auto &preset : ProviderPresets()) {
+			const auto btn = content->add(
+				object_ptr<Ui::SettingsButton>(
+					content,
+					rpl::single(preset.title),
+					st::settingsButtonNoIcon));
+			btn->setClickedCallback([=] {
+				ApplyProviderPreset(preset);
+				if (const auto c = weakController.get()) {
+					c->showToast((isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440: "_q : u"Active provider: "_q)
+						+ preset.title);
+				}
+			});
+		}
+
+		Ui::AddSkip(content, 4);
+		Ui::AddDivider(content);
+		Ui::AddSkip(content, 4);
+
+		const auto openChatBtn = content->add(
+			object_ptr<Ui::SettingsButton>(
+				content,
+				rpl::single(isRu ? u"\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0418\u0418-\u0447\u0430\u0442"_q : u"Open AI Chat"_q),
+				st::settingsButtonNoIcon));
+		openChatBtn->setClickedCallback([=] {
+			box->closeBox();
+			if (const auto c = weakController.get()) {
+				Exd::ShowAiChat(c);
+			}
+		});
+
+		const auto keyBtn = content->add(
+			object_ptr<Ui::SettingsButton>(
+				content,
+				rpl::single(isRu ? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C API-\u043A\u043B\u044E\u0447"_q : u"Configure API Key"_q),
+				st::settingsButtonNoIcon));
+		keyBtn->setClickedCallback([=] {
+			if (const auto c = weakController.get()) {
+				Exd::ShowKeyBox(c);
+			}
+		});
+
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
+} // namespace Exd::AiExtras

@@ -2239,6 +2239,18 @@ PRIVATE
     exd/molten_songrec.h
     exd/molten_url_cleaner.cpp
     exd/molten_url_cleaner.h
+    exd/molten_ai_extras.cpp
+    exd/molten_ai_extras.h
+    exd/molten_badge_3d.cpp
+    exd/molten_badge_3d.h
+    exd/molten_icon_packs.cpp
+    exd/molten_icon_packs.h
+    exd/molten_tor.cpp
+    exd/molten_tor.h
+    exd/molten_ui_tweaks.cpp
+    exd/molten_ui_tweaks.h
+    exd/molten_vosk.cpp
+    exd/molten_vosk.h
     exd/molten_voice_changer.cpp
     exd/molten_voice_changer.h
     exd/exd_badges.cpp

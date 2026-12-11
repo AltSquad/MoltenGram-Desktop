@@ -1,0 +1,227 @@
+/*
+This file is part of MoltenGram Desktop,
+based on Telegram Desktop and exteraGram.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "exd/molten_tor.h"
+
+#include "base/weak_ptr.h"
+#include "exd/exd_config.h"
+#include "lang/lang_keys.h"
+#include "styles/style_boxes.h"
+#include "styles/style_layers.h"
+#include "styles/style_settings.h"
+#include "ui/layers/generic_box.h"
+#include "ui/vertical_list.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/labels.h"
+#include "ui/wrap/vertical_layout.h"
+#include "window/window_session_controller.h"
+
+#include <QtCore/QCoreApplication>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QProcess>
+#include <QtCore/QRegularExpression>
+#include <QtCore/QStandardPaths>
+
+namespace Exd::Tor {
+namespace {
+
+const auto kKeyEnabled = u"molten_tor_enabled"_q;
+const auto kKeyBinary = u"molten_tor_binary"_q;
+const auto kKeyPort = u"molten_tor_port"_q;
+
+struct TorState {
+	QProcess *process = nullptr;
+	Status status;
+};
+
+[[nodiscard]] TorState &State() {
+	static auto state = TorState();
+	return state;
+}
+
+[[nodiscard]] bool IsRuLocale() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+}
+
+[[nodiscard]] QString TorDataDir() {
+	return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+		+ u"/molten_tor"_q;
+}
+
+[[nodiscard]] QString ResolveTorBinary() {
+	const auto custom = Exd::String(kKeyBinary).trimmed();
+	if (!custom.isEmpty() && QFile::exists(custom)) {
+		return custom;
+	}
+#ifdef Q_OS_WIN
+	const auto bundled = QCoreApplication::applicationDirPath() + u"/tor/tor.exe"_q;
+	if (QFile::exists(bundled)) {
+		return bundled;
+	}
+	return u"tor.exe"_q;
+#else
+	const auto bundled = QCoreApplication::applicationDirPath() + u"/tor/tor"_q;
+	if (QFile::exists(bundled)) {
+		return bundled;
+	}
+	return u"tor"_q;
+#endif
+}
+
+} // namespace
+
+bool Enabled() {
+	return Exd::Bool(kKeyEnabled);
+}
+
+Status CurrentStatus() {
+	return State().status;
+}
+
+bool Start() {
+	auto &st = State();
+	if (st.process && st.process->state() != QProcess::NotRunning) {
+		return true;
+	}
+	const auto dataDir = TorDataDir();
+	QDir().mkpath(dataDir);
+	const auto port = std::clamp(Exd::Int(kKeyPort), 1024, 65000);
+	st.status.socksPort = (port > 0) ? port : 9055;
+	st.status.bootstrapPercent = 0;
+	st.status.lastMessage = u"Starting Tor..."_q;
+
+	if (!st.process) {
+		st.process = new QProcess(QCoreApplication::instance());
+		QObject::connect(st.process, &QProcess::readyReadStandardOutput, st.process, [=] {
+			auto &s = State();
+			const auto out = QString::fromUtf8(s.process->readAllStandardOutput());
+			static const QRegularExpression bsRe(u"Bootstrapped (\\d+)%"_q);
+			auto it = bsRe.globalMatch(out);
+			while (it.hasNext()) {
+				const auto m = it.next();
+				s.status.bootstrapPercent = m.captured(1).toInt();
+			}
+			const auto lines = out.split('\n', Qt::SkipEmptyParts);
+			if (!lines.isEmpty()) {
+				s.status.lastMessage = lines.last().trimmed();
+			}
+		});
+		QObject::connect(
+			st.process,
+			QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+			st.process,
+			[=](int, QProcess::ExitStatus) {
+				auto &s = State();
+				s.status.running = false;
+				s.status.bootstrapPercent = 0;
+			});
+	}
+
+	const QStringList args = {
+		u"--SocksPort"_q, QString::number(st.status.socksPort),
+		u"--DataDirectory"_q, dataDir,
+	};
+	st.process->start(ResolveTorBinary(), args);
+	if (!st.process->waitForStarted(2000)) {
+		st.status.running = false;
+		st.status.lastMessage = u"Failed to start tor binary (install tor or set path)"_q;
+		return false;
+	}
+	st.status.running = true;
+	return true;
+}
+
+void Stop() {
+	auto &st = State();
+	if (st.process && st.process->state() != QProcess::NotRunning) {
+		st.process->terminate();
+		if (!st.process->waitForFinished(1500)) {
+			st.process->kill();
+		}
+	}
+	st.status.running = false;
+	st.status.bootstrapPercent = 0;
+	st.status.lastMessage = u"Stopped"_q;
+}
+
+void Restart() {
+	Stop();
+	Start();
+}
+
+void ShowSettingsBox(not_null<Window::SessionController*> controller) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto isRu = IsRuLocale();
+		box->setTitle(rpl::single(isRu
+			? u"\u0412\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0439 Tor"_q
+			: u"Built-in Tor Proxy"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+
+		const auto content = box->verticalLayout();
+		const auto weakController = base::make_weak(controller);
+
+		const auto toggle = content->add(
+			object_ptr<Ui::SettingsButton>(
+				content,
+				rpl::single(isRu ? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 Tor (SOCKS5)"_q : u"Enable local Tor daemon (SOCKS5)"_q),
+				st::settingsButtonNoIcon));
+		toggle->toggleOn(rpl::single(Enabled()));
+		toggle->toggledChanges(
+		) | rpl::on_next([=](bool value) {
+			Exd::Config::Instance().setBool(kKeyEnabled, value);
+			if (value) {
+				const auto ok = Start();
+				if (!ok) {
+					if (const auto c = weakController.get()) {
+						c->showToast(CurrentStatus().lastMessage);
+					}
+				}
+			} else {
+				Stop();
+			}
+		}, toggle->lifetime());
+
+		const auto st = CurrentStatus();
+		const auto diag = (st.running
+			? ((isRu ? u"\u0421\u0442\u0430\u0442\u0443\u0441: \u0437\u0430\u043F\u0443\u0449\u0435\u043D, Bootstrap "_q : u"Status: running, Bootstrap "_q)
+				+ QString::number(st.bootstrapPercent) + u"%, SOCKS5 127.0.0.1:"_q + QString::number(st.socksPort))
+			: (isRu ? u"\u0421\u0442\u0430\u0442\u0443\u0441: \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D"_q : u"Status: stopped"_q));
+		content->add(
+			object_ptr<Ui::FlatLabel>(content, rpl::single(diag), st::boxDividerLabel),
+			st::boxRowPadding);
+
+		const auto binField = content->add(
+			object_ptr<Ui::InputField>(
+				content,
+				st::defaultInputField,
+				rpl::single(isRu ? u"\u041F\u0443\u0442\u044C \u043A \u0431\u0438\u043D\u0430\u0440\u043D\u0438\u043A\u0443 tor (\u043F\u0443\u0441\u0442\u043E = \u0430\u0432\u0442\u043E)"_q : u"Path to tor binary (empty = auto)"_q),
+				Exd::String(kKeyBinary)),
+			st::boxRowPadding);
+		binField->changes(
+		) | rpl::on_next([=] {
+			Exd::Config::Instance().setString(kKeyBinary, binField->getLastText().trimmed());
+		}, binField->lifetime());
+
+		const auto restartBtn = content->add(
+			object_ptr<Ui::SettingsButton>(
+				content,
+				rpl::single(isRu ? u"\u041F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u0446\u0435\u043F\u043E\u0447\u043A\u0443 Tor"_q : u"Restart Tor Circuit"_q),
+				st::settingsButtonNoIcon));
+		restartBtn->setClickedCallback([=] {
+			Restart();
+			if (const auto c = weakController.get()) {
+				c->showToast(CurrentStatus().lastMessage);
+			}
+		});
+
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
+} // namespace Exd::Tor
