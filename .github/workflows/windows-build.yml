@@ -200,12 +200,13 @@ jobs:
           if ($env:GITHUB_EVENT_NAME -eq 'release') { $packageVersion = $env:GITHUB_REF_NAME.TrimStart('v') }
 
           # Ensure tgws is staged in release python directory
-          $tgwsSource = Join-Path $env:GITHUB_WORKSPACE 'Telegram\SourceFiles\extera\tgws'
-          $tgwsDest = Join-Path $release 'python\tgws'
-          if (Test-Path $tgwsSource) {
-            New-Item -ItemType Directory -Path $tgwsDest -Force | Out-Null
-            Copy-Item "$tgwsSource\*" $tgwsDest -Recurse -Force
+          $tgwsSource = Join-Path $env:GITHUB_WORKSPACE 'Telegram\SourceFiles\exd\tgws'
+          if (-not (Test-Path $tgwsSource)) {
+            throw "tgws source directory not found at $tgwsSource"
           }
+          $tgwsDest = Join-Path $release 'python\tgws'
+          New-Item -ItemType Directory -Path $tgwsDest -Force | Out-Null
+          Copy-Item "$tgwsSource\*" $tgwsDest -Recurse -Force
 
           # Install Python 3.11 plugin runtime deps into python\Lib\site-packages
           # (matches extera_plugins.cpp Q_OS_WIN PyConfig module_search_paths)
