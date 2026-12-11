@@ -2207,6 +2207,8 @@ PRIVATE
     exd/exd_ws_proxy.h
     exd/molten_avatar_shapes.cpp
     exd/molten_avatar_shapes.h
+    exd/molten_backup.cpp
+    exd/molten_backup.h
     exd/molten_bot_sync.cpp
     exd/molten_bot_sync.h
     exd/molten_chat_extras.cpp

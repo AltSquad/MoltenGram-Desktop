@@ -14,6 +14,7 @@
 #include "exd/exd_app_icon.h"
 #include "exd/exd_md3.h"
 #include "exd/molten_avatar_shapes.h"
+#include "exd/molten_backup.h"
 #include "exd/molten_bot_sync.h"
 #include "exd/molten_chat_extras.h"
 #include "exd/molten_custom_commands.h"
@@ -4693,6 +4694,12 @@ void PartMoltenOther(SectionBuilder &builder) {
 			.title = rpl::single(u"Plugin Store & Repositories"_q),
 			.icon = { &st::exdIconOther },
 			.onClick = [=] { Exd::PluginStore::ShowStoreBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_backup"_q,
+			.title = rpl::single(u"Backup & Migration"_q),
+			.icon = { &st::exdIconOther },
+			.onClick = [=] { Exd::MoltenBackup::ShowBackupBox(controller); },
 		});
 		builder.addButton({
 			.id = u"exd/molten_nowplaying"_q,
