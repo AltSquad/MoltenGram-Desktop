@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'release' || github.event.release.tag_name != 'deps-cache'
     runs-on: windows-latest
     timeout-minutes: 360
     steps:
@@ -18,6 +19,11 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+
+      - name: Compute ThirdParty cache key
+        shell: pwsh
+        run: |
+          "WIN_LIBS_KEY=win-libs-${{ hashFiles('Telegram/build/prepare/prepare.py', 'Telegram/build/prepare/win.bat') }}" >> $env:GITHUB_ENV
 
       - name: Configure Pagefile
         uses: al-cheb/configure-pagefile-action@a3b6ebd6b634da88790d9c58d4b37a7f4a7b8708 # v1.4
@@ -38,18 +44,61 @@ jobs:
         shell: cmd
         run: mklink /J "%GITHUB_WORKSPACE%\..\tdesktop" "%GITHUB_WORKSPACE%"
 
-      - name: Restore ThirdParty libraries
+      - name: Restore ThirdParty libraries from deps-cache release
+        id: release_libs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $key = $env:WIN_LIBS_KEY
+          $tmp = Join-Path $env:RUNNER_TEMP "deps-restore"
+          $parent = Split-Path $env:GITHUB_WORKSPACE
+          New-Item -ItemType Directory -Force $tmp | Out-Null
+
+          gh release download deps-cache --repo "$env:GITHUB_REPOSITORY" --pattern "$key.7z.*" --pattern "$key.sha256" --dir "$tmp" 2>$null
+          $firstPart = Join-Path $tmp "$key.7z.001"
+          $shaFile = Join-Path $tmp "$key.sha256"
+          if ((Test-Path $firstPart) -and (Test-Path $shaFile)) {
+            $ok = $true
+            foreach ($line in Get-Content $shaFile) {
+              if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') {
+                $expected = $Matches[1].ToLower()
+                $file = Join-Path $tmp $Matches[2].Trim()
+                if (-not (Test-Path $file)) { $ok = $false; break }
+                $actual = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+                if ($actual -ne $expected) {
+                  Write-Warning "SHA256 mismatch for $($Matches[2]): expected $expected, got $actual"
+                  $ok = $false
+                  break
+                }
+              }
+            }
+            if ($ok) {
+              Write-Host "Verified $key from deps-cache release, extracting..."
+              & 7z x "$firstPart" "-o$parent" -y -mmt=on
+              if ($LASTEXITCODE -eq 0 -and (Test-Path "$parent\Libraries") -and (Test-Path "$parent\ThirdParty")) {
+                "hit=true" >> $env:GITHUB_OUTPUT
+                Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+                exit 0
+              }
+            }
+          }
+          Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+          "hit=false" >> $env:GITHUB_OUTPUT
+
+      - name: Restore ThirdParty libraries (fallback legacy cache)
+        if: steps.release_libs.outputs.hit != 'true'
         id: libs
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ github.workspace }}\cached_libs
-          key: win-libs-${{ hashFiles('Telegram/build/prepare/prepare.py', 'Telegram/build/prepare/win.bat') }}
+          key: ${{ env.WIN_LIBS_KEY }}
           restore-keys: |
-            win-libs-${{ hashFiles('Telegram/build/prepare/prepare.py', 'Telegram/build/prepare/win.bat') }}-
+            ${{ env.WIN_LIBS_KEY }}-
             win-libs-
 
       - name: Place restored ThirdParty libraries
-        if: steps.libs.outputs.cache-hit != ''
+        if: steps.release_libs.outputs.hit != 'true' && steps.libs.outputs.cache-hit != ''
         shell: pwsh
         run: |
           $parent = Split-Path $env:GITHUB_WORKSPACE
@@ -89,6 +138,7 @@ jobs:
           "VCVARS64=$vsPath\VC\Auxiliary\Build\vcvars64.bat" >> $env:GITHUB_ENV
 
       - name: Build ThirdParty libraries
+        if: steps.release_libs.outputs.hit != 'true' && steps.libs.outputs.cache-hit != 'true'
         id: build_libs
         shell: cmd
         env:
@@ -103,43 +153,42 @@ jobs:
             call Telegram\build\prepare\win.bat silent || exit /b 1
           )
 
-      - name: Stage ThirdParty libraries for cache
-        if: always() && !cancelled() && steps.libs.outputs.cache-hit != 'true' && (steps.build_libs.outcome == 'success' || steps.build_libs.outcome == 'failure')
+      - name: Publish ThirdParty libraries to deps-cache release
+        if: steps.release_libs.outputs.hit != 'true' && (steps.libs.outputs.cache-hit == 'true' || steps.build_libs.outcome == 'success')
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $key = $env:WIN_LIBS_KEY
           $parent = Split-Path $env:GITHUB_WORKSPACE
-          $cacheDir = Join-Path $env:GITHUB_WORKSPACE "cached_libs"
-          if (Test-Path $cacheDir) { Remove-Item $cacheDir -Recurse -Force }
-          New-Item -ItemType Directory -Force $cacheDir | Out-Null
-          if (Test-Path "$parent\Libraries") {
-            Copy-Item "$parent\Libraries" "$cacheDir\Libraries" -Recurse -Force
+          $stage = Join-Path $env:RUNNER_TEMP "deps-upload"
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Force $stage | Out-Null
+
+          $archiveBase = Join-Path $stage "$key.7z"
+          & 7z a -t7z -mx=3 -mmt=on -v1800m "$archiveBase" "$parent\Libraries" "$parent\ThirdParty"
+          if ($LASTEXITCODE -ne 0) { throw "7z packaging of ThirdParty libraries failed" }
+
+          $parts = Get-ChildItem $stage -Filter "$key.7z.*" | Sort-Object Name
+          $shaLines = foreach ($p in $parts) {
+            "$((Get-FileHash -Algorithm SHA256 $p.FullName).Hash.ToLower())  $($p.Name)"
           }
-          if (Test-Path "$parent\ThirdParty") {
-            Copy-Item "$parent\ThirdParty" "$cacheDir\ThirdParty" -Recurse -Force
+          $shaFile = Join-Path $stage "$key.sha256"
+          $shaLines | Set-Content -Path $shaFile -Encoding ascii
+
+          gh release view deps-cache --repo "$env:GITHUB_REPOSITORY" 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create deps-cache --repo "$env:GITHUB_REPOSITORY" `
+              --prerelease --latest=false `
+              --title "Build Dependencies Cache" `
+              --notes "Automated ThirdParty library caches for Windows and macOS CI builds."
           }
 
-      - name: Save complete ThirdParty libraries
-        if: steps.libs.outputs.cache-hit != 'true' && steps.build_libs.outcome == 'success'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ${{ github.workspace }}\cached_libs
-          key: ${{ steps.libs.outputs.cache-primary-key }}
+          $uploadFiles = @($parts.FullName) + @($shaFile)
+          gh release upload deps-cache --repo "$env:GITHUB_REPOSITORY" @uploadFiles --clobber
+          if ($LASTEXITCODE -ne 0) { Write-Warning "Failed to upload deps-cache assets (non-fatal)" }
 
-      - name: Save partial ThirdParty libraries
-        if: always() && !cancelled() && steps.libs.outputs.cache-hit != 'true' && (steps.build_libs.outcome == 'failure')
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ${{ github.workspace }}\cached_libs
-          key: ${{ steps.libs.outputs.cache-primary-key }}-${{ github.run_id }}
-
-      - name: Clean staged ThirdParty cache copy
-        if: always()
-        shell: pwsh
-        run: |
-          $cacheDir = Join-Path $env:GITHUB_WORKSPACE "cached_libs"
-          if (Test-Path $cacheDir) {
-            Remove-Item $cacheDir -Recurse -Force
-          }
+          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
           Get-PSDrive D | Format-Table Name, @{N='UsedGB';E={[math]::Round($_.Used/1GB,2)}}, @{N='FreeGB';E={[math]::Round($_.Free/1GB,2)}} -AutoSize
 
       # Plugin engine links against an embedded Python 3.11, expected at
@@ -184,9 +233,9 @@ jobs:
           call configure.bat x64 %CREDS% -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON || exit /b 1
           cd ..\out || exit /b 1
           if exist Telegram.slnx (
-            msbuild Telegram.slnx /t:Telegram /p:Configuration=Release /m:1 /p:CL_MPCount=2 || exit /b 1
+            msbuild Telegram.slnx /t:Telegram /p:Configuration=Release /m:1 /p:CL_MPCount=4 || exit /b 1
           ) else (
-            msbuild Telegram.sln /t:Telegram /p:Configuration=Release /m:1 /p:CL_MPCount=2 || exit /b 1
+            msbuild Telegram.sln /t:Telegram /p:Configuration=Release /m:1 /p:CL_MPCount=4 || exit /b 1
           )
 
       - name: Package

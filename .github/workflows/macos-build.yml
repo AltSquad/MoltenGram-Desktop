@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'release' || github.event.release.tag_name != 'deps-cache'
     strategy:
       fail-fast: false
       matrix:
@@ -34,6 +35,10 @@ jobs:
           submodules: recursive
           path: tdesktop
 
+      - name: Compute ThirdParty cache key
+        run: |
+          echo "MAC_LIBS_KEY=mac-libs-${{ matrix.name }}-${{ hashFiles('tdesktop/Telegram/build/prepare/prepare.py', 'tdesktop/Telegram/build/prepare/mac.sh') }}" >> "$GITHUB_ENV"
+
       - name: Select Xcode
         run: sudo xcode-select -s "$(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -1)"
 
@@ -52,7 +57,7 @@ jobs:
           HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
         run: |
           MISSING=()
-          for pkg in automake libtool cmake wget pkg-config gnu-tar ninja nasm; do
+          for pkg in automake libtool cmake wget pkg-config gnu-tar ninja nasm zstd; do
             if ! brew list --formula "$pkg" >/dev/null 2>&1; then
               if [ "$pkg" = "pkg-config" ] && brew list --formula pkgconf >/dev/null 2>&1; then
                 continue
@@ -68,19 +73,46 @@ jobs:
           fi
           python3 -m pip install --disable-pip-version-check meson
 
-      - name: Restore ThirdParty libraries
+      - name: Restore ThirdParty libraries from deps-cache release
+        id: release_libs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TMP_DIR="${RUNNER_TEMP}/deps-restore"
+          rm -rf "$TMP_DIR"
+          mkdir -p "$TMP_DIR"
+          if gh release download deps-cache --repo "$GITHUB_REPOSITORY" \
+              --pattern "${MAC_LIBS_KEY}.tar.zst.part-*" \
+              --pattern "${MAC_LIBS_KEY}.sha256" \
+              --dir "$TMP_DIR" 2>/dev/null; then
+            if [ -f "${TMP_DIR}/${MAC_LIBS_KEY}.sha256" ] && (cd "$TMP_DIR" && shasum -a 256 -c "${MAC_LIBS_KEY}.sha256"); then
+              echo "Verified ${MAC_LIBS_KEY} from deps-cache release, extracting..."
+              cat "${TMP_DIR}/${MAC_LIBS_KEY}.tar.zst.part-"* | zstd -d -T0 | gtar -xf - -C "$GITHUB_WORKSPACE"
+              if [ -d "${GITHUB_WORKSPACE}/Libraries" ] && [ -d "${GITHUB_WORKSPACE}/ThirdParty" ]; then
+                echo "hit=true" >> "$GITHUB_OUTPUT"
+                rm -rf "$TMP_DIR"
+                exit 0
+              fi
+            fi
+          fi
+          rm -rf "$TMP_DIR"
+          echo "hit=false" >> "$GITHUB_OUTPUT"
+
+      - name: Restore ThirdParty libraries (fallback legacy cache)
+        if: steps.release_libs.outputs.hit != 'true'
         id: libs
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ${{ github.workspace }}/Libraries
             ${{ github.workspace }}/ThirdParty
-          key: mac-libs-${{ matrix.name }}-${{ hashFiles('tdesktop/Telegram/build/prepare/prepare.py', 'tdesktop/Telegram/build/prepare/mac.sh') }}
+          key: ${{ env.MAC_LIBS_KEY }}
           restore-keys: |
-            mac-libs-${{ matrix.name }}-${{ hashFiles('tdesktop/Telegram/build/prepare/prepare.py', 'tdesktop/Telegram/build/prepare/mac.sh') }}-
+            ${{ env.MAC_LIBS_KEY }}-
             mac-libs-${{ matrix.name }}-
 
       - name: Build ThirdParty libraries
+        if: steps.release_libs.outputs.hit != 'true' && steps.libs.outputs.cache-hit != 'true'
         id: build_libs
         timeout-minutes: 300
         env:
@@ -98,23 +130,30 @@ jobs:
           done
           exit 1
 
-      - name: Save complete ThirdParty libraries
-        if: steps.libs.outputs.cache-hit != 'true' && steps.build_libs.outcome == 'success'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ${{ github.workspace }}/Libraries
-            ${{ github.workspace }}/ThirdParty
-          key: ${{ steps.libs.outputs.cache-primary-key }}
+      - name: Publish ThirdParty libraries to deps-cache release
+        if: steps.release_libs.outputs.hit != 'true' && (steps.libs.outputs.cache-hit == 'true' || steps.build_libs.outcome == 'success')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          STAGE="${RUNNER_TEMP}/deps-upload"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          gtar -cf - -C "$GITHUB_WORKSPACE" Libraries ThirdParty \
+            | zstd -T0 -6 \
+            | split -b 1800m - "${STAGE}/${MAC_LIBS_KEY}.tar.zst.part-"
+          (cd "$STAGE" && shasum -a 256 "${MAC_LIBS_KEY}.tar.zst.part-"* > "${MAC_LIBS_KEY}.sha256")
 
-      - name: Save partial ThirdParty libraries
-        if: always() && !cancelled() && steps.libs.outputs.cache-hit != 'true' && steps.build_libs.outcome == 'failure'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ${{ github.workspace }}/Libraries
-            ${{ github.workspace }}/ThirdParty
-          key: ${{ steps.libs.outputs.cache-primary-key }}-${{ github.run_id }}
+          if ! gh release view deps-cache --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create deps-cache --repo "$GITHUB_REPOSITORY" \
+              --prerelease --latest=false \
+              --title "Build Dependencies Cache" \
+              --notes "Automated ThirdParty library caches for Windows and macOS CI builds." || true
+          fi
+
+          gh release upload deps-cache --repo "$GITHUB_REPOSITORY" \
+            "${STAGE}/${MAC_LIBS_KEY}.tar.zst.part-"* "${STAGE}/${MAC_LIBS_KEY}.sha256" --clobber \
+            || echo "Warning: failed to upload macOS deps-cache assets (non-fatal)"
+          rm -rf "$STAGE"
 
       - name: Patch nullability annotations
         run: python3 tdesktop/.github/patches/fix_owt_nullability.py

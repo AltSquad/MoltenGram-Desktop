@@ -7,9 +7,11 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   linux:
+    if: github.event_name != 'release' || github.event.release.tag_name != 'deps-cache'
     name: Rocky Linux 8
     runs-on: ubuntu-latest
 
@@ -40,26 +42,26 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      - name: Libraries cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ${{ runner.temp }}/.buildx-cache
-          key: ${{ runner.os }}-libs-${{ hashFiles('Telegram/build/docker/centos_env/**') }}
-          restore-keys: ${{ runner.os }}-libs-
+      - name: Compute GHCR image cache reference
+        run: |
+          REPO_LOWER="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          echo "GHCR_CACHE_REF=ghcr.io/${REPO_LOWER}/centos-env:buildcache" >> "$GITHUB_ENV"
 
-      - name: Libraries
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Libraries (Docker image with GHCR BuildKit cache)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: Telegram/build/docker/centos_env
           load: true
           tags: ${{ env.IMAGE_TAG }}
-          cache-from: type=local,src=${{ runner.temp }}/.buildx-cache
-          cache-to: type=local,dest=${{ runner.temp }}/.buildx-cache-new,mode=max
-
-      - name: Move cache
-        run: |
-          rm -rf ${{ runner.temp }}/.buildx-cache
-          mv ${{ runner.temp }}/.buildx-cache-new ${{ runner.temp }}/.buildx-cache
+          cache-from: type=registry,ref=${{ env.GHCR_CACHE_REF }}
+          cache-to: type=registry,ref=${{ env.GHCR_CACHE_REF }},mode=max
 
       - name: Compiler cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -89,6 +91,8 @@ jobs:
             -v "$PWD:/usr/src/tdesktop" \
             -v "${{ runner.temp }}/ccache:/var/cache/ccache" \
             -e CCACHE_DIR=/var/cache/ccache \
+            -e CCACHE_MAXSIZE=2G \
+            -e CCACHE_COMPRESS=1 \
             -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime \
             -e CONFIG=Release \
             -e CREDS_ARGS="$CREDS_ARGS" \
