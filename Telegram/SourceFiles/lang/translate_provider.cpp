@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "history/history_item.h"
+#include "lang/translate_molten_provider.h"
 #include "lang/translate_mtproto_provider.h"
 #include "lang/translate_url_provider.h"
 #include "exd/exd_config.h"
@@ -34,7 +35,21 @@ namespace Ui {
 
 std::unique_ptr<TranslateProvider> CreateTranslateProvider(
 		not_null<Main::Session*> session) {
-	if (Exd::Int(u"translate_provider"_q) == 1) {
+	if (const auto molten = Exd::Int(u"translate_provider"_q);
+		molten >= 2 && molten <= 4) {
+		// Provider indices are fixed by the settings combo:
+		// 0 = Telegram, 1 = Google, 2 = DeepL, 3 = Yandex, 4 = LLM.
+		const auto kind = (molten == 2)
+			? MoltenTranslateProviderKind::DeepL
+			: (molten == 3)
+			? MoltenTranslateProviderKind::Yandex
+			: MoltenTranslateProviderKind::OpenAICompatible;
+		if (auto provider = CreateMoltenTranslateProvider(kind)) {
+			return provider;
+		}
+		// Missing key / bad URL: fall through to the built-in providers
+		// instead of failing every translation.
+	} else if (molten == 1) {
 		return CreateUrlTranslateProvider(u"https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=%t&dt=t&q=%q"_q);
 	}
 	const auto urlTemplate = OptionTranslateUrlTemplate.value();
