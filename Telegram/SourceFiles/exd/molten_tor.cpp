@@ -8,7 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/molten_tor.h"
 
 #include "base/weak_ptr.h"
+#include "core/application.h"
+#include "core/core_settings.h"
 #include "exd/exd_config.h"
+#include "mtproto/mtproto_proxy_data.h"
 #include "lang/lang_keys.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
@@ -38,6 +41,8 @@ const auto kKeyPort = u"molten_tor_port"_q;
 struct TorState {
 	QProcess *process = nullptr;
 	Status status;
+	MTP::ProxyData proxy;
+	bool proxyApplied = false;
 };
 
 [[nodiscard]] TorState &State() {
@@ -74,6 +79,41 @@ struct TorState {
 #endif
 }
 
+[[nodiscard]] bool IsOurTorProxy(const MTP::ProxyData &p, int port) {
+	return p.type == MTP::ProxyData::Type::Socks5
+		&& p.host == u"127.0.0.1"_q
+		&& int(p.port) == port;
+}
+
+void ApplyTorProxy(int port) {
+	if (!Core::IsAppLaunched() || Core::Quitting()) {
+		return;
+	}
+	auto &st = State();
+	st.proxy = MTP::ProxyData();
+	st.proxy.type = MTP::ProxyData::Type::Socks5;
+	st.proxy.host = u"127.0.0.1"_q;
+	st.proxy.port = uint32(port);
+	Core::App().setCurrentProxy(
+		st.proxy,
+		MTP::ProxyData::Settings::Enabled);
+	st.proxyApplied = true;
+}
+
+void DisableTorProxy() {
+	if (!Core::IsAppLaunched() || Core::Quitting()) {
+		return;
+	}
+	auto &st = State();
+	const auto &settings = Core::App().settings().proxy();
+	if (settings.isEnabled() && IsOurTorProxy(settings.selected(), st.status.socksPort)) {
+		Core::App().setCurrentProxy(
+			settings.selected(),
+			MTP::ProxyData::Settings::Disabled);
+	}
+	st.proxyApplied = false;
+}
+
 } // namespace
 
 bool Enabled() {
@@ -107,6 +147,9 @@ bool Start() {
 				const auto m = it.next();
 				s.status.bootstrapPercent = m.captured(1).toInt();
 			}
+			if (s.status.bootstrapPercent >= 100 && !s.proxyApplied && Enabled()) {
+				ApplyTorProxy(s.status.socksPort);
+			}
 			const auto lines = out.split('\n', Qt::SkipEmptyParts);
 			if (!lines.isEmpty()) {
 				s.status.lastMessage = lines.last().trimmed();
@@ -120,6 +163,7 @@ bool Start() {
 				auto &s = State();
 				s.status.running = false;
 				s.status.bootstrapPercent = 0;
+				DisableTorProxy();
 			});
 	}
 
@@ -145,6 +189,7 @@ void Stop() {
 			st.process->kill();
 		}
 	}
+	DisableTorProxy();
 	st.status.running = false;
 	st.status.bootstrapPercent = 0;
 	st.status.lastMessage = u"Stopped"_q;

@@ -11,10 +11,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_config.h"
 #include "exd/molten_ai_extras.h"
 #include "exd/molten_backup.h"
+#include "exd/molten_badge_3d.h"
 #include "exd/molten_custom_commands.h"
+#include "exd/molten_icon_packs.h"
 #include "exd/molten_inline_math.h"
 #include "exd/molten_pillstack.h"
 #include "exd/molten_plugin_store.h"
+#include "exd/molten_tor.h"
+#include "exd/molten_vosk.h"
 #include "lang/lang_keys.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
@@ -28,9 +32,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include <QtCore/QPointer>
-#include <QtGui/QFont>
-#include <QtGui/QFontDatabase>
-#include <QtWidgets/QApplication>
 
 namespace Exd::UiTweaks {
 namespace {
@@ -72,10 +73,16 @@ void OpenIndexedSetting(
 		ShowHideElementsBox(controller);
 	} else if (id == u"menus_buttons"_q) {
 		ShowMenusButtonsBox(controller);
-	} else if (id == u"fonts_glass"_q) {
-		ShowFontAndGlassBox(controller);
 	} else if (id == u"whats_new"_q) {
 		ShowWhatsNewBox(controller);
+	} else if (id == u"badge_3d"_q) {
+		Exd::Badge3D::ShowBadgeSheet(controller, u"MoltenGram"_q, 1);
+	} else if (id == u"icon_packs"_q) {
+		Exd::IconPacks::ShowIconPacksBox(controller);
+	} else if (id == u"vosk"_q) {
+		Exd::Vosk::ShowSettingsBox(controller);
+	} else if (id == u"tor"_q) {
+		Exd::Tor::ShowSettingsBox(controller);
 	} else if (id == u"pillstack"_q) {
 		Exd::PillStack::ShowSettingsBox(controller);
 	} else if (id == u"custom_commands"_q) {
@@ -87,42 +94,41 @@ void OpenIndexedSetting(
 
 std::vector<SettingIndexEntry> SettingsIndex() {
 	return {
-		{ u"inline_math"_q, u"Inline Math & Converters"_q, u"\u0418\u043D\u043B\u0430\u0439\u043D-\u0432\u044B\u0447\u0438\u0441\u043B\u0435\u043D\u0438\u044F"_q, u"math calc currency unit timezone = "_q, true },
-		{ u"plugin_store"_q, u"Plugin Store & Repositories"_q, u"\u041C\u0430\u0433\u0430\u0437\u0438\u043D \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432 \u0438 \u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0438"_q, u"plugins store repo channels risk guard"_q, true },
-		{ u"backup"_q, u"Backup & Migration"_q, u"\u0411\u044D\u043A\u0430\u043F \u0438 \u043C\u0438\u0433\u0440\u0430\u0446\u0438\u044F"_q, u"backup export import aes exteragram ayugram db"_q, true },
-		{ u"ai_catalog"_q, u"AI Models Catalog & Providers"_q, u"\u041A\u0430\u0442\u0430\u043B\u043E\u0433 \u0418\u0418-\u043C\u043E\u0434\u0435\u043B\u0435\u0439"_q, u"ai gemini perplexity openrouter ollama think reasoning"_q, true },
-		{ u"hide_elements"_q, u"Hide UI Elements"_q, u"\u0421\u043A\u0440\u044B\u0442\u0438\u0435 \u044D\u043B\u0435\u043C\u0435\u043D\u0442\u043E\u0432 \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u0430"_q, u"hide stories gifts reactions promo archive"_q, true },
-		{ u"menus_buttons"_q, u"Menus & Profile Buttons"_q, u"\u041C\u0435\u043D\u044E \u0438 \u043A\u043D\u043E\u043F\u043A\u0438 \u043F\u0440\u043E\u0444\u0438\u043B\u044F"_q, u"menu text style color delete profile call video"_q, true },
-		{ u"fonts_glass"_q, u"Fonts & Liquid Glass"_q, u"\u0428\u0440\u0438\u0444\u0442\u044B \u0438 Liquid Glass"_q, u"font typography blur glass scrim theme"_q, true },
-		{ u"whats_new"_q, u"What's New in MoltenGram"_q, u"\u0427\u0442\u043E \u043D\u043E\u0432\u043E\u0433\u043E \u0432 MoltenGram"_q, u"changelog release notes news"_q, true },
-		{ u"pillstack"_q, u"PillStack Status Bar"_q, u"PillStack \u043F\u0430\u043D\u0435\u043B\u044C"_q, u"ping speed ram weather rates"_q, false },
-		{ u"custom_commands"_q, u"Custom Commands"_q, u"\u041A\u0430\u0441\u0442\u043E\u043C\u043D\u044B\u0435 \u043A\u043E\u043C\u0430\u043D\u0434\u044B"_q, u"commands autocomplete prefix"_q, false },
+		{ u"inline_math"_q, u"Inline Math & Converters"_q, u"Инлайн-вычисления"_q, u"math calc currency unit timezone ="_q, true },
+		{ u"plugin_store"_q, u"Plugin Store & Repositories"_q, u"Магазин плагинов и репозитории"_q, u"plugins store repo channels risk guard"_q, true },
+		{ u"backup"_q, u"Backup & Migration"_q, u"Бэкап и миграция"_q, u"backup export import aes exteragram ayugram db"_q, true },
+		{ u"ai_catalog"_q, u"AI Models Catalog & Providers"_q, u"Каталог ИИ-моделей"_q, u"ai gemini perplexity openrouter ollama think reasoning"_q, true },
+		{ u"hide_elements"_q, u"Hide UI Elements"_q, u"Скрытие элементов интерфейса"_q, u"hide stories archive reactions share phone status"_q, true },
+		{ u"menus_buttons"_q, u"Delete & Message Defaults"_q, u"Удаление и поведение сообщений"_q, u"delete revoke everyone toast send as"_q, true },
+		{ u"badge_3d"_q, u"3D Badge Viewer"_q, u"3D-просмотр бейджа"_q, u"badge 3d engraving supporter"_q, true },
+		{ u"icon_packs"_q, u"Custom SVG Icon Packs"_q, u"Кастомные SVG-иконпаки"_q, u"icons svg pack theme"_q, true },
+		{ u"vosk"_q, u"Offline Speech-to-Text (Vosk)"_q, u"Оффлайн-расшифровка (Vosk)"_q, u"vosk voice stt transcribe offline"_q, true },
+		{ u"tor"_q, u"Built-in Tor Proxy"_q, u"Встроенный Tor-прокси"_q, u"tor socks5 proxy onion privacy"_q, true },
+		{ u"whats_new"_q, u"What's New in MoltenGram"_q, u"Что нового в MoltenGram"_q, u"changelog release notes news"_q, true },
+		{ u"pillstack"_q, u"PillStack Status Bar"_q, u"PillStack панель"_q, u"ping speed ram weather rates"_q, false },
+		{ u"custom_commands"_q, u"Custom Commands"_q, u"Кастомные команды"_q, u"commands autocomplete prefix"_q, false },
 	};
-}
-
-bool LiquidGlassEnabled() {
-	return Exd::Bool(u"molten_liquid_glass"_q);
-}
-
-QString CustomFontFamily() {
-	return Exd::String(u"molten_custom_font"_q).trimmed();
 }
 
 void ShowHideElementsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
 		box->setTitle(rpl::single(isRu
-			? u"\u0421\u043A\u0440\u044B\u0442\u0438\u0435 \u044D\u043B\u0435\u043C\u0435\u043D\u0442\u043E\u0432"_q
+			? u"Скрытие элементов"_q
 			: u"Hide UI Elements"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		AddConfigToggle(content, u"hide_stories"_q, u"\u0421\u043A\u0440\u044B\u0442\u044C \u0438\u0441\u0442\u043E\u0440\u0438\u0438"_q, u"Hide Stories"_q);
-		AddConfigToggle(content, u"molten_hide_gifts_button"_q, u"\u0421\u043A\u0440\u044B\u0442\u044C \u043A\u043D\u043E\u043F\u043A\u0443 \u043F\u043E\u0434\u0430\u0440\u043A\u043E\u0432"_q, u"Hide Gift button in compose bar"_q);
-		AddConfigToggle(content, u"molten_hide_promo_banners"_q, u"\u0421\u043A\u0440\u044B\u0442\u044C \u043F\u0440\u043E\u043C\u043E-\u0431\u0430\u043D\u043D\u0435\u0440\u044B"_q, u"Hide promo banners"_q);
-		AddConfigToggle(content, u"molten_hide_quick_reactions"_q, u"\u0421\u043A\u0440\u044B\u0442\u044C \u0431\u044B\u0441\u0442\u0440\u044B\u0435 \u0440\u0435\u0430\u043A\u0446\u0438\u0438"_q, u"Hide quick reaction bar"_q);
-		AddConfigToggle(content, u"molten_hide_bot_commands_btn"_q, u"\u0421\u043A\u0440\u044B\u0442\u044C \u043A\u043D\u043E\u043F\u043A\u0443 \u043C\u0435\u043D\u044E \u0431\u043E\u0442\u0430"_q, u"Hide bot menu button"_q);
-		AddConfigToggle(content, u"molten_hide_archive_row"_q, u"\u0421\u043A\u0440\u044B\u0442\u044C \u0430\u0440\u0445\u0438\u0432 \u0432 \u0441\u043F\u0438\u0441\u043A\u0435 \u0447\u0430\u0442\u043E\u0432"_q, u"Hide archive row in chat list"_q);
+		AddConfigToggle(content, u"hide_stories"_q, u"Скрыть истории"_q, u"Hide Stories"_q);
+		AddConfigToggle(content, u"hide_archive"_q, u"Скрыть архив в списке чатов"_q, u"Hide Archive in chat list"_q);
+		AddConfigToggle(content, u"hide_all_chats"_q, u"Скрыть вкладку «Все чаты»"_q, u"Hide 'All Chats' folder"_q);
+		AddConfigToggle(content, u"hide_phone"_q, u"Скрыть номер телефона"_q, u"Hide phone number"_q);
+		AddConfigToggle(content, u"hide_status"_q, u"Скрыть эмодзи-статусы"_q, u"Hide emoji statuses"_q);
+		AddConfigToggle(content, u"hide_reactions_private"_q, u"Скрыть реакции в личных чатах"_q, u"Hide reactions in private chats"_q);
+		AddConfigToggle(content, u"hide_reactions_groups"_q, u"Скрыть реакции в группах"_q, u"Hide reactions in groups"_q);
+		AddConfigToggle(content, u"hide_reactions_channels"_q, u"Скрыть реакции в каналах"_q, u"Hide reactions in channels"_q);
+		AddConfigToggle(content, u"hide_share_button"_q, u"Скрыть кнопку «Поделиться»"_q, u"Hide share button"_q);
+		AddConfigToggle(content, u"hide_send_as"_q, u"Скрыть кнопку «Отправить от имени»"_q, u"Hide 'Send As' button"_q);
 
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
@@ -132,75 +138,15 @@ void ShowMenusButtonsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
 		box->setTitle(rpl::single(isRu
-			? u"\u041C\u0435\u043D\u044E \u0438 \u043A\u043D\u043E\u043F\u043A\u0438"_q
-			: u"Menus & Profile Buttons"_q));
+			? u"Удаление и сообщения"_q
+			: u"Delete & Message Defaults"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Ui::AddSubsectionTitle(content, rpl::single(isRu ? u"\u041A\u043D\u043E\u043F\u043A\u0438 \u043F\u0440\u043E\u0444\u0438\u043B\u044F"_q : u"Profile Action Buttons"_q));
-		AddConfigToggle(content, u"molten_profile_btn_call"_q, u"\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u043A\u043D\u043E\u043F\u043A\u0443 \u0437\u0432\u043E\u043D\u043A\u0430"_q, u"Show Call button"_q);
-		AddConfigToggle(content, u"molten_profile_btn_video"_q, u"\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u043A\u043D\u043E\u043F\u043A\u0443 \u0432\u0438\u0434\u0435\u043E\u0437\u0432\u043E\u043D\u043A\u0430"_q, u"Show Video Call button"_q);
-		AddConfigToggle(content, u"molten_profile_btn_search"_q, u"\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u043A\u043D\u043E\u043F\u043A\u0443 \u043F\u043E\u0438\u0441\u043A\u0430"_q, u"Show Search button"_q);
-
-		Ui::AddSkip(content, 4);
-		Ui::AddDivider(content);
-		Ui::AddSkip(content, 4);
-		Ui::AddSubsectionTitle(content, rpl::single(isRu ? u"\u041C\u0435\u043D\u044E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 \u0438 \u0441\u0442\u0438\u043B\u0435\u0439"_q : u"Text Styles & Delete Defaults"_q));
-		AddConfigToggle(content, u"molten_text_style_color"_q, u"\u041F\u0443\u043D\u043A\u0442 \u0446\u0432\u0435\u0442\u0430 \u0432 \u043C\u0435\u043D\u044E \u0444\u043E\u0440\u043C\u0430\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u044F"_q, u"Show color item in text style menu"_q);
-		AddConfigToggle(content, u"molten_delete_for_all_default"_q, u"\u0423\u0434\u0430\u043B\u044F\u0442\u044C \u0443 \u0432\u0441\u0435\u0445 \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E"_q, u"Check 'Delete for everyone' by default"_q);
+		AddConfigToggle(content, u"molten_delete_for_all_default"_q, u"Удалять у всех по умолчанию"_q, u"Check 'Delete for everyone' by default"_q);
+		AddConfigToggle(content, u"hide_copy_toast"_q, u"Скрыть уведомление при копировании"_q, u"Hide copy toast notification"_q);
 
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
-	}));
-}
-
-void ShowFontAndGlassBox(not_null<Window::SessionController*> controller) {
-	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		const auto isRu = IsRuLocale();
-		box->setTitle(rpl::single(isRu
-			? u"\u0428\u0440\u0438\u0444\u0442\u044B \u0438 Liquid Glass"_q
-			: u"Fonts & Liquid Glass"_q));
-		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
-
-		const auto content = box->verticalLayout();
-		AddConfigToggle(
-			content,
-			u"molten_liquid_glass"_q,
-			u"\u042D\u0444\u0444\u0435\u043A\u0442 Liquid Glass \u0434\u043B\u044F \u0448\u0430\u043F\u043E\u043A \u0438 \u043F\u0430\u043D\u0435\u043B\u0435\u0439"_q,
-			u"Enable Liquid Glass headers & scrim"_q);
-
-		Ui::AddSkip(content, 4);
-		Ui::AddDivider(content);
-		Ui::AddSkip(content, 4);
-		Ui::AddSubsectionTitle(content, rpl::single(isRu ? u"\u041A\u0430\u0441\u0442\u043E\u043C\u043D\u044B\u0439 \u0448\u0440\u0438\u0444\u0442"_q : u"Custom Font Family"_q));
-
-		const auto fontField = content->add(
-			object_ptr<Ui::InputField>(
-				content,
-				st::defaultInputField,
-				rpl::single(isRu
-					? u"\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0448\u0440\u0438\u0444\u0442\u0430 (\u043D\u0430\u043F\u0440. Inter, Google Sans, \u043F\u0443\u0441\u0442\u043E = \u0441\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0439)"_q
-					: u"Font family (e.g. Inter, Google Sans; empty = default)"_q),
-				CustomFontFamily()),
-			st::boxRowPadding);
-
-		const auto weakController = base::make_weak(controller);
-		box->addButton(tr::lng_settings_save(), [=] {
-			const auto fam = fontField->getLastText().trimmed();
-			Exd::Config::Instance().setString(u"molten_custom_font"_q, fam);
-			Exd::Config::Instance().saveNow();
-			if (!fam.isEmpty() && QApplication::instance()) {
-				auto f = QApplication::font();
-				f.setFamily(fam);
-				QApplication::setFont(f);
-			}
-			box->closeBox();
-			if (const auto c = weakController.get()) {
-				c->showToast(isRu
-					? u"\u0428\u0440\u0438\u0444\u0442 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D (\u043F\u043E\u043B\u043D\u043E\u0435 \u043F\u0440\u0438\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u043F\u043E\u0441\u043B\u0435 \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u043A\u0430)"_q
-					: u"Font saved (restart for full effect)"_q);
-			}
-		});
-		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 	}));
 }
 
@@ -208,7 +154,7 @@ void ShowWhatsNewBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
 		box->setTitle(rpl::single(isRu
-			? u"\u0427\u0442\u043E \u043D\u043E\u0432\u043E\u0433\u043E \u0432 MoltenGram Desktop"_q
+			? u"Что нового в MoltenGram Desktop"_q
 			: u"What's New in MoltenGram Desktop"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
@@ -241,7 +187,7 @@ void ShowSettingsSearchBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
 		box->setTitle(rpl::single(isRu
-			? u"\u041F\u043E\u0438\u0441\u043A \u043F\u043E \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430\u043C MoltenGram"_q
+			? u"Поиск по настройкам MoltenGram"_q
 			: u"Search MoltenGram Settings"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
@@ -250,7 +196,7 @@ void ShowSettingsSearchBox(not_null<Window::SessionController*> controller) {
 			object_ptr<Ui::InputField>(
 				content,
 				st::defaultInputField,
-				rpl::single(isRu ? u"\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0444\u0438\u0448\u043A\u0438..."_q : u"Type feature name..."_q)),
+				rpl::single(isRu ? u"Введите название фишки..."_q : u"Type feature name..."_q)),
 			st::boxRowPadding);
 
 		const auto listWrap = content->add(object_ptr<Ui::VerticalLayout>(box));
@@ -263,9 +209,7 @@ void ShowSettingsSearchBox(not_null<Window::SessionController*> controller) {
 			if (!weakBox || !weakList) {
 				return;
 			}
-			while (weakList->count() > 0) {
-				delete weakList->widgetAt(0);
-			}
+			weakList->clear();
 			const auto needle = queryField->getLastText().trimmed().toLower();
 			for (const auto &entry : SettingsIndex()) {
 				if (!needle.isEmpty()

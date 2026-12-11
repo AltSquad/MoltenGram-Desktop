@@ -193,7 +193,8 @@ void DeleteMessagesBox::prepare() {
 			} else if (auto revoke = revokeText(peer)) {
 				const auto &settings = Core::App().settings();
 				const auto revokeByDefault
-					= !settings.rememberedDeleteMessageOnlyForYou();
+					= Exd::Bool(u"molten_delete_for_all_default"_q)
+						|| !settings.rememberedDeleteMessageOnlyForYou();
 				_revoke.create(
 					this,
 					revoke->checkbox,

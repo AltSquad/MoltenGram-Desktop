@@ -926,8 +926,10 @@ QString RuleTitle(const QString &rule) {
 }
 
 QStringList Categories(const Report &report) {
+	const auto ru = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 	QStringList cats;
-	auto addCat = [&](const QString &name) {
+	auto addCat = [&](const QString &ruName, const QString &enName) {
+		const auto &name = ru ? ruName : enName;
 		if (!cats.contains(name)) {
 			cats.push_back(name);
 		}
@@ -937,29 +939,36 @@ QStringList Categories(const Report &report) {
 			continue;
 		}
 		const auto r = finding.rule.toUpper();
-		if (r.contains(u"EXEC"_q) || r.contains(u"OBFUSCATION"_q) || r.contains(u"LOADER"_q)
-			|| r.contains(u"EVAL"_q) || r.contains(u"PAYLOAD"_q) || r.contains(u"BINARY"_q)) {
-			addCat(u"Code"_q);
+		if (r.contains(u"EXEC"_q) || r.contains(u"COMPIL"_q) || r.contains(u"OBFUSCAT"_q)
+			|| r.contains(u"ENTROPY"_q) || r.contains(u"LOADER"_q) || r.contains(u"EVAL"_q)
+			|| r.contains(u"PAYLOAD"_q) || r.contains(u"SIGNATURE"_q) || r.contains(u"LLM_MALICIOUS"_q)
+			|| r.contains(u"AI_DIRECTED"_q)) {
+			addCat(u"Код"_q, u"Code"_q);
 		}
-		if (r.contains(u"MESSAGE"_q) || r.contains(u"CHAT"_q) || r.contains(u"SESSION"_q) || r.contains(u"ACCOUNT"_q)) {
-			addCat(u"Messages"_q);
+		if (r.contains(u"MESSAGE"_q) || r.contains(u"CHAT"_q) || r.contains(u"SESSION"_q)
+			|| r.contains(u"ACCOUNT"_q) || r.contains(u"2FA"_q) || r.contains(u"INTERCEPT"_q)) {
+			addCat(u"Сообщения"_q, u"Messages"_q);
 		}
 		if (r.contains(u"NET"_q) || r.contains(u"HTTP"_q) || r.contains(u"IP"_q)
-			|| r.contains(u"SOCKET"_q) || r.contains(u"REMOTE"_q) || r.contains(u"WEBHOOK"_q)) {
-			addCat(u"Network"_q);
+			|| r.contains(u"SOCKET"_q) || r.contains(u"REMOTE"_q) || r.contains(u"WEBHOOK"_q)
+			|| r.contains(u"EXFILTRATION"_q) || r.contains(u"C2"_q) || r.contains(u"BOT_TOKEN"_q)) {
+			addCat(u"Сеть"_q, u"Network"_q);
 		}
-		if (r.contains(u"FILE"_q) || r.contains(u"FS"_q) || r.contains(u"PATH"_q) || r.contains(u"DROPPER"_q)) {
-			addCat(u"Files"_q);
+		if (r.contains(u"FILE"_q) || r.contains(u"FS"_q) || r.contains(u"PATH"_q)
+			|| r.contains(u"DROPPER"_q) || r.contains(u"STORAGE"_q) || r.contains(u"DATABASE"_q)) {
+			addCat(u"Файлы"_q, u"Files"_q);
 		}
-		if (r.contains(u"SYSTEM"_q) || r.contains(u"PROCESS"_q) || r.contains(u"NATIVE"_q) || r.contains(u"DEVICE"_q)) {
-			addCat(u"Device"_q);
+		if (r.contains(u"SYSTEM"_q) || r.contains(u"PROCESS"_q) || r.contains(u"NATIVE"_q)
+			|| r.contains(u"DEVICE"_q) || r.contains(u"PROGRAM"_q) || r.contains(u"CLIPBOARD"_q)
+			|| r.contains(u"PRIVILEGED"_q)) {
+			addCat(u"Устройство"_q, u"Device"_q);
 		}
 		if (r.contains(u"SANDBOX"_q) || r.contains(u"APP"_q) || r.contains(u"HOOK"_q)) {
-			addCat(u"App"_q);
+			addCat(u"Приложение"_q, u"App"_q);
 		}
 	}
 	if (!report.endpoints.isEmpty()) {
-		addCat(u"Network"_q);
+		addCat(u"Сеть"_q, u"Network"_q);
 	}
 	return cats;
 }
@@ -968,7 +977,9 @@ QString Summary(const Report &report) {
 	auto lines = QStringList();
 	const auto cats = Categories(report);
 	if (!cats.isEmpty()) {
-		lines.push_back(u"Categories: "_q + cats.join(u", "_q));
+		const auto ru = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		lines.push_back((ru ? u"Категории: "_q : u"Categories: "_q)
+			+ cats.join(u", "_q));
 	}
 	auto seen = QStringList();
 	for (const auto &finding : report.findings) {

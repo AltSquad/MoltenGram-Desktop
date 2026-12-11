@@ -27,12 +27,9 @@ struct SettingIndexEntry {
 };
 
 [[nodiscard]] std::vector<SettingIndexEntry> SettingsIndex();
-[[nodiscard]] bool LiquidGlassEnabled();
-[[nodiscard]] QString CustomFontFamily();
 
 void ShowHideElementsBox(not_null<Window::SessionController*> controller);
 void ShowMenusButtonsBox(not_null<Window::SessionController*> controller);
-void ShowFontAndGlassBox(not_null<Window::SessionController*> controller);
 void ShowWhatsNewBox(not_null<Window::SessionController*> controller);
 void ShowSettingsSearchBox(not_null<Window::SessionController*> controller);
 

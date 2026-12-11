@@ -306,7 +306,7 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
     sdk_root = absolute(os.path.dirname(os.path.abspath(__file__)))
     runtime_root = parent(sdk_root)
     executable = sys.executable or ""
-    if executable and (win or _sw(_lower(os.path.basename(executable)), ("telegram", "exdesktop"))):
+    if executable and (win or _sw(_lower(os.path.basename(executable)), ("telegram", "exdesktop", "moltengram"))):
         app_root = absolute(os.path.dirname(executable))
     else:
         app_root = parent(runtime_root)
@@ -365,6 +365,7 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
         "metamask", "trust wallet", "ledger live", "keepass", "1password", "bitwarden",
         "microsoft\\credentials", "microsoft\\protect", "microsoft\\vault", "steam\\config",
         "filezilla", "winscp", "putty", "openvpn", "wireguard", "keychains", ".netrc", ".git-credentials",
+        "ayudata.db", "molten_backup", ".mltn", "molten_tor",
     )
     user_roots = tuple(r for r in (
         absolute(os.path.join(home, "Desktop")), absolute(os.path.join(home, "Downloads")),
@@ -374,7 +375,7 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
     ) if r and home)
     blocked_suffixes = (".pyd", ".so", ".dll", ".dylib", ".exe", ".com", ".scr", ".bat", ".cmd", ".ps1",
                         ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi", ".msc", ".lnk", ".pif",
-                        ".hta", ".cpl", ".reg", ".sh", ".command", ".app", ".pth")
+                        ".hta", ".cpl", ".reg", ".sh", ".command", ".app", ".pth", ".pyw")
     source_exts = (".plugin", ".py", ".pyc", ".elyx", ".eaf", ".zip")
     sealed = {"nt", "posix", "_thread", "_uuid", "winreg", "_winreg", "_winapi", "msvcrt", "_overlapped",
               "pwd", "grp", "cffi", "_cffi_backend", "_imp", "PIL._imaging", "_socket",
@@ -1317,14 +1318,46 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
             if _sw(text_db, "file:"):
                 target = text_db[5:]
                 cut = _find(target, "?")
+                query_part = ""
                 if cut >= 0:
-                    if "mode=memory" in target[cut:]:
-                        return None
+                    query_part = target[cut + 1:]
                     target = target[:cut]
+                mode_val = None
+                if query_part:
+                    for pair in _split(query_part, "&"):
+                        eq = _find(pair, "=")
+                        if eq > 0 and _lower(pair[:eq]) == "mode":
+                            mode_val = _lower(pair[eq + 1:])
+                if mode_val == "memory":
+                    return None
                 if _sw(target, "///"):
-                    target = target[3:]
+                    target = target[3:] if win else target[2:]
                 elif _sw(target, "//"):
-                    target = target[2:]
+                    rest_uri = target[2:]
+                    slash = _find(rest_uri, "/")
+                    if slash < 0:
+                        return "exDesktop sandbox: invalid database URI"
+                    authority = _lower(rest_uri[:slash])
+                    if authority not in ("", "localhost"):
+                        return "exDesktop sandbox: remote database URI is blocked"
+                    target = rest_uri[slash + 1:] if win else rest_uri[slash:]
+                # Percent-decode URI path so %2f / %2e cannot bypass path checks
+                if "%" in target:
+                    decoded = []
+                    idx = 0
+                    tlen = _len(target)
+                    while idx < tlen:
+                        ch = target[idx]
+                        if ch == "%" and idx + 2 < tlen:
+                            try:
+                                _append(decoded, chr(_int(target[idx + 1:idx + 3], 16)))
+                                idx += 3
+                                continue
+                            except _Err:
+                                pass
+                        _append(decoded, ch)
+                        idx += 1
+                    target = _join("", decoded)
                 if target in ("", ":memory:"):
                     return None
                 text_db = target

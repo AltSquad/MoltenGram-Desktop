@@ -4,6 +4,7 @@
 #include "exd/exd_config.h"
 #include "base/unixtime.h"
 #include "exd/exd_ai_chat_section.h"
+#include "exd/molten_ai_extras.h"
 #include "settings.h"
 #include <QtCore/QFile>
 #include "lang/lang_keys.h"
@@ -479,6 +480,12 @@ bool AiChatSend(
 	Request([=](QString answer, bool ok) {
 		Chat().waiting = false;
 		Chat().partial = QString();
+		if (ok && Exd::AiExtras::FilterReasoningEnabled()) {
+			const auto filtered = Exd::AiExtras::FilterReasoning(answer);
+			if (!filtered.answer.isEmpty()) {
+				answer = filtered.answer;
+			}
+		}
 		Chat().history.push_back({
 			.error = !ok,
 			.text = (!ok && CustomProvider() && !answer.isEmpty())
@@ -492,6 +499,10 @@ bool AiChatSend(
 		SaveHistory();
 		Updates().fire({});
 	}, [=](QString partial) {
+		if (Exd::AiExtras::FilterReasoningEnabled()) {
+			const auto filtered = Exd::AiExtras::FilterReasoning(partial);
+			partial = filtered.answer;
+		}
 		Chat().partial = partial;
 		Updates().fire({});
 	});

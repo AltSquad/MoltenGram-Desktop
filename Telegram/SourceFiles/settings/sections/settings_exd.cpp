@@ -4721,15 +4721,9 @@ void PartMoltenOther(SectionBuilder &builder) {
 		});
 		builder.addButton({
 			.id = u"exd/molten_menus_buttons"_q,
-			.title = rpl::single(u"Menus & Profile Buttons"_q),
+			.title = rpl::single(u"Delete & Message Defaults"_q),
 			.icon = { &st::exdIconAppearance },
 			.onClick = [=] { Exd::UiTweaks::ShowMenusButtonsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_fonts_glass"_q,
-			.title = rpl::single(u"Fonts & Liquid Glass"_q),
-			.icon = { &st::exdIconAppearance },
-			.onClick = [=] { Exd::UiTweaks::ShowFontAndGlassBox(controller); },
 		});
 		builder.addButton({
 			.id = u"exd/molten_whats_new"_q,
@@ -4744,8 +4738,8 @@ void PartMoltenOther(SectionBuilder &builder) {
 			.onClick = [=] { Exd::Badge3D::ShowBadgeSheet(controller, QString(), 1); },
 		});
 		builder.addButton({
-			.id = u"exd/molten_icon_packs"_q,
-			.title = rpl::single(u"UI Icon Packs"_q),
+			.id = u"exd/molten_custom_icon_packs"_q,
+			.title = rpl::single(u"Custom SVG Icon Packs"_q),
 			.icon = { &st::exdIconAppearance },
 			.onClick = [=] { Exd::IconPacks::ShowIconPacksBox(controller); },
 		});

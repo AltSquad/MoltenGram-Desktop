@@ -28,8 +28,9 @@ namespace Exd::AiExtras {
 namespace {
 
 const auto kKeyFilterReasoning = u"ai_chat_filter_reasoning"_q;
-const auto kKeyCustomUrl = u"ai_chat_custom_url"_q;
-const auto kKeyCustomModel = u"ai_chat_custom_model"_q;
+const auto kKeyLlmProvider = u"ai_chat_llm_provider"_q;
+const auto kKeyLlmEndpoint = u"ai_chat_llm_endpoint"_q;
+const auto kKeyLlmModel = u"ai_chat_llm_model"_q;
 
 [[nodiscard]] bool IsRuLocale() {
 	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
@@ -120,12 +121,34 @@ bool FilterReasoningEnabled() {
 
 void ApplyProviderPreset(const ProviderPreset &preset) {
 	auto &cfg = Exd::Config::Instance();
+	// Indices match kProviders in exd_plugin_porter.cpp:
+	// 0=Gemini native, 1=OpenAI, 2=Anthropic, 3=OpenRouter, 4=Groq,
+	// 5=DeepSeek, 6=Ollama, 7=LM Studio, 8=Custom OpenAI-compat, 9=Gemini OpenAI
 	if (preset.id == u"gemini"_q) {
-		cfg.setInt(u"ai_chat_llm_provider"_q, 0);
+		cfg.setInt(kKeyLlmProvider, 0);
+		cfg.setString(kKeyLlmEndpoint, QString());
+		cfg.setString(kKeyLlmModel, QString());
+	} else if (preset.id == u"openai"_q) {
+		cfg.setInt(kKeyLlmProvider, 1);
+		cfg.setString(kKeyLlmEndpoint, preset.baseUrl);
+		cfg.setString(kKeyLlmModel, preset.defaultModel);
+	} else if (preset.id == u"openrouter"_q) {
+		cfg.setInt(kKeyLlmProvider, 3);
+		cfg.setString(kKeyLlmEndpoint, preset.baseUrl);
+		cfg.setString(kKeyLlmModel, preset.defaultModel);
+	} else if (preset.id == u"ollama"_q) {
+		cfg.setInt(kKeyLlmProvider, 6);
+		cfg.setString(kKeyLlmEndpoint, u"http://localhost:11434/api/chat"_q);
+		cfg.setString(kKeyLlmModel, preset.defaultModel);
+	} else if (preset.id == u"lmstudio"_q) {
+		cfg.setInt(kKeyLlmProvider, 7);
+		cfg.setString(kKeyLlmEndpoint, preset.baseUrl);
+		cfg.setString(kKeyLlmModel, preset.defaultModel);
 	} else {
-		cfg.setInt(u"ai_chat_llm_provider"_q, 1);
-		cfg.setString(kKeyCustomUrl, preset.baseUrl);
-		cfg.setString(kKeyCustomModel, preset.defaultModel);
+		// Perplexity or custom OpenAI-compatible provider
+		cfg.setInt(kKeyLlmProvider, 8);
+		cfg.setString(kKeyLlmEndpoint, preset.baseUrl);
+		cfg.setString(kKeyLlmModel, preset.defaultModel);
 	}
 	cfg.saveNow();
 }
