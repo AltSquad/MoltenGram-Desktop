@@ -50,12 +50,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
           $key = $env:WIN_LIBS_KEY
           $tmp = Join-Path $env:RUNNER_TEMP "deps-restore"
           $parent = Split-Path $env:GITHUB_WORKSPACE
           New-Item -ItemType Directory -Force $tmp | Out-Null
 
-          gh release download deps-cache --repo "$env:GITHUB_REPOSITORY" --pattern "$key.7z.*" --pattern "$key.sha256" --dir "$tmp" 2>$null
+          gh release download deps-cache --repo "$env:GITHUB_REPOSITORY" --pattern "$key.7z.*" --pattern "$key.sha256" --dir "$tmp" *> $null
           $firstPart = Join-Path $tmp "$key.7z.001"
           $shaFile = Join-Path $tmp "$key.sha256"
           if ((Test-Path $firstPart) -and (Test-Path $shaFile)) {
@@ -85,6 +87,7 @@ jobs:
           }
           Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
           "hit=false" >> $env:GITHUB_OUTPUT
+          exit 0
 
       - name: Restore ThirdParty libraries (fallback legacy cache)
         if: steps.release_libs.outputs.hit != 'true'
@@ -159,6 +162,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $false
           $key = $env:WIN_LIBS_KEY
           $parent = Split-Path $env:GITHUB_WORKSPACE
           $stage = Join-Path $env:RUNNER_TEMP "deps-upload"
@@ -176,7 +180,7 @@ jobs:
           $shaFile = Join-Path $stage "$key.sha256"
           $shaLines | Set-Content -Path $shaFile -Encoding ascii
 
-          gh release view deps-cache --repo "$env:GITHUB_REPOSITORY" 2>$null
+          gh release view deps-cache --repo "$env:GITHUB_REPOSITORY" *> $null
           if ($LASTEXITCODE -ne 0) {
             gh release create deps-cache --repo "$env:GITHUB_REPOSITORY" `
               --prerelease --latest=false `
@@ -190,6 +194,7 @@ jobs:
 
           Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
           Get-PSDrive D | Format-Table Name, @{N='UsedGB';E={[math]::Round($_.Used/1GB,2)}}, @{N='FreeGB';E={[math]::Round($_.Free/1GB,2)}} -AutoSize
+          exit 0
 
       # Plugin engine links against an embedded Python 3.11, expected at
       # Libraries/win64/python311 with include/, libs/python311.lib and embed/.
