@@ -162,7 +162,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639 # v1.2
         with:
           key: mac-${{ matrix.name }}
-          max-size: 2G
+          max-size: 4G
 
       - name: Configure
         working-directory: tdesktop/Telegram
@@ -197,6 +197,8 @@ jobs:
         working-directory: tdesktop/out
         env:
           CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+          CCACHE_BASEDIR: ${{ github.workspace }}/tdesktop
+          CCACHE_NOHASHDIR: "1"
         run: cmake --build . --config Release --target Telegram --parallel 3
 
       - name: Package

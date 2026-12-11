@@ -222,13 +222,27 @@ jobs:
       # -vcvars_ver=14.44 is what docs/building-win.md pins for Windows 7
       # support. If a runner's VS install doesn't ship that exact toolset
       # this will fail and needs adjusting to whatever is actually there.
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639 # v1.2
+        with:
+          key: win-x64-v1
+          max-size: 4G
+
       - name: Configure and build
         shell: cmd
         env:
           API_ID: ${{ secrets.TDESKTOP_API_ID }}
           API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+          CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: "1"
         run: |
           call "%VCVARS64%" -vcvars_ver=14.44
+          set "CCACHE_BIN=%RUNNER_TEMP%\ccache-bin"
+          if not exist "%CCACHE_BIN%" mkdir "%CCACHE_BIN%"
+          for /f "delims=" %%I in ('where ccache.exe') do set "CCACHE_EXE=%%I"
+          if not defined CCACHE_EXE (echo ccache.exe not found in PATH & exit /b 1)
+          copy /Y "%CCACHE_EXE%" "%CCACHE_BIN%\cl.exe" >nul || exit /b 1
           set "CREDS=-D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH%"
           set "MISSING_CREDS="
           if "%API_ID%"=="" set "MISSING_CREDS=1"
@@ -239,12 +253,12 @@ jobs:
             set "CREDS=-D TDESKTOP_API_TEST=ON"
           )
           cd Telegram || exit /b 1
-          call configure.bat x64 %CREDS% -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON || exit /b 1
+          call configure.bat x64 %CREDS% -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D CMAKE_POLICY_DEFAULT_CMP0141=NEW -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded || exit /b 1
           cd ..\out || exit /b 1
           if exist Telegram.slnx (
-            msbuild Telegram.slnx /t:Telegram /p:Configuration=Release /m:1 /p:CL_MPCount=4 || exit /b 1
+            msbuild Telegram.slnx /t:Telegram /p:Configuration=Release /m:1 /p:TrackFileAccess=false /p:UseMultiToolTask=true /p:MultiProcMaxCount=4 /p:CLToolExe=cl.exe "/p:CLToolPath=%CCACHE_BIN%" || exit /b 1
           ) else (
-            msbuild Telegram.sln /t:Telegram /p:Configuration=Release /m:1 /p:CL_MPCount=4 || exit /b 1
+            msbuild Telegram.sln /t:Telegram /p:Configuration=Release /m:1 /p:TrackFileAccess=false /p:UseMultiToolTask=true /p:MultiProcMaxCount=4 /p:CLToolExe=cl.exe "/p:CLToolPath=%CCACHE_BIN%" || exit /b 1
           )
 
       - name: Package

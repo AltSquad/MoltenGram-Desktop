@@ -67,8 +67,8 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/ccache
-          key: ${{ runner.os }}-ccache-${{ github.sha }}
-          restore-keys: ${{ runner.os }}-ccache-
+          key: ${{ runner.os }}-ccache-v2-${{ github.sha }}
+          restore-keys: ${{ runner.os }}-ccache-v2-
 
       - name: Build
         env:
@@ -90,19 +90,25 @@ jobs:
             -u "$(id -u)" \
             -v "$PWD:/usr/src/tdesktop" \
             -v "${{ runner.temp }}/ccache:/var/cache/ccache" \
+            -e CCACHE_DISABLE= \
             -e CCACHE_DIR=/var/cache/ccache \
-            -e CCACHE_MAXSIZE=2G \
+            -e CCACHE_BASEDIR=/usr/src/tdesktop \
+            -e CCACHE_NOHASHDIR=1 \
+            -e CCACHE_MAXSIZE=4G \
             -e CCACHE_COMPRESS=1 \
             -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime \
             -e CONFIG=Release \
             -e CREDS_ARGS="$CREDS_ARGS" \
             "$IMAGE_TAG" \
-            bash -c '/usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
-              -D CMAKE_CONFIGURATION_TYPES=Release \
-              $CREDS_ARGS \
-              -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
-              -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
-              -D Python3_EXECUTABLE=/usr/bin/python3.11'
+            bash -c 'unset CCACHE_DISABLE
+              ccache -z || true
+              /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
+                -D CMAKE_CONFIGURATION_TYPES=Release \
+                $CREDS_ARGS \
+                -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+                -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
+                -D Python3_EXECUTABLE=/usr/bin/python3.11
+              ccache -s || true'
           test -f out/Release/Telegram
 
       - name: Python packages
