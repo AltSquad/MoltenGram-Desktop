@@ -330,11 +330,14 @@ namespace {
 		const QColor &seed,
 		bool useMonetPalette) {
 	const auto isDark = IsDarkEmbeddedType(scheme.type);
-	const auto paletteStyle = Exd::Md3::MonetPalette();
+	const auto rawStyle = Exd::Md3::MonetPalette();
+	const auto paletteStyle = (useMonetPalette
+		&& rawStyle == int(Exd::Md3::MonetPaletteStyle::FollowTheme))
+		? int(Exd::Md3::MonetPaletteStyle::TonalSpot)
+		: rawStyle;
 	const auto contrastLevel = Exd::Md3::MonetContrastLevel();
 	const auto trueAmoled = isDark && Exd::Md3::MonetTrueAmoled();
-	const auto isCustomPalette = useMonetPalette
-		&& (paletteStyle != int(Exd::Md3::MonetPaletteStyle::FollowTheme));
+	const auto isCustomPalette = useMonetPalette;
 
 	auto effectiveAccent = seed.isValid() ? seed : scheme.accentColor;
 	if (isCustomPalette) {
@@ -407,26 +410,31 @@ void EnsureMonetThemeHook() {
 			return;
 		}
 		const auto embedded = CurrentEmbeddedType();
-		if (!embedded.has_value()) {
-			return;
-		}
-		const auto isDarkScheme = IsDarkEmbeddedType(*embedded);
 		const auto currentPalette = style::main_palette::get();
 		const auto bgIdx = style::internal::GetPaletteIndex(qstr("windowBg"));
 		const auto bgColor = (bgIdx > 1)
 			? currentPalette->colorAtIndex(bgIdx)->c
 			: QColor();
-		const auto dark = isDarkScheme
-			&& (!bgColor.isValid()
-				|| Exd::Md3::RelativeLuminance(bgColor) < 0.35);
+		const auto dark = bgColor.isValid()
+			? (Exd::Md3::RelativeLuminance(bgColor) < 0.35)
+			: (embedded.has_value() && IsDarkEmbeddedType(*embedded));
 		const auto needsRoles = (dark && Exd::Md3::MonetTrueAmoled())
 			|| Exd::Md3::MonetDynamic()
 			|| (Exd::Md3::MonetContrastLevel() > 0);
 		if (!needsRoles) {
 			return;
 		}
-		const auto scheme = EmbeddedSchemeOf(*embedded);
-		auto accent = SystemAccentColor().value_or(scheme.accentColor);
+		auto fallbackAccent = embedded.has_value()
+			? EmbeddedSchemeOf(*embedded).accentColor
+			: QColor();
+		if (!fallbackAccent.isValid()) {
+			const auto actIdx = style::internal::GetPaletteIndex(
+				qstr("windowBgActive"));
+			if (actIdx > 1) {
+				fallbackAccent = currentPalette->colorAtIndex(actIdx)->c;
+			}
+		}
+		auto accent = SystemAccentColor().value_or(fallbackAccent);
 		const auto customHex = Exd::Md3::MonetColor();
 		if (!customHex.isEmpty()) {
 			const auto custom = QColor(customHex);

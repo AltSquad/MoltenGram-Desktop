@@ -75,6 +75,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/themes/window_theme_editor_box.h"
 #include "window/themes/window_themes_cloud_list.h"
 #include "window/themes/window_themes_embedded.h"
+#include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "window/window_adaptive.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
@@ -736,6 +738,34 @@ void BuildThemeOptionsSection(SectionBuilder &builder) {
 	builder.add([controller, highlights](const WidgetContext &ctx) {
 		SetupDefaultThemes(&controller->window(), ctx.container, highlights);
 		return SectionBuilder::WidgetToAdd{};
+	});
+	builder.addSkip();
+	builder.addButton({
+		.id = u"chat/molten-monet-dynamic"_q,
+		.title = tr::lng_exd_monet_dynamic(),
+		.icon = { &st::menuIconPalette },
+		.toggled = Exd::Config::Instance().boolChanges(u"md3_monet_dynamic"_q),
+		.onClick = [=] {
+			Exd::Config::Instance().setBool(
+				u"md3_monet_dynamic"_q,
+				!Exd::Bool(u"md3_monet_dynamic"_q));
+			Exd::Md3::ReapplyMonetTheme();
+		},
+		.keywords = { u"monet"_q, u"material you"_q, u"dynamic"_q, u"theme"_q },
+	});
+	builder.addButton({
+		.id = u"chat/molten-monet-palette"_q,
+		.title = tr::lng_molten_search_monet_palette(),
+		.icon = { &st::menuIconChangeColors },
+		.onClick = [=] { Exd::Md3::ShowMonetColorBox(controller); },
+		.keywords = { u"monet"_q, u"palette"_q, u"amoled"_q, u"accent"_q },
+	});
+	builder.addButton({
+		.id = u"chat/molten-ui-preset"_q,
+		.title = tr::lng_molten_ui_preset(),
+		.icon = { &st::menuIconPalette },
+		.onClick = [=] { Exd::Md3::ShowUiStylePresetBox(controller); },
+		.keywords = { u"preset"_q, u"md3"_q, u"glass"_q, u"molten"_q },
 	});
 	builder.addSkip();
 

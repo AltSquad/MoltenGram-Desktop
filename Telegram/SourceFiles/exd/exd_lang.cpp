@@ -863,7 +863,7 @@ void ApplyRussian(Fn<void(const QByteArray&, const QByteArray&)> apply) {
 		{ "lng_exd_badge_info_rarity", u"\u0420\u0430\u0441\u043F\u0440\u043E\u0441\u0442\u0440\u0430\u043D\u0451\u043D\u043D\u043E\u0441\u0442\u044C" },
 		{ "lng_exd_badge_info_second", u"\u0412\u0442\u043E\u0440\u043E\u0439 \u0431\u0435\u0439\u0434\u0436" },
 		{ "lng_exd_badge_kind_porter", u"\u0420\u0430\u0437\u0440\u0430\u0431\u043E\u0442\u0447\u0438\u043A MoltenGram" },
-		{ "lng_exd_badge_kind_developer", u"\u0420\u0430\u0437\u0440\u0430\u0431\u043E\u0442\u0447\u0438\u043A exteraGram" },
+		{ "lng_exd_badge_kind_developer", u"\u0420\u0430\u0437\u0440\u0430\u0431\u043E\u0442\u0447\u0438\u043A MoltenGram" },
 		{ "lng_exd_badge_kind_official", u"\u041E\u0444\u0438\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0439 \u0440\u0435\u0441\u0443\u0440\u0441 MoltenGram" },
 		{ "lng_exd_badge_kind_supporter", u"\u041F\u043E\u0434\u0434\u0435\u0440\u0436\u043A\u0430 \u043F\u0440\u043E\u0435\u043A\u0442\u0430" },
 		{ "lng_exd_badge_kind_custom", u"\u041F\u0435\u0440\u0441\u043E\u043D\u0430\u043B\u044C\u043D\u044B\u0439" },

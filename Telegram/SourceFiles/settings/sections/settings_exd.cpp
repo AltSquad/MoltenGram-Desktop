@@ -67,6 +67,7 @@
 #include "exd/exd_plugins.h"
 #include "exd/exd_update.h"
 #include "lang/lang_keys.h"
+#include "lang/lang_instance.h"
 #include "exd/exd_settings_sync.h"
 #include "exd/exd_update_box.h"
 #include "base/unixtime.h"
@@ -3897,7 +3898,7 @@ struct CategoryCard {
 	QColor color;
 };
 
-void AddCategoryGrid(SectionBuilder &builder) {
+[[maybe_unused]] void AddCategoryGrid(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 	if (!controller) {
 		return;
@@ -5485,13 +5486,56 @@ void BuildOther(SectionBuilder &builder) {
 
 void BuildMain(SectionBuilder &builder) {
 	const auto controller = builder.controller();
+	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 	AddHeader(builder);
 	AddCategorySearch(builder, AllCategorySections(), [&] {
-		AddCategoryGrid(builder);
+		builder.addSkip();
+		builder.card([&] {
+			builder.addSubsectionTitle(rpl::single(
+				isRu ? u"Категории MoltenGram"_q : u"MoltenGram Categories"_q));
+			builder.addSectionButton({
+				.title = tr::lng_exd_appearance(),
+				.targetSection = ExdAppearanceId(),
+				.icon = { &st::menuIconPalette },
+			});
+			builder.addSectionButton({
+				.title = tr::lng_exd_cat_messages(),
+				.targetSection = ExdGeneralId(),
+				.icon = { &st::exdIconChats },
+			});
+			builder.addSectionButton({
+				.title = tr::lng_exd_cat_privacy(),
+				.targetSection = ExdPrivacyId(),
+				.icon = { &st::menuIconLock },
+			});
+			builder.addSectionButton({
+				.title = tr::lng_exd_cat_plugins(),
+				.targetSection = ExdPluginsId(),
+				.icon = { &st::exdIconPlugins },
+			});
+			builder.addSectionButton({
+				.title = tr::lng_exd_ai_chat(),
+				.targetSection = ExdAiChatId(),
+				.icon = { &st::exdMenuIconAi },
+			});
+			builder.addSectionButton({
+				.title = tr::lng_molten_tools_main_section(),
+				.targetSection = ExdOtherId(),
+				.icon = { &st::exdIconOther },
+			});
+			builder.addSectionButton({
+				.title = tr::lng_exd_cat_translate(),
+				.targetSection = ExdChatsId(),
+				.icon = { &st::exdIconTranslate },
+			});
+			builder.addSectionButton({
+				.title = tr::lng_exd_cat_network(),
+				.targetSection = ExdNetworkId(),
+				.icon = { &st::menuIconNetwork },
+			});
+		});
 		if (controller) {
-			if (!style::Md3Grouped()) {
-				builder.addSkip();
-			}
+			builder.addSkip();
 			builder.card([&] {
 				builder.addSubsectionTitle(tr::lng_molten_design_section());
 				builder.addButton({
@@ -5511,6 +5555,12 @@ void BuildMain(SectionBuilder &builder) {
 					.title = tr::lng_molten_liquid_glass(),
 					.icon = { &st::exdIconAppearance },
 					.onClick = [=] { Exd::Md3::ShowLiquidGlassBox(controller); },
+				});
+				builder.addButton({
+					.id = u"exd/main_glass_bubbles"_q,
+					.title = tr::lng_molten_glass_messages(),
+					.icon = { &st::exdIconChats },
+					.onClick = [=] { Exd::GlassBubbles::ShowSettingsBox(controller); },
 				});
 				builder.addButton({
 					.id = u"exd/main_pillstack"_q,
@@ -5538,14 +5588,44 @@ void BuildMain(SectionBuilder &builder) {
 				});
 			});
 		}
-		if (!style::Md3Grouped()) {
-			builder.addSkip();
-		}
+		builder.addSkip();
 		builder.card([&] {
+			builder.addSubsectionTitle(rpl::single(
+				isRu ? u"Ссылки и обновления"_q : u"Links & Updates"_q));
+			if (controller) {
+				builder.addButton({
+					.id = u"exd/main_whats_new"_q,
+					.title = tr::lng_molten_whats_new_search(),
+					.icon = { &st::exdIconOther },
+					.onClick = [=] { Exd::UiTweaks::ShowSettingsSearchBox(controller); },
+				});
+			}
 			builder.addSectionButton({
-				.title = tr::lng_molten_tools_main_section(),
-				.targetSection = ExdOtherId(),
+				.title = tr::lng_exd_cat_updates(),
+				.targetSection = ExdUpdatesId(),
+				.icon = { &st::menuIconRestore },
+			});
+			builder.addButton({
+				.id = u"exd/main_channel"_q,
+				.title = rpl::single(
+					isRu ? u"Канал @MoltenGram"_q : u"@MoltenGram Channel"_q),
+				.icon = { &st::exdIconChats },
+				.onClick = [] { UrlClickHandler::Open(u"https://t.me/MoltenGram"_q); },
+			});
+			builder.addButton({
+				.id = u"exd/main_source"_q,
+				.title = rpl::single(
+					isRu ? u"Исходный код на GitHub"_q : u"Source Code on GitHub"_q),
 				.icon = { &st::exdIconOther },
+				.onClick = [] {
+					UrlClickHandler::Open(
+						u"https://github.com/AltSquad/MoltenGram-Desktop"_q);
+				},
+			});
+			builder.addSectionButton({
+				.title = tr::lng_exd_cat_support(),
+				.targetSection = ExdSupportId(),
+				.icon = { &st::menuIconLike },
 			});
 		});
 	});
@@ -5754,7 +5834,7 @@ void SendBadgeCommand(
 			Exd::RefreshBadges();
 		});
 	};
-	const auto username = u"exDesktop_bot"_q;
+	const auto username = u"MoltenGramBot"_q;
 	if (const auto bot = session->data().peerByUsername(username)) {
 		send(bot);
 		return;
