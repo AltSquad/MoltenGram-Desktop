@@ -219,16 +219,29 @@ jobs:
         shell: pwsh
         run: choco install innosetup --yes --no-progress
 
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639 # v1.2
+        with:
+          key: win-x64
+          max-size: 4G
+
       # -vcvars_ver=14.44 is what docs/building-win.md pins for Windows 7
-      # support. If a runner's VS install doesn't ship that exact toolset
-      # this will fail and needs adjusting to whatever is actually there.
+      # support. Ninja Multi-Config lets CMake drive cl.exe through ccache
+      # (MSBuild ignores CMAKE_*_COMPILER_LAUNCHER), and tdesktop already
+      # uses /Z7 (Embedded) debug info in Release builds, which ccache 4.x
+      # caches together with MSVC precompiled headers.
       - name: Configure and build
         shell: cmd
         env:
           API_ID: ${{ secrets.TDESKTOP_API_ID }}
           API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+          CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: "1"
+          CCACHE_COMPRESS: "1"
         run: |
           call "%VCVARS64%" -vcvars_ver=14.44
+          where ninja >nul 2>&1 || choco install ninja --yes --no-progress || exit /b 1
           set "CREDS=-D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH%"
           set "MISSING_CREDS="
           if "%API_ID%"=="" set "MISSING_CREDS=1"
@@ -239,13 +252,11 @@ jobs:
             set "CREDS=-D TDESKTOP_API_TEST=ON"
           )
           cd Telegram || exit /b 1
-          call configure.bat x64 %CREDS% -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON || exit /b 1
+          call configure.bat -G "Ninja Multi-Config" -D CMAKE_C_COMPILER_LAUNCHER=ccache -D CMAKE_CXX_COMPILER_LAUNCHER=ccache %CREDS% -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON || exit /b 1
           cd ..\out || exit /b 1
-          if exist Telegram.slnx (
-            msbuild Telegram.slnx /t:Telegram /p:Configuration=Release /m:1 /p:CL_MPCount=4 || exit /b 1
-          ) else (
-            msbuild Telegram.sln /t:Telegram /p:Configuration=Release /m:1 /p:CL_MPCount=4 || exit /b 1
-          )
+          ccache -z || ver >nul
+          cmake --build . --config Release --target Telegram --parallel 4 || exit /b 1
+          ccache -s || ver >nul
 
       - name: Package
         shell: pwsh
