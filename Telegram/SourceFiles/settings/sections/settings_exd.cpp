@@ -2386,17 +2386,6 @@ void PartAppearance0(SectionBuilder &builder) {
 			u"smooth_scroll"_q,
 			tr::lng_exd_smooth_scroll(),
 			{ u"scroll"_q, u"smooth"_q });
-		AddChoice(
-			builder,
-			u"smooth_scroll_speed"_q,
-			tr::lng_exd_scroll_speed,
-			{
-				&tr::lng_exd_scroll_speed_slow,
-				&tr::lng_exd_scroll_speed_normal,
-				&tr::lng_exd_scroll_speed_fast,
-				&tr::lng_exd_scroll_speed_faster,
-			},
-			{ u"scroll"_q, u"speed"_q });
 	});
 
 	builder.addSkip();
@@ -2499,6 +2488,15 @@ void PartAppearance2(SectionBuilder &builder) {
 			builder,
 			u"hide_all_chats"_q,
 			tr::lng_exd_hide_all_chats());
+		AddChoice(
+			builder,
+			u"startup_folder"_q,
+			tr::lng_molten_startup_folder,
+			{
+				&tr::lng_molten_startup_folder_default,
+				&tr::lng_molten_startup_folder_first,
+				&tr::lng_molten_startup_folder_last,
+			});
 	});
 }
 
@@ -2862,6 +2860,10 @@ void PartChats4(SectionBuilder &builder) {
 			builder,
 			u"hide_send_as"_q,
 			tr::lng_exd_hide_send_as());
+		AddToggle(
+			builder,
+			u"hide_gift_button"_q,
+			tr::lng_molten_hide_gift_button());
 	});
 	AddAbout(builder, tr::lng_exd_hide_send_as_about());
 }
@@ -4928,7 +4930,12 @@ void PartMoltenOther(SectionBuilder &builder) {
 			.icon = { &st::exdIconOther },
 			.onClick = [=] { Exd::MoltenBackup::ShowBackupBox(controller); },
 		});
+		AddToggle(
+			builder,
+			u"crash_auto_sanitize"_q,
+			tr::lng_molten_crash_auto_sanitize());
 	});
+	AddAbout(builder, tr::lng_molten_crash_auto_sanitize_about());
 }
 
 void BuildMessages(SectionBuilder &builder) {

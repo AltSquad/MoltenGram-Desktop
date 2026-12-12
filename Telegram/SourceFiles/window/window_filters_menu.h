@@ -90,6 +90,7 @@ private:
 	FilterId _activeFilterId = 0;
 	int _reordering = 0;
 	bool _ignoreRefresh = false;
+	bool _startupFolderApplied = false;
 	bool _waitingSuggested = false;
 	rpl::lifetime _titleIconsLifetime;
 

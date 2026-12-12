@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_session_controller.h"
 
+#include "exd/exd_config.h"
 #include "exd/molten_nowplaying.h"
 #include "base/call_delayed.h"
 #include "ui/widgets/labels.h"
@@ -3808,6 +3809,9 @@ void SessionController::applyActiveChatsFilter(FilterId id) {
 		resetFakeUnreadWhileOpened();
 	}
 	_activeChatsFilter.force_assign(id);
+	if (changed && isPrimary()) {
+		Exd::Config::Instance().setInt(u"startup_folder_last_id"_q, int(id));
+	}
 	if (id || !changed) {
 		closeForum();
 		closeFolder();

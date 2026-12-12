@@ -408,7 +408,29 @@ void FiltersMenu::refresh() {
 
 	auto now = base::flat_map<int, base::unique_qptr<Ui::SideBarButton>>();
 	const auto &currentFilter = _session->activeChatsFilterCurrent();
-	if (!currentFilter && Exd::Bool(u"hide_all_chats"_q)) {
+	if (!_startupFolderApplied && !filters->list().empty()) {
+		_startupFolderApplied = true;
+		const auto mode = Exd::Int(u"startup_folder"_q);
+		if (!currentFilter && mode == 1) {
+			for (const auto &filter : filters->list()) {
+				if (filter.id()) {
+					_session->setActiveChatsFilter(filter.id());
+					break;
+				}
+			}
+		} else if (!currentFilter && mode == 2) {
+			const auto lastId = FilterId(Exd::Int(u"startup_folder_last_id"_q));
+			if (lastId) {
+				for (const auto &filter : filters->list()) {
+					if (filter.id() == lastId) {
+						_session->setActiveChatsFilter(lastId);
+						break;
+					}
+				}
+			}
+		}
+	}
+	if (!_session->activeChatsFilterCurrent() && Exd::Bool(u"hide_all_chats"_q)) {
 		for (const auto &filter : filters->list()) {
 			if (filter.id()) {
 				_session->setActiveChatsFilter(filter.id());

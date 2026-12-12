@@ -538,7 +538,7 @@ void LastCrashedWindow::excludeReportUsername() {
 		}
 	}
 	_reportTextNoUsername = _reportUsername.isEmpty() ? _reportText : lines.join('\n');
-	if (Exd::Bool(u"molten_crash_auto_sanitize"_q)) {
+	if (Exd::Bool(u"crash_auto_sanitize"_q)) {
 		_reportTextNoUsername = Exd::CrashSanitizer::Sanitize(_reportTextNoUsername);
 	}
 }

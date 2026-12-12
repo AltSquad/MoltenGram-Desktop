@@ -148,6 +148,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_iv.h"
 #include "styles/style_layers.h"
 #include "exd/exd_plugins.h"
+#include "exd/exd_config.h"
 #include "exd/molten_inline_math.h"
 
 namespace HistoryView {
@@ -1596,6 +1597,11 @@ void ComposeControls::setHistory(SetHistoryArgs &&args) {
 	updateLikeShown();
 	updateMessagesTTLShown();
 	refreshSendGiftToggle();
+	Exd::Config::Instance().boolChanges(
+		u"hide_gift_button"_q
+	) | rpl::skip(1) | rpl::on_next([=](bool) {
+		refreshSendGiftToggle();
+	}, _wrap->lifetime());
 	updateControlsGeometry(_wrap->size());
 	updateControlsVisibility();
 	updateFieldPlaceholder();
@@ -6003,6 +6009,7 @@ void ComposeControls::refreshSendGiftToggle() {
 		| Type::Unique;
 	const auto has = _regularWindow
 		&& user
+		&& !Exd::Bool(u"hide_gift_button"_q)
 		&& !_writeRestriction.current()
 		&& !user->isServiceUser()
 		&& !user->isSelf()

@@ -11101,6 +11101,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_molten_media_carousel" = "MD3 Media Carousel for Albums";
 "lng_molten_media_carousel_about" = "Display photo and video albums as a swipeable Material 3 carousel.";
 "lng_molten_crash_auto_sanitize" = "Auto-sanitize crash reports";
+"lng_molten_hide_gift_button" = "Hide gift button";
+"lng_molten_startup_folder" = "Startup folder";
+"lng_molten_startup_folder_default" = "Default (All Chats)";
+"lng_molten_startup_folder_first" = "First folder";
+"lng_molten_startup_folder_last" = "Last opened folder";
 "lng_molten_crash_auto_sanitize_about" = "Strip tokens, keys, emails, phone numbers, home paths, and your username before showing, saving, or sending crash logs.";
 "lng_molten_export_include_secrets" = "Include API keys & tokens in backup";
 "lng_molten_import_android_hint" = "Supports Desktop JSON and Android .exteraless.json backups.";
