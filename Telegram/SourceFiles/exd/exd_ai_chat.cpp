@@ -5,6 +5,7 @@
 #include "base/unixtime.h"
 #include "exd/exd_ai_chat_section.h"
 #include "exd/molten_ai_extras.h"
+#include "exd/molten_vosk.h"
 #include "settings.h"
 #include <QtCore/QFile>
 #include "lang/lang_keys.h"
@@ -344,6 +345,9 @@ void ShowKeyBox(not_null<Window::SessionController*> controller) {
 }
 
 bool CanTranscribe() {
+	if (Exd::Vosk::CanTranscribeOffline()) {
+		return true;
+	}
 	return (Int(u"transcribe_provider"_q) == 1)
 		&& !String(u"ai_chat_key"_q).trimmed().isEmpty();
 }
@@ -352,6 +356,10 @@ void Transcribe(
 		const QByteArray &data,
 		const QString &mime,
 		Fn<void(QString text, bool ok)> done) {
+	if (Exd::Vosk::CanTranscribeOffline()) {
+		Exd::Vosk::TranscribeAudioBytes(data, std::move(done));
+		return;
+	}
 	auto &chat = Chat();
 	if (!chat.manager) {
 		chat.manager = new QNetworkAccessManager(qApp);

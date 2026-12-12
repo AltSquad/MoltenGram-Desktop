@@ -33,7 +33,11 @@ struct ModelInfo {
 void SetActiveModelId(const QString &modelId);
 [[nodiscard]] std::vector<ModelInfo> AvailableModels();
 
+[[nodiscard]] bool CanTranscribeOffline();
 [[nodiscard]] QString TranscribePcm16k(const QByteArray &pcm16Mono, QString *errorOut = nullptr);
+void TranscribeAudioBytes(
+	const QByteArray &data,
+	Fn<void(QString text, bool ok)> done);
 void ShowSettingsBox(not_null<Window::SessionController*> controller);
 
 } // namespace Exd::Vosk

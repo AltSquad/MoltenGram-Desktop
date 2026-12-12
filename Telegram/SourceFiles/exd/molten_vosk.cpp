@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/weak_ptr.h"
 #include "exd/exd_config.h"
+#include "ffmpeg/ffmpeg_utility.h"
 #include "lang/lang_keys.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
@@ -31,6 +32,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QLibrary>
 #include <QtCore/QPointer>
 #include <QtCore/QStandardPaths>
+#include <QtCore/QTemporaryFile>
+#include <crl/crl_async.h>
+#include <crl/crl_on_main.h>
 #include <QtWidgets/QFileDialog>
 
 namespace Exd::Vosk {
@@ -131,6 +135,144 @@ std::vector<ModelInfo> AvailableModels() {
 		m.installed = QDir(modelsDir.filePath(m.id)).exists();
 	}
 	return list;
+}
+
+[[nodiscard]] QByteArray DecodeAudioFileToPcm16k(const QString &filePath) {
+	QByteArray result;
+	if (filePath.isEmpty() || !QFile::exists(filePath)) {
+		return result;
+	}
+	AVFormatContext *fmtCtx = nullptr;
+	const auto u8Path = filePath.toUtf8();
+	if (avformat_open_input(&fmtCtx, u8Path.constData(), nullptr, nullptr) < 0) {
+		return result;
+	}
+	const auto closeFmt = gsl::finally([&] {
+		avformat_close_input(&fmtCtx);
+	});
+	if (avformat_find_stream_info(fmtCtx, nullptr) < 0) {
+		return result;
+	}
+	int audioStream = -1;
+	for (unsigned int i = 0; i < fmtCtx->nb_streams; ++i) {
+		if (fmtCtx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
+			audioStream = int(i);
+			break;
+		}
+	}
+	if (audioStream < 0) {
+		return result;
+	}
+	const auto codecPar = fmtCtx->streams[audioStream]->codecpar;
+	const auto codec = avcodec_find_decoder(codecPar->codec_id);
+	if (!codec) {
+		return result;
+	}
+	auto codecCtx = avcodec_alloc_context3(codec);
+	if (!codecCtx) {
+		return result;
+	}
+	const auto freeCodec = gsl::finally([&] {
+		avcodec_free_context(&codecCtx);
+	});
+	if (avcodec_parameters_to_context(codecCtx, codecPar) < 0
+		|| avcodec_open2(codecCtx, codec, nullptr) < 0) {
+		return result;
+	}
+	SwrContext *swr = nullptr;
+	AVChannelLayout monoLayout = AV_CHANNEL_LAYOUT_MONO;
+	if (swr_alloc_set_opts2(
+			&swr,
+			&monoLayout,
+			AV_SAMPLE_FMT_S16,
+			16000,
+			&codecCtx->ch_layout,
+			codecCtx->sample_fmt,
+			codecCtx->sample_rate,
+			0,
+			nullptr) < 0 || !swr) {
+		return result;
+	}
+	const auto freeSwr = gsl::finally([&] {
+		swr_free(&swr);
+	});
+	if (swr_init(swr) < 0) {
+		return result;
+	}
+	auto frame = av_frame_alloc();
+	auto pkt = av_packet_alloc();
+	const auto freePktFrame = gsl::finally([&] {
+		av_frame_free(&frame);
+		av_packet_free(&pkt);
+	});
+	if (!frame || !pkt) {
+		return result;
+	}
+	constexpr int kMaxBytes = 16000 * 2 * 300; // up to 5 minutes
+	while (av_read_frame(fmtCtx, pkt) >= 0 && result.size() < kMaxBytes) {
+		const auto unref = gsl::finally([&] { av_packet_unref(pkt); });
+		if (pkt->stream_index != audioStream) {
+			continue;
+		}
+		if (avcodec_send_packet(codecCtx, pkt) < 0) {
+			continue;
+		}
+		while (avcodec_receive_frame(codecCtx, frame) >= 0) {
+			const int outCount = swr_get_out_samples(swr, frame->nb_samples);
+			if (outCount <= 0) {
+				continue;
+			}
+			QByteArray chunk(outCount * int(sizeof(int16_t)), Qt::Uninitialized);
+			uint8_t *outPtr = reinterpret_cast<uint8_t*>(chunk.data());
+			const int converted = swr_convert(
+				swr,
+				&outPtr,
+				outCount,
+				const_cast<const uint8_t**>(frame->extended_data),
+				frame->nb_samples);
+			if (converted > 0) {
+				result.append(chunk.constData(), converted * int(sizeof(int16_t)));
+			}
+		}
+	}
+	return result;
+}
+
+bool CanTranscribeOffline() {
+	if (!Enabled() || !IsLibraryAvailable()) {
+		return false;
+	}
+	const auto modelPath = VoskRootDir() + u"/models/"_q + ActiveModelId();
+	return QDir(modelPath).exists();
+}
+
+void TranscribeAudioBytes(
+		const QByteArray &data,
+		Fn<void(QString text, bool ok)> done) {
+	crl::async([data, done = std::move(done)]() mutable {
+		QTemporaryFile tmp(QDir::tempPath() + u"/molten_vosk_XXXXXX.ogg"_q);
+		QString text;
+		QString err;
+		if (!tmp.open()) {
+			err = u"Failed to create temporary audio file"_q;
+		} else {
+			tmp.write(data);
+			tmp.flush();
+			const auto path = tmp.fileName();
+			tmp.close();
+			const auto pcm = DecodeAudioFileToPcm16k(path);
+			if (pcm.isEmpty()) {
+				err = u"Failed to decode voice audio for Vosk"_q;
+			} else {
+				text = TranscribePcm16k(pcm, &err);
+			}
+		}
+		const auto ok = !text.isEmpty();
+		const auto result = ok ? text : (err.isEmpty() ? u"Empty transcription"_q : err);
+		crl::on_main([done = std::move(done), result, ok] {
+			done(result, ok);
+		});
+	});
 }
 
 QString TranscribePcm16k(const QByteArray &pcm16Mono, QString *errorOut) {

@@ -4693,10 +4693,16 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 			.onClick = [=] { Exd::Md3::ShowIconPacksBox(controller); },
 		});
 		builder.addButton({
-			.id = u"exd/molten_custom_icon_packs_appearance"_q,
-			.title = tr::lng_molten_custom_icon_packs(),
+			.id = u"exd/molten_pillstack"_q,
+			.title = tr::lng_molten_pillstack_setup(),
+			.icon = { &st::exdIconOther },
+			.onClick = [=] { Exd::PillStack::ShowSettingsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_hide_elements"_q,
+			.title = tr::lng_molten_hide_elements(),
 			.icon = { &st::exdIconAppearance },
-			.onClick = [=] { Exd::IconPacks::ShowIconPacksBox(controller); },
+			.onClick = [=] { Exd::UiTweaks::ShowHideElementsBox(controller); },
 		});
 		builder.addButton({
 			.id = u"exd/molten_media_carousel"_q,
@@ -4733,10 +4739,15 @@ void PartMoltenMessages(SectionBuilder &builder) {
 			.onClick = [=] { Exd::ChatExtras::ShowSettingsBox(controller); },
 		});
 		builder.addButton({
-			.id = u"exd/molten_voice_changer"_q,
-			.title = tr::lng_molten_voice_title(),
-			.icon = { &st::menuIconSoundOn },
-			.onClick = [=] { Exd::VoiceChanger::ShowSettingsBox(controller); },
+			.id = u"exd/molten_menus_buttons"_q,
+			.title = tr::lng_molten_menus_buttons(),
+			.icon = { &st::exdIconChats },
+			.onClick = [=] { Exd::UiTweaks::ShowMenusButtonsBox(controller); },
+		});
+		builder.addSectionButton({
+			.title = tr::lng_exd_ai_chat(),
+			.targetSection = ExdAiChatId(),
+			.icon = { &st::exdMenuIconAi },
 		});
 		builder.addButton({
 			.id = u"exd/molten_custom_commands"_q,
@@ -4749,23 +4760,6 @@ void PartMoltenMessages(SectionBuilder &builder) {
 			.title = tr::lng_molten_inline_math(),
 			.icon = { &st::exdIconChats },
 			.onClick = [=] { Exd::InlineMath::ShowSettingsBox(controller); },
-		});
-	});
-}
-
-void PartMoltenPrivacy(SectionBuilder &builder) {
-	const auto controller = builder.controller();
-	if (!controller) {
-		return;
-	}
-	builder.addSkip();
-	builder.card([&] {
-		builder.addSubsectionTitle(tr::lng_molten_privacy_section());
-		builder.addButton({
-			.id = u"exd/molten_device_spoof"_q,
-			.title = tr::lng_molten_device_spoof(),
-			.icon = { &st::menuIconDevices },
-			.onClick = [=] { Exd::DeviceSpoof::ShowSettingsBox(controller); },
 		});
 		builder.addButton({
 			.id = u"exd/molten_url_cleaner"_q,
@@ -4781,7 +4775,30 @@ void PartMoltenPrivacy(SectionBuilder &builder) {
 	AddAbout(builder, tr::lng_molten_url_cleaner_about());
 }
 
-void PartMoltenOther(SectionBuilder &builder) {
+void PartMoltenGeneralExtras(SectionBuilder &builder) {
+	const auto controller = builder.controller();
+	if (!controller) {
+		return;
+	}
+	builder.addSkip();
+	builder.card([&] {
+		builder.addSubsectionTitle(tr::lng_exd_general());
+		builder.addButton({
+			.id = u"exd/molten_nowplaying"_q,
+			.title = tr::lng_molten_nowplaying(),
+			.icon = { &st::exdIconGeneral },
+			.onClick = [=] { Exd::NowPlaying::ShowSettingsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_profile_styling"_q,
+			.title = tr::lng_molten_profile_styling(),
+			.icon = { &st::menuIconProfile },
+			.onClick = [=] { Exd::MoltenBotSync::ShowProfileStylingBox(controller); },
+		});
+	});
+}
+
+void PartMoltenTools(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 	if (!controller) {
 		return;
@@ -4790,76 +4807,28 @@ void PartMoltenOther(SectionBuilder &builder) {
 	builder.card([&] {
 		builder.addSubsectionTitle(tr::lng_molten_tools_main_section());
 		builder.addButton({
-			.id = u"exd/molten_pillstack"_q,
-			.title = tr::lng_molten_pillstack_setup(),
-			.icon = { &st::exdIconOther },
-			.onClick = [=] { Exd::PillStack::ShowSettingsBox(controller); },
+			.id = u"exd/molten_voice_changer"_q,
+			.title = tr::lng_molten_voice_title(),
+			.icon = { &st::menuIconSoundOn },
+			.onClick = [=] { Exd::VoiceChanger::ShowSettingsBox(controller); },
 		});
 		builder.addButton({
-			.id = u"exd/molten_plugin_store"_q,
-			.title = tr::lng_molten_plugin_store(),
-			.icon = { &st::exdIconOther },
-			.onClick = [=] { Exd::PluginStore::ShowStoreBox(controller); },
+			.id = u"exd/molten_tor"_q,
+			.title = tr::lng_molten_tor(),
+			.icon = { &st::menuIconNetwork },
+			.onClick = [=] { Exd::Tor::ShowSettingsBox(controller); },
 		});
 		builder.addButton({
-			.id = u"exd/molten_backup"_q,
-			.title = tr::lng_molten_backup_migration(),
-			.icon = { &st::exdIconOther },
-			.onClick = [=] { Exd::MoltenBackup::ShowBackupBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_ai_catalog"_q,
-			.title = tr::lng_molten_ai_catalog(),
-			.icon = { &st::exdIconOther },
-			.onClick = [=] { Exd::AiExtras::ShowAiCatalogBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_hide_elements"_q,
-			.title = tr::lng_molten_hide_elements(),
-			.icon = { &st::exdIconAppearance },
-			.onClick = [=] { Exd::UiTweaks::ShowHideElementsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_menus_buttons"_q,
-			.title = tr::lng_molten_menus_buttons(),
-			.icon = { &st::exdIconAppearance },
-			.onClick = [=] { Exd::UiTweaks::ShowMenusButtonsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_whats_new"_q,
-			.title = tr::lng_molten_whats_new_search(),
-			.icon = { &st::exdIconOther },
-			.onClick = [=] { Exd::UiTweaks::ShowSettingsSearchBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_badge_3d"_q,
-			.title = tr::lng_molten_badge_3d(),
-			.icon = { &st::exdIconAppearance },
-			.onClick = [=] { Exd::Badge3D::ShowBadgeSheet(controller, QString(), 1); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_custom_icon_packs"_q,
-			.title = tr::lng_molten_custom_icon_packs(),
-			.icon = { &st::exdIconAppearance },
-			.onClick = [=] { Exd::IconPacks::ShowIconPacksBox(controller); },
+			.id = u"exd/molten_device_spoof"_q,
+			.title = tr::lng_molten_device_spoof(),
+			.icon = { &st::menuIconDevices },
+			.onClick = [=] { Exd::DeviceSpoof::ShowSettingsBox(controller); },
 		});
 		builder.addButton({
 			.id = u"exd/molten_vosk"_q,
 			.title = tr::lng_molten_vosk(),
 			.icon = { &st::menuIconSoundOn },
 			.onClick = [=] { Exd::Vosk::ShowSettingsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_tor"_q,
-			.title = tr::lng_molten_tor(),
-			.icon = { &st::exdIconOther },
-			.onClick = [=] { Exd::Tor::ShowSettingsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_nowplaying"_q,
-			.title = tr::lng_molten_nowplaying(),
-			.icon = { &st::exdIconGeneral },
-			.onClick = [=] { Exd::NowPlaying::ShowSettingsBox(controller); },
 		});
 		builder.addButton({
 			.id = u"exd/molten_songrec"_q,
@@ -4874,10 +4843,32 @@ void PartMoltenOther(SectionBuilder &builder) {
 			.onClick = [=] { Exd::Playlists::ShowPlaylistsBox(controller); },
 		});
 		builder.addButton({
-			.id = u"exd/molten_profile_styling"_q,
-			.title = tr::lng_molten_profile_styling(),
-			.icon = { &st::menuIconProfile },
-			.onClick = [=] { Exd::MoltenBotSync::ShowProfileStylingBox(controller); },
+			.id = u"exd/molten_ai_catalog"_q,
+			.title = tr::lng_molten_ai_catalog(),
+			.icon = { &st::exdMenuIconAi },
+			.onClick = [=] { Exd::AiExtras::ShowAiCatalogBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_badge_3d"_q,
+			.title = tr::lng_molten_badge_3d(),
+			.icon = { &st::exdIconAppearance },
+			.onClick = [=] { Exd::Badge3D::ShowBadgeSheet(controller, QString(), 1); },
+		});
+	});
+}
+
+void PartMoltenOther(SectionBuilder &builder) {
+	const auto controller = builder.controller();
+	if (!controller) {
+		return;
+	}
+	builder.addSkip();
+	builder.card([&] {
+		builder.addButton({
+			.id = u"exd/molten_backup"_q,
+			.title = tr::lng_molten_backup_migration(),
+			.icon = { &st::exdIconOther },
+			.onClick = [=] { Exd::MoltenBackup::ShowBackupBox(controller); },
 		});
 	});
 }
@@ -4885,12 +4876,13 @@ void PartMoltenOther(SectionBuilder &builder) {
 void BuildMessages(SectionBuilder &builder) {
 	AddCategorySearch(builder, { ExdGeneralId() }, [&] {
 		PartMoltenMessages(builder);
+		PartChats0(builder);
+		PartChats2(builder);
+		PartChats3(builder);
 		PartChats4(builder);
 		PartChats5(builder);
-		PartChats3(builder);
-		PartChats8(builder);
-		PartChats2(builder);
 		PartChats7(builder);
+		PartChats8(builder);
 	});
 }
 
@@ -4906,9 +4898,6 @@ void BuildAppearance(SectionBuilder &builder) {
 		PartAppearance1(builder);
 		PartAppearance2(builder);
 		PartAppearance4(builder);
-		PartGeneral3(builder);
-		PartChats0(builder);
-		PartPremium(builder);
 		builder.addSkip();
 		builder.card([&] {
 			builder.addSectionButton({
@@ -5198,19 +5187,22 @@ void PartPremium(SectionBuilder &builder) {
 
 void BuildPrivacy(SectionBuilder &builder) {
 	AddCategorySearch(builder, { ExdPrivacyId() }, [&] {
-		PartMoltenPrivacy(builder);
-		PartGeneral0(builder);
-		PartGeneral6(builder);
-		PartGeneral7(builder);
+		PartMoltenTools(builder);
 		PartAyu(builder);
 	});
 }
 
 void BuildNetwork(SectionBuilder &builder) {
 	AddCategorySearch(builder, { ExdNetworkId() }, [&] {
-		PartGeneral1(builder);
+		PartGeneral2(builder);
+		PartGeneral3(builder);
 		PartGeneral4(builder);
 		PartGeneral5(builder);
+		PartGeneral1(builder);
+		PartGeneral6(builder);
+		PartGeneral7(builder);
+		PartGeneral0(builder);
+		PartMoltenGeneralExtras(builder);
 	});
 }
 
@@ -5479,9 +5471,12 @@ void BuildOther(SectionBuilder &builder) {
 	if (!builder.controller()) {
 		return;
 	}
+	PartOther2(builder);
+	PartPremium(builder);
 	PartMoltenOther(builder);
-	PartOtherClient(builder);
 	PartOtherSync(builder);
+	PartOther3(builder);
+	PartOtherClient(builder);
 }
 
 void BuildMain(SectionBuilder &builder) {
@@ -5492,21 +5487,21 @@ void BuildMain(SectionBuilder &builder) {
 		builder.addSkip();
 		builder.card([&] {
 			builder.addSubsectionTitle(rpl::single(
-				isRu ? u"Категории MoltenGram"_q : u"MoltenGram Categories"_q));
+				isRu ? u"Категории"_q : u"Categories"_q));
+			builder.addSectionButton({
+				.title = tr::lng_exd_general(),
+				.targetSection = ExdNetworkId(),
+				.icon = { &st::exdIconGeneral },
+			});
 			builder.addSectionButton({
 				.title = tr::lng_exd_appearance(),
 				.targetSection = ExdAppearanceId(),
 				.icon = { &st::menuIconPalette },
 			});
 			builder.addSectionButton({
-				.title = tr::lng_exd_cat_messages(),
+				.title = tr::lng_exd_chats(),
 				.targetSection = ExdGeneralId(),
 				.icon = { &st::exdIconChats },
-			});
-			builder.addSectionButton({
-				.title = tr::lng_exd_cat_privacy(),
-				.targetSection = ExdPrivacyId(),
-				.icon = { &st::menuIconLock },
 			});
 			builder.addSectionButton({
 				.title = tr::lng_exd_cat_plugins(),
@@ -5514,24 +5509,14 @@ void BuildMain(SectionBuilder &builder) {
 				.icon = { &st::exdIconPlugins },
 			});
 			builder.addSectionButton({
-				.title = tr::lng_exd_ai_chat(),
-				.targetSection = ExdAiChatId(),
-				.icon = { &st::exdMenuIconAi },
+				.title = tr::lng_molten_tools_main_section(),
+				.targetSection = ExdPrivacyId(),
+				.icon = { &st::menuIconSettings },
 			});
 			builder.addSectionButton({
-				.title = tr::lng_molten_tools_main_section(),
+				.title = tr::lng_exd_other(),
 				.targetSection = ExdOtherId(),
 				.icon = { &st::exdIconOther },
-			});
-			builder.addSectionButton({
-				.title = tr::lng_exd_cat_translate(),
-				.targetSection = ExdChatsId(),
-				.icon = { &st::exdIconTranslate },
-			});
-			builder.addSectionButton({
-				.title = tr::lng_exd_cat_network(),
-				.targetSection = ExdNetworkId(),
-				.icon = { &st::menuIconNetwork },
 			});
 		});
 		if (controller) {
@@ -5563,28 +5548,10 @@ void BuildMain(SectionBuilder &builder) {
 					.onClick = [=] { Exd::GlassBubbles::ShowSettingsBox(controller); },
 				});
 				builder.addButton({
-					.id = u"exd/main_pillstack"_q,
-					.title = tr::lng_molten_pillstack_setup(),
-					.icon = { &st::exdIconOther },
-					.onClick = [=] { Exd::PillStack::ShowSettingsBox(controller); },
-				});
-				builder.addButton({
 					.id = u"exd/main_plugin_store"_q,
 					.title = tr::lng_molten_plugin_store(),
 					.icon = { &st::exdIconPlugins },
 					.onClick = [=] { Exd::PluginStore::ShowStoreBox(controller); },
-				});
-				builder.addButton({
-					.id = u"exd/main_playlists"_q,
-					.title = tr::lng_molten_player_playlists(),
-					.icon = { &st::exdIconGeneral },
-					.onClick = [=] { Exd::Playlists::ShowPlaylistsBox(controller); },
-				});
-				builder.addButton({
-					.id = u"exd/main_backup"_q,
-					.title = tr::lng_molten_backup_migration(),
-					.icon = { &st::exdIconOther },
-					.onClick = [=] { Exd::MoltenBackup::ShowBackupBox(controller); },
 				});
 			});
 		}
@@ -5666,7 +5633,7 @@ const auto kMainMeta = BuildHelper({
 const auto kGeneralMeta = BuildHelper({
 	.id = ExdGeneral::Id(),
 	.parentId = ExdMain::Id(),
-	.title = &tr::lng_exd_cat_messages,
+	.title = &tr::lng_exd_chats,
 	.icon = &st::exdIconChats,
 }, BuildMessages);
 
@@ -5722,15 +5689,15 @@ const auto kAiChatMeta = BuildHelper({
 const auto kPrivacyMeta = BuildHelper({
 	.id = ExdPrivacy::Id(),
 	.parentId = ExdMain::Id(),
-	.title = &tr::lng_exd_cat_privacy,
-	.icon = &st::menuIconLock,
+	.title = &tr::lng_molten_tools_main_section,
+	.icon = &st::menuIconSettings,
 }, BuildPrivacy);
 
 const auto kNetworkMeta = BuildHelper({
 	.id = ExdNetwork::Id(),
 	.parentId = ExdMain::Id(),
-	.title = &tr::lng_exd_cat_network,
-	.icon = &st::menuIconNetwork,
+	.title = &tr::lng_exd_general,
+	.icon = &st::exdIconGeneral,
 }, BuildNetwork);
 
 const auto kUpdatesMeta = BuildHelper({
