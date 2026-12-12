@@ -39,6 +39,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "base/event_filter.h"
 #include <QtGui/QPainterPath>
+#include <algorithm>
 #include "ui/ui_utility.h"
 #include "window/window_controller.h"
 
@@ -496,12 +497,109 @@ void Step::prepareCoverMask() {
 	_coverMask = Ui::PixmapFromImage(std::move(mask));
 }
 
+namespace {
+
+struct TintedBannerCache {
+	QImage source;
+	QImage tinted;
+	QRgb bgKey = 0;
+	QRgb dotKey = 0;
+	QRgb logoKey = 0;
+};
+
+[[nodiscard]] const QImage &ResolveTintedIntroBanner(
+		const QColor &bgColor,
+		const QColor &dotColor,
+		const QColor &logoColor) {
+	static TintedBannerCache cache;
+	if (cache.source.isNull()) {
+		cache.source = QImage(u":/gui/art/molten_intro_banner.png"_q)
+			.convertToFormat(QImage::Format_ARGB32);
+	}
+	if (cache.source.isNull()) {
+		return cache.source;
+	}
+	const auto bgRgba = bgColor.rgba();
+	const auto dotRgba = dotColor.rgba();
+	const auto logoRgba = logoColor.rgba();
+	if (!cache.tinted.isNull()
+		&& cache.bgKey == bgRgba
+		&& cache.dotKey == dotRgba
+		&& cache.logoKey == logoRgba) {
+		return cache.tinted;
+	}
+	const auto w = cache.source.width();
+	const auto h = cache.source.height();
+	QImage out(w, h, QImage::Format_ARGB32);
+
+	const auto bgR = bgColor.redF();
+	const auto bgG = bgColor.greenF();
+	const auto bgB = bgColor.blueF();
+	const auto dDotR = dotColor.redF() - bgR;
+	const auto dDotG = dotColor.greenF() - bgG;
+	const auto dDotB = dotColor.blueF() - bgB;
+	const auto dLogoR = logoColor.redF() - bgR;
+	const auto dLogoG = logoColor.greenF() - bgG;
+	const auto dLogoB = logoColor.blueF() - bgB;
+
+	// Reference dark-red source (#160607 bg, #8a3339 dots, #fffcfa logo)
+	// unmixed via 2x2 inverse on (R, (G+B)/2) into per-pixel (dot, logo) weights.
+	constexpr auto kSrcBgR = 22.0 / 255.0;
+	constexpr auto kSrcBgGB = 6.5 / 255.0;
+	constexpr auto kM00 = 3.6033983;
+	constexpr auto kM01 = -3.4314573;
+	constexpr auto kM10 = -0.69954604;
+	constexpr auto kM11 = 1.7083651;
+
+	for (auto y = 0; y < h; ++y) {
+		const auto *srcLine = reinterpret_cast<const QRgb*>(
+			cache.source.constScanLine(y));
+		auto *dstLine = reinterpret_cast<QRgb*>(out.scanLine(y));
+		for (auto x = 0; x < w; ++x) {
+			const auto px = srcLine[x];
+			const auto dr = (qRed(px) / 255.0) - kSrcBgR;
+			const auto dgb = ((qGreen(px) + qBlue(px)) / 510.0) - kSrcBgGB;
+			const auto wDot = std::clamp(kM00 * dr + kM01 * dgb, 0.0, 1.0);
+			const auto wLogo = std::clamp(kM10 * dr + kM11 * dgb, 0.0, 1.0);
+			const auto r = std::clamp(bgR + wDot * dDotR + wLogo * dLogoR, 0.0, 1.0);
+			const auto g = std::clamp(bgG + wDot * dDotG + wLogo * dLogoG, 0.0, 1.0);
+			const auto b = std::clamp(bgB + wDot * dDotB + wLogo * dLogoB, 0.0, 1.0);
+			dstLine[x] = qRgba(
+				int(r * 255.0 + 0.5),
+				int(g * 255.0 + 0.5),
+				int(b * 255.0 + 0.5),
+				255);
+		}
+	}
+	cache.tinted = std::move(out);
+	cache.bgKey = bgRgba;
+	cache.dotKey = dotRgba;
+	cache.logoKey = logoRgba;
+	return cache.tinted;
+}
+
+} // namespace
+
 void Step::paintCover(QPainter &p, int top) {
-	static const auto banner = QImage(u":/gui/art/molten_intro_banner.png"_q);
+	const auto windowBg = st::windowBg->c;
+	const auto accent = st::windowBgActive->c;
+	const auto isDark = (windowBg.lightnessF() < 0.5);
+	const auto hue = (accent.hslHueF() >= 0.0) ? accent.hslHueF() : 0.98;
+	const auto sat = std::max(0.0, accent.hslSaturationF());
+	const auto bgColor = isDark
+		? QColor::fromHslF(hue, std::clamp(sat * 0.70, 0.0, 0.55), 0.055)
+		: QColor::fromHslF(hue, std::clamp(sat * 0.65, 0.0, 0.55), 0.95);
+	const auto dotColor = isDark
+		? QColor::fromHslF(hue, std::clamp(sat * 0.65, 0.0, 0.48), 0.42)
+		: QColor::fromHslF(hue, std::clamp(sat * 0.60, 0.0, 0.44), 0.57);
+	const auto logoColor = isDark
+		? QColor::fromHslF(hue, std::min(sat * 0.15, 0.10), 0.99)
+		: QColor::fromHslF(hue, std::min(sat * 0.15, 0.10), 0.02);
+
+	const auto &banner = ResolveTintedIntroBanner(bgColor, dotColor, logoColor);
 	if (!banner.isNull()) {
 		const auto coverHeight = std::max(0, top + st::introCoverHeight);
 		if (coverHeight > 0) {
-			const auto fillColor = banner.pixelColor(banner.width() / 2, 0);
 			const auto fitW = float64(width()) / banner.width();
 			const auto fitH = float64(st::introCoverHeight) / banner.height();
 			// Fill width on standard/wide windows without over-zooming logo,
@@ -513,7 +611,7 @@ void Step::paintCover(QPainter &p, int top) {
 			const auto bannerHeight = banner.height() * scale;
 			p.save();
 			p.setClipRect(QRect(0, 0, width(), coverHeight));
-			p.fillRect(QRect(0, 0, width(), coverHeight), fillColor);
+			p.fillRect(QRect(0, 0, width(), coverHeight), bgColor);
 			p.setRenderHint(QPainter::SmoothPixmapTransform);
 			p.drawImage(QRectF(
 				(width() - bannerWidth) / 2.,
