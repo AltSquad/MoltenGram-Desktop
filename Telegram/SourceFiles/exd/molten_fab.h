@@ -72,6 +72,10 @@ struct ActionItem {
 [[nodiscard]] Size CurrentSize();
 [[nodiscard]] Alignment CurrentAlignment();
 [[nodiscard]] ColorStyle CurrentColorStyle();
+[[nodiscard]] Shape CurrentActiveShape();
+[[nodiscard]] ColorStyle CurrentActiveColorStyle();
+[[nodiscard]] int CurrentAnimStyle();
+[[nodiscard]] int CurrentAnimSpeedPercent();
 [[nodiscard]] bool GlassEnabled();
 [[nodiscard]] int ButtonPixelSize(Size size);
 [[nodiscard]] QPainterPath BuildShapePath(const QRectF &rect, Shape shape);

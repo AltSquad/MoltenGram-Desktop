@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/molten_fab.h"
 
 #include "boxes/contacts_box.h"
+#include "core/click_handler_types.h"
+#include "ui/widgets/fields/input_field.h"
 #include "data/data_user.h"
 #include "exd/exd_config.h"
 #include "exd/exd_md3.h"
@@ -185,6 +187,59 @@ struct FabColors {
 	}
 }
 
+[[nodiscard]] QString AnimStyleName(int style, bool isRu) {
+	switch (style) {
+	case 1:
+		return isRu ? u"\u041F\u043B\u0430\u0432\u043D\u0430\u044F (Cubic)"_q : u"Smooth (Cubic)"_q;
+	case 2:
+		return isRu ? u"\u0420\u0435\u0437\u043A\u0430\u044F (Snappy)"_q : u"Snappy (Quint)"_q;
+	case 0:
+	default:
+		return isRu ? u"\u041F\u0440\u0443\u0436\u0438\u043D\u043D\u0430\u044F (MD3 Expressive)"_q : u"Spring (MD3 Expressive)"_q;
+	}
+}
+
+[[nodiscard]] QColor BlendColor(const QColor &a, const QColor &b, float64 t) {
+	const auto k = std::clamp(t, 0.0, 1.0);
+	return QColor::fromRgbF(
+		a.redF() + (b.redF() - a.redF()) * k,
+		a.greenF() + (b.greenF() - a.greenF()) * k,
+		a.blueF() + (b.blueF() - a.blueF()) * k,
+		a.alphaF() + (b.alphaF() - a.alphaF()) * k);
+}
+
+[[nodiscard]] anim::transition ResolveAnimTransition(int style) {
+	switch (style) {
+	case 1: return anim::easeOutCubic;
+	case 2: return anim::easeOutQuint;
+	case 0:
+	default: return anim::easeOutBack;
+	}
+}
+
+[[nodiscard]] crl::time ResolveAnimDurationMs(int style, int speedPct) {
+	const auto base = (style == 2) ? 150.0 : ((style == 1) ? 210.0 : 250.0);
+	const auto speed = std::clamp(speedPct, 50, 200);
+	return static_cast<crl::time>(std::max(80.0, std::round(base * 100.0 / speed)));
+}
+
+[[nodiscard]] QString NormalizeCustomUrl(QString target) {
+	target = target.trimmed();
+	if (target.isEmpty()) {
+		return QString();
+	}
+	if (target.startsWith(u'@')) {
+		return u"https://t.me/"_q + target.mid(1);
+	}
+	if (!target.contains(u"://"_q)) {
+		if (target.startsWith(u"t.me/"_q, Qt::CaseInsensitive)) {
+			return u"https://"_q + target;
+		}
+		return u"https://t.me/"_q + target;
+	}
+	return target;
+}
+
 void PaintFabButtonSurface(
 		QPainter &p,
 		const QRectF &rect,
@@ -308,6 +363,25 @@ ColorStyle CurrentColorStyle() {
 	return static_cast<ColorStyle>(std::clamp(v, 0, 3));
 }
 
+Shape CurrentActiveShape() {
+	const auto v = Exd::Int(u"fab_active_shape"_q);
+	return static_cast<Shape>(std::clamp(v, 0, 3));
+}
+
+ColorStyle CurrentActiveColorStyle() {
+	const auto v = Exd::Int(u"fab_active_color_style"_q);
+	return static_cast<ColorStyle>(std::clamp(v, 0, 3));
+}
+
+int CurrentAnimStyle() {
+	return std::clamp(Exd::Int(u"fab_anim_style"_q), 0, 2);
+}
+
+int CurrentAnimSpeedPercent() {
+	const auto v = Exd::Int(u"fab_anim_speed"_q);
+	return (v <= 0) ? 100 : std::clamp(v, 50, 200);
+}
+
 bool GlassEnabled() {
 	return Exd::Bool(u"glass_enabled"_q)
 		&& Exd::Bool(u"glass_fab"_q);
@@ -393,6 +467,14 @@ void Widget::reloadConfig() {
 	for (const auto &k : keys) {
 		_actions.push_back({ k, ActionLabel(k, isRu), QRect() });
 	}
+	const auto customTarget = Exd::String(u"fab_custom_target"_q).trimmed();
+	if (!customTarget.isEmpty()) {
+		auto customLabel = Exd::String(u"fab_custom_label"_q).trimmed();
+		if (customLabel.isEmpty()) {
+			customLabel = customTarget;
+		}
+		_actions.push_back({ u"custom"_q, customLabel, QRect() });
+	}
 	if (!SpeedDialEnabled() && _expanded) {
 		_expanded = false;
 		_expandAnimation.stop();
@@ -424,6 +506,8 @@ void Widget::setExpanded(bool expanded, bool animated) {
 		_pressedAction = -1;
 	}
 	if (animated) {
+		const auto style = CurrentAnimStyle();
+		const auto dur = ResolveAnimDurationMs(style, CurrentAnimSpeedPercent());
 		_expandAnimation.start(
 			[=] {
 				relayout();
@@ -431,8 +515,8 @@ void Widget::setExpanded(bool expanded, bool animated) {
 			},
 			_expanded ? 0.0 : 1.0,
 			_expanded ? 1.0 : 0.0,
-			200,
-			anim::easeOutCubic);
+			dur,
+			ResolveAnimTransition(style));
 	} else {
 		_expandAnimation.stop();
 	}
@@ -579,6 +663,21 @@ void Widget::paintActionIcon(
 		p.drawArc(QRectF(cx - s * 0.85, cy + s * 0.2, s * 1.4, s * 0.9), 0, 180 * 16);
 		p.drawLine(QPointF(cx + s * 0.6, cy - s * 0.15), QPointF(cx + s * 0.6, cy + s * 0.35));
 		p.drawLine(QPointF(cx + s * 0.35, cy + s * 0.1), QPointF(cx + s * 0.85, cy + s * 0.1));
+	} else if (key == u"custom"_q) {
+		// Star / shortcut icon
+		QPainterPath star;
+		for (int i = 0; i < 10; ++i) {
+			const auto rad = (i % 2 == 0) ? (s * 0.85) : (s * 0.38);
+			const auto ang = -kPi / 2.0 + i * (kPi / 5.0);
+			const auto pt = QPointF(cx + rad * std::cos(ang), cy + rad * std::sin(ang));
+			if (i == 0) {
+				star.moveTo(pt);
+			} else {
+				star.lineTo(pt);
+			}
+		}
+		star.closeSubpath();
+		p.drawPath(star);
 	} else {
 		// Settings gear circle
 		p.drawEllipse(QPointF(cx, cy), s * 0.35, s * 0.35);
@@ -599,10 +698,17 @@ void Widget::paintEvent(QPaintEvent *e) {
 	QPainter p(this);
 	PainterHighQualityEnabler hq(p);
 
-	const auto shape = CurrentShape();
-	const auto colors = ResolveFabColors(CurrentColorStyle());
-	const auto glass = GlassEnabled();
 	const auto openProgress = _expandAnimation.value(_expanded ? 1.0 : 0.0);
+	const auto morphT = SpeedDialEnabled() ? std::clamp(openProgress, 0.0, 1.0) : 0.0;
+	const auto shape = (morphT >= 0.5) ? CurrentActiveShape() : CurrentShape();
+	const auto idleColors = ResolveFabColors(CurrentColorStyle());
+	const auto activeColors = ResolveFabColors(CurrentActiveColorStyle());
+	auto colors = idleColors;
+	if (morphT > 0.001) {
+		colors.bg = BlendColor(idleColors.bg, activeColors.bg, morphT);
+		colors.fg = BlendColor(idleColors.fg, activeColors.fg, morphT);
+	}
+	const auto glass = GlassEnabled();
 	const auto hoverFactor = _hoverAnimation.value(_fabHovered ? 1.0 : 0.0);
 
 	if (SpeedDialEnabled() && openProgress > 0.005) {
@@ -816,6 +922,11 @@ void Widget::triggerAction(const QString &key) {
 		controller->showAddContact();
 	} else if (key == u"settings"_q) {
 		controller->showSettings();
+	} else if (key == u"custom"_q) {
+		const auto url = NormalizeCustomUrl(Exd::String(u"fab_custom_target"_q));
+		if (!url.isEmpty()) {
+			UrlClickHandler::Open(url);
+		}
 	}
 }
 
@@ -828,10 +939,16 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 
 		const auto content = box->verticalLayout();
 
-		// Interactive live preview card
+		// Interactive live preview card (click to toggle idle/expanded state)
+		const auto previewOpen = box->lifetime().make_state<bool>(false);
 		const auto preview = content->add(
-			object_ptr<Ui::FixedHeightWidget>(content, style::ConvertScale(116)),
+			object_ptr<Ui::AbstractButton>(content),
 			style::margins(style::ConvertScale(16), style::ConvertScale(8), style::ConvertScale(16), style::ConvertScale(8)));
+		preview->resize(preview->width(), style::ConvertScale(116));
+		preview->setClickedCallback([=] {
+			*previewOpen = !(*previewOpen);
+			preview->update();
+		});
 		preview->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(preview);
 			PainterHighQualityEnabler hq(p);
@@ -853,6 +970,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			}
 
 			const auto enabled = Enabled();
+			const auto expanded = *previewOpen && SpeedDialEnabled();
 			const auto btnSize = ButtonPixelSize(CurrentSize());
 			const auto margin = style::ConvertScale(16);
 			const auto alignLeft = (CurrentAlignment() == Alignment::Left);
@@ -864,10 +982,22 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			if (!enabled) {
 				p.setOpacity(0.32);
 			}
-			const auto colors = ResolveFabColors(CurrentColorStyle());
-			PaintFabButtonSurface(p, btnRect, CurrentShape(), colors, GlassEnabled(), 0.0, false);
-			PaintComposeOrPlusIcon(p, btnRect, colors.fg, SpeedDialEnabled(), 0.0);
+			const auto curShape = expanded ? CurrentActiveShape() : CurrentShape();
+			const auto colors = ResolveFabColors(expanded ? CurrentActiveColorStyle() : CurrentColorStyle());
+			PaintFabButtonSurface(p, btnRect, curShape, colors, GlassEnabled(), 0.0, false);
+			PaintComposeOrPlusIcon(p, btnRect, colors.fg, SpeedDialEnabled(), expanded ? 1.0 : 0.0);
 			p.restore();
+
+			// State hint label
+			p.setPen(tokens.onSurfaceVariant);
+			p.setFont(st::normalFont);
+			const auto hint = expanded
+				? (isRu ? u"\u0420\u0430\u0441\u043A\u0440\u044B\u0442\u043E (\u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u0441\u043C\u0435\u043D\u044B)"_q : u"Expanded (click to toggle)"_q)
+				: (isRu ? u"\u041E\u0431\u044B\u0447\u043D\u044B\u0439 \u0432\u0438\u0434 (\u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u0441\u043C\u0435\u043D\u044B)"_q : u"Idle state (click to toggle)"_q);
+			p.drawText(
+				QRectF(r.left() + style::ConvertScale(16), r.bottom() - style::ConvertScale(24), r.width() - style::ConvertScale(32), style::ConvertScale(18)),
+				alignLeft ? (Qt::AlignRight | Qt::AlignVCenter) : (Qt::AlignLeft | Qt::AlignVCenter),
+				hint);
 		}, preview->lifetime());
 
 		Exd::Config::Instance().changes() | rpl::filter([](const QString &key) {
@@ -951,6 +1081,63 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			Exd::Config::Instance().setInt(u"fab_color_style"_q, next);
 		});
 
+		Settings::AddButtonWithLabel(
+			styleCard,
+			rpl::single(isRu ? u"\u0424\u043E\u0440\u043C\u0430 \u0432 \u0440\u0430\u0441\u043A\u0440\u044B\u0442\u043E\u043C \u0432\u0438\u0434\u0435"_q : u"Expanded Shape"_q),
+			Exd::Config::Instance().intChanges(u"fab_active_shape"_q) | rpl::map([=](int v) {
+				return ShapeName(static_cast<Shape>(std::clamp(v, 0, 3)), isRu);
+			}),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			const auto next = (static_cast<int>(CurrentActiveShape()) + 1) % 4;
+			Exd::Config::Instance().setInt(u"fab_active_shape"_q, next);
+		});
+
+		Settings::AddButtonWithLabel(
+			styleCard,
+			rpl::single(isRu ? u"\u0426\u0432\u0435\u0442 \u0432 \u0440\u0430\u0441\u043A\u0440\u044B\u0442\u043E\u043C \u0432\u0438\u0434\u0435"_q : u"Expanded Color Role"_q),
+			Exd::Config::Instance().intChanges(u"fab_active_color_style"_q) | rpl::map([=](int v) {
+				return ColorStyleName(static_cast<ColorStyle>(std::clamp(v, 0, 3)), isRu);
+			}),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			const auto next = (static_cast<int>(CurrentActiveColorStyle()) + 1) % 4;
+			Exd::Config::Instance().setInt(u"fab_active_color_style"_q, next);
+		});
+
+		Settings::AddButtonWithLabel(
+			styleCard,
+			rpl::single(isRu ? u"\u0421\u0442\u0438\u043B\u044C \u0430\u043D\u0438\u043C\u0430\u0446\u0438\u0438"_q : u"Animation Curve"_q),
+			Exd::Config::Instance().intChanges(u"fab_anim_style"_q) | rpl::map([=](int v) {
+				return AnimStyleName(std::clamp(v, 0, 2), isRu);
+			}),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			const auto next = (CurrentAnimStyle() + 1) % 3;
+			Exd::Config::Instance().setInt(u"fab_anim_style"_q, next);
+		});
+
+		Settings::AddButtonWithLabel(
+			styleCard,
+			rpl::single(isRu ? u"\u0421\u043A\u043E\u0440\u043E\u0441\u0442\u044C \u0430\u043D\u0438\u043C\u0430\u0446\u0438\u0438"_q : u"Animation Speed"_q),
+			Exd::Config::Instance().intChanges(u"fab_anim_speed"_q) | rpl::map([](int v) {
+				const auto pct = (v <= 0) ? 100 : std::clamp(v, 50, 200);
+				return QString::number(pct) + u"%"_q;
+			}),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			constexpr int kSteps[] = { 50, 75, 100, 125, 150, 200 };
+			const auto cur = CurrentAnimSpeedPercent();
+			int next = kSteps[0];
+			for (const auto s : kSteps) {
+				if (s > cur) {
+					next = s;
+					break;
+				}
+			}
+			Exd::Config::Instance().setInt(u"fab_anim_speed"_q, next);
+		});
+
 		Exd::Md3::AddSectionLabel(
 			content,
 			isRu ? u"\u041F\u0443\u043D\u043A\u0442\u044B Speed Dial"_q : u"Speed Dial Actions"_q);
@@ -978,6 +1165,49 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				});
 		}
 
+		Settings::AddButtonWithLabel(
+			itemsCard,
+			rpl::single(isRu ? u"\u0421\u0432\u043E\u0439 \u043F\u0443\u043D\u043A\u0442 (\u0441\u0441\u044B\u043B\u043A\u0430 / @username)"_q : u"Custom Action (Link / @username)"_q),
+			Exd::Config::Instance().stringChanges(u"fab_custom_target"_q) | rpl::map([=](const QString &val) {
+				const auto trimmed = val.trimmed();
+				return trimmed.isEmpty()
+					? (isRu ? u"\u041D\u0435 \u0437\u0430\u0434\u0430\u043D"_q : u"Not set"_q)
+					: trimmed;
+			}),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			controller->show(Box([=](not_null<Ui::GenericBox*> editBox) {
+				editBox->setTitle(rpl::single(
+					isRu ? u"\u0421\u0432\u043E\u0439 \u043F\u0443\u043D\u043A\u0442 Speed Dial"_q : u"Custom Speed Dial Action"_q));
+				const auto layout = editBox->verticalLayout();
+				const auto labelField = layout->add(
+					object_ptr<Ui::InputField>(
+						layout,
+						st::defaultInputField,
+						rpl::single(isRu ? u"\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435"_q : u"Title"_q),
+						Exd::String(u"fab_custom_label"_q)),
+					st::boxRowPadding);
+				const auto targetField = layout->add(
+					object_ptr<Ui::InputField>(
+						layout,
+						st::defaultInputField,
+						rpl::single(isRu ? u"@username \u0438\u043B\u0438 \u0441\u0441\u044B\u043B\u043A\u0430 (t.me/... / tg://...)"_q : u"@username or link (t.me/... / tg://...)"_q),
+						Exd::String(u"fab_custom_target"_q)),
+					st::boxRowPadding);
+				editBox->addLeftButton(rpl::single(isRu ? u"\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C"_q : u"Clear"_q), [=] {
+					Exd::Config::Instance().setString(u"fab_custom_label"_q, QString());
+					Exd::Config::Instance().setString(u"fab_custom_target"_q, QString());
+					editBox->closeBox();
+				});
+				editBox->addButton(tr::lng_settings_save(), [=] {
+					Exd::Config::Instance().setString(u"fab_custom_label"_q, labelField->getLastText().trimmed());
+					Exd::Config::Instance().setString(u"fab_custom_target"_q, targetField->getLastText().trimmed());
+					editBox->closeBox();
+				});
+				editBox->addButton(tr::lng_cancel(), [=] { editBox->closeBox(); });
+			}));
+		});
+
 		Ui::AddSkip(content);
 		box->addLeftButton(rpl::single(isRu ? u"\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C"_q : u"Reset"_q), [=] {
 			auto &cfg = Exd::Config::Instance();
@@ -989,6 +1219,12 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			cfg.setInt(u"fab_color_style"_q, 0);
 			cfg.setString(u"fab_items"_q, DefaultItemsString());
 			cfg.setBool(u"glass_fab"_q, true);
+			cfg.setInt(u"fab_active_shape"_q, 1);
+			cfg.setInt(u"fab_active_color_style"_q, 1);
+			cfg.setInt(u"fab_anim_style"_q, 0);
+			cfg.setInt(u"fab_anim_speed"_q, 100);
+			cfg.setString(u"fab_custom_label"_q, QString());
+			cfg.setString(u"fab_custom_target"_q, QString());
 			box->closeBox();
 			ShowSettingsBox(controller);
 		});
