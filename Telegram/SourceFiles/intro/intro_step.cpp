@@ -585,7 +585,7 @@ void Step::paintCover(QPainter &p, int top) {
 	const auto accent = st::windowBgActive->c;
 	const auto isDark = (windowBg.lightnessF() < 0.5);
 	const auto hue = (accent.hslHueF() >= 0.0) ? accent.hslHueF() : 0.98;
-	const auto sat = std::max(0.0, accent.hslSaturationF());
+	const auto sat = std::max(0.0, double(accent.hslSaturationF()));
 	const auto bgColor = isDark
 		? QColor::fromHslF(hue, std::clamp(sat * 0.70, 0.0, 0.55), 0.055)
 		: QColor::fromHslF(hue, std::clamp(sat * 0.65, 0.0, 0.55), 0.95);
