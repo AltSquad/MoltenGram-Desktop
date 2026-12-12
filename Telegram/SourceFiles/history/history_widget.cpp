@@ -12172,6 +12172,7 @@ void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 	}
 	const auto paused = controller()->isGifPausedAtLeastFor(
 		Window::GifPauseReason::Any);
+	const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
 	if (const auto pillRadius = Exd::Md3::FloatingField()
 				? st::historyComposePillRadius
 				: 0;
@@ -12191,13 +12192,25 @@ void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 			right - margins.right() - margins.left(),
 			backh - margins.top() - margins.bottom());
 		const auto radius = std::min(pillRadius, pill.height() / 2);
-		auto hq = PainterHighQualityEnabler(p);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::historyComposePillBg);
-		p.drawRoundedRect(myrtlrect(pill), radius, radius);
+		if (glass.enabled) {
+			Exd::Md3::PaintLiquidGlass(
+				p,
+				QRectF(myrtlrect(pill)),
+				float64(radius),
+				glass);
+		} else {
+			auto hq = PainterHighQualityEnabler(p);
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::historyComposePillBg);
+			p.drawRoundedRect(myrtlrect(pill), radius, radius);
+		}
 		backy += margins.top();
 	} else {
-		p.fillRect(myrtlrect(0, backy, width(), backh), st::historyReplyBg);
+		const auto barRect = myrtlrect(0, backy, width(), backh);
+		p.fillRect(barRect, st::historyReplyBg);
+		if (glass.enabled) {
+			Exd::Md3::PaintLiquidGlass(p, QRectF(barRect), 0., glass);
+		}
 	}
 
 	const auto media = (!_previewDrawPreview

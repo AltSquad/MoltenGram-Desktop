@@ -2354,26 +2354,12 @@ void PartAppearance0(SectionBuilder &builder) {
 	builder.addSkip();
 	builder.card([&] {
 		builder.addButton({
-			.id = u"exd/md3"_q,
-			.title = tr::lng_exd_md3_title(),
-			.icon = { &st::exdIconAppearance },
-			.onClick = [=] { Exd::Md3::ShowSettingsBox(controller); },
-			.keywords = { u"material"_q, u"md3"_q, u"design"_q },
-		});
-		builder.addButton({
 			.id = u"exd/app_icon"_q,
 			.title = tr::lng_exd_app_icon(),
 			.icon = { &st::exdIconAppearance },
 			.onClick = [=] { ShowAppIconBox(controller); },
 		});
 	});
-	if (controller
-		&& controller->highlightControlId().startsWith(u"exd/md3/"_q)) {
-		crl::on_main(controller, [=] {
-			Exd::Md3::ShowSettingsBox(controller);
-		});
-	}
-	AddAbout(builder, tr::lng_exd_md3_about());
 
 	builder.addSkip();
 	builder.card([&] {
@@ -4647,20 +4633,57 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 		builder.addButton({
 			.id = u"exd/molten_ui_preset"_q,
 			.title = tr::lng_molten_ui_preset(),
-			.icon = { &st::exdIconAppearance },
+			.icon = { &st::menuIconPalette },
 			.onClick = [=] { Exd::Md3::ShowUiStylePresetBox(controller); },
+			.keywords = { u"preset"_q, u"style"_q, u"md3"_q, u"glass"_q },
+		});
+		builder.addButton({
+			.id = u"exd/molten_monet_dynamic"_q,
+			.title = tr::lng_exd_monet_dynamic(),
+			.icon = { &st::exdIconAppearance },
+			.toggled = Exd::Config::Instance().boolChanges(u"md3_monet_dynamic"_q),
+			.onClick = [=] {
+				Exd::Config::Instance().setBool(
+					u"md3_monet_dynamic"_q,
+					!Exd::Bool(u"md3_monet_dynamic"_q));
+				Exd::Md3::ReapplyMonetTheme();
+			},
+			.keywords = { u"monet"_q, u"material you"_q, u"theme"_q, u"dynamic"_q },
 		});
 		builder.addButton({
 			.id = u"exd/molten_monet"_q,
 			.title = tr::lng_molten_search_monet_palette(),
 			.icon = { &st::exdIconAppearance },
 			.onClick = [=] { Exd::Md3::ShowMonetColorBox(controller); },
+			.keywords = { u"monet"_q, u"palette"_q, u"accent"_q, u"amoled"_q },
 		});
 		builder.addButton({
 			.id = u"exd/molten_liquid_glass"_q,
 			.title = tr::lng_molten_liquid_glass(),
 			.icon = { &st::exdIconAppearance },
 			.onClick = [=] { Exd::Md3::ShowLiquidGlassBox(controller); },
+			.keywords = { u"glass"_q, u"liquid"_q, u"blur"_q },
+		});
+		builder.addButton({
+			.id = u"exd/molten_glass_bubbles"_q,
+			.title = tr::lng_molten_glass_messages(),
+			.icon = { &st::exdIconChats },
+			.onClick = [=] { Exd::GlassBubbles::ShowSettingsBox(controller); },
+			.keywords = { u"glass"_q, u"bubbles"_q, u"frosted"_q },
+		});
+		builder.addButton({
+			.id = u"exd/md3"_q,
+			.title = tr::lng_exd_md3_title(),
+			.icon = { &st::exdIconAppearance },
+			.onClick = [=] { Exd::Md3::ShowSettingsBox(controller); },
+			.keywords = { u"material"_q, u"md3"_q, u"design"_q },
+		});
+		builder.addButton({
+			.id = u"exd/molten_avatar_shapes"_q,
+			.title = tr::lng_molten_avatar_shapes(),
+			.icon = { &st::menuIconProfile },
+			.onClick = [=] { Exd::AvatarShapes::ShowSettingsBox(controller); },
+			.keywords = { u"avatar"_q, u"shapes"_q, u"md3"_q },
 		});
 		builder.addButton({
 			.id = u"exd/molten_icon_packs"_q,
@@ -4669,10 +4692,10 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 			.onClick = [=] { Exd::Md3::ShowIconPacksBox(controller); },
 		});
 		builder.addButton({
-			.id = u"exd/molten_avatar_shapes"_q,
-			.title = tr::lng_molten_avatar_shapes(),
-			.icon = { &st::menuIconProfile },
-			.onClick = [=] { Exd::AvatarShapes::ShowSettingsBox(controller); },
+			.id = u"exd/molten_custom_icon_packs_appearance"_q,
+			.title = tr::lng_molten_custom_icon_packs(),
+			.icon = { &st::exdIconAppearance },
+			.onClick = [=] { Exd::IconPacks::ShowIconPacksBox(controller); },
 		});
 		builder.addButton({
 			.id = u"exd/molten_media_carousel"_q,
@@ -4686,7 +4709,12 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 			},
 		});
 	});
-	AddAbout(builder, tr::lng_molten_media_carousel_about());
+	if (controller->highlightControlId().startsWith(u"exd/md3/"_q)) {
+		crl::on_main(controller, [=] {
+			Exd::Md3::ShowSettingsBox(controller);
+		});
+	}
+	AddAbout(builder, tr::lng_exd_md3_about());
 }
 
 void PartMoltenMessages(SectionBuilder &builder) {
@@ -4855,13 +4883,13 @@ void PartMoltenOther(SectionBuilder &builder) {
 
 void BuildMessages(SectionBuilder &builder) {
 	AddCategorySearch(builder, { ExdGeneralId() }, [&] {
+		PartMoltenMessages(builder);
 		PartChats4(builder);
 		PartChats5(builder);
 		PartChats3(builder);
 		PartChats8(builder);
 		PartChats2(builder);
 		PartChats7(builder);
-		PartMoltenMessages(builder);
 	});
 }
 
@@ -4872,6 +4900,7 @@ void BuildAppearance(SectionBuilder &builder) {
 		ExdAppearanceId(),
 		ExdNavigationId(),
 	}, [&] {
+		PartMoltenAppearance(builder);
 		PartAppearance0(builder);
 		PartAppearance1(builder);
 		PartAppearance2(builder);
@@ -4879,7 +4908,6 @@ void BuildAppearance(SectionBuilder &builder) {
 		PartGeneral3(builder);
 		PartChats0(builder);
 		PartPremium(builder);
-		PartMoltenAppearance(builder);
 		builder.addSkip();
 		builder.card([&] {
 			builder.addSectionButton({
@@ -5169,11 +5197,11 @@ void PartPremium(SectionBuilder &builder) {
 
 void BuildPrivacy(SectionBuilder &builder) {
 	AddCategorySearch(builder, { ExdPrivacyId() }, [&] {
+		PartMoltenPrivacy(builder);
 		PartGeneral0(builder);
 		PartGeneral6(builder);
 		PartGeneral7(builder);
 		PartAyu(builder);
-		PartMoltenPrivacy(builder);
 	});
 }
 
@@ -5450,21 +5478,72 @@ void BuildOther(SectionBuilder &builder) {
 	if (!builder.controller()) {
 		return;
 	}
+	PartMoltenOther(builder);
 	PartOtherClient(builder);
 	PartOtherSync(builder);
-	PartMoltenOther(builder);
 }
 
 void BuildMain(SectionBuilder &builder) {
+	const auto controller = builder.controller();
 	AddHeader(builder);
 	AddCategorySearch(builder, AllCategorySections(), [&] {
 		AddCategoryGrid(builder);
+		if (controller) {
+			if (!style::Md3Grouped()) {
+				builder.addSkip();
+			}
+			builder.card([&] {
+				builder.addSubsectionTitle(tr::lng_molten_design_section());
+				builder.addButton({
+					.id = u"exd/main_ui_preset"_q,
+					.title = tr::lng_molten_ui_preset(),
+					.icon = { &st::menuIconPalette },
+					.onClick = [=] { Exd::Md3::ShowUiStylePresetBox(controller); },
+				});
+				builder.addButton({
+					.id = u"exd/main_monet"_q,
+					.title = tr::lng_molten_search_monet_palette(),
+					.icon = { &st::exdIconAppearance },
+					.onClick = [=] { Exd::Md3::ShowMonetColorBox(controller); },
+				});
+				builder.addButton({
+					.id = u"exd/main_liquid_glass"_q,
+					.title = tr::lng_molten_liquid_glass(),
+					.icon = { &st::exdIconAppearance },
+					.onClick = [=] { Exd::Md3::ShowLiquidGlassBox(controller); },
+				});
+				builder.addButton({
+					.id = u"exd/main_pillstack"_q,
+					.title = tr::lng_molten_pillstack_setup(),
+					.icon = { &st::exdIconOther },
+					.onClick = [=] { Exd::PillStack::ShowSettingsBox(controller); },
+				});
+				builder.addButton({
+					.id = u"exd/main_plugin_store"_q,
+					.title = tr::lng_molten_plugin_store(),
+					.icon = { &st::exdIconPlugins },
+					.onClick = [=] { Exd::PluginStore::ShowStoreBox(controller); },
+				});
+				builder.addButton({
+					.id = u"exd/main_playlists"_q,
+					.title = tr::lng_molten_player_playlists(),
+					.icon = { &st::exdIconGeneral },
+					.onClick = [=] { Exd::Playlists::ShowPlaylistsBox(controller); },
+				});
+				builder.addButton({
+					.id = u"exd/main_backup"_q,
+					.title = tr::lng_molten_backup_migration(),
+					.icon = { &st::exdIconOther },
+					.onClick = [=] { Exd::MoltenBackup::ShowBackupBox(controller); },
+				});
+			});
+		}
 		if (!style::Md3Grouped()) {
 			builder.addSkip();
 		}
 		builder.card([&] {
 			builder.addSectionButton({
-				.title = tr::lng_exd_other(),
+				.title = tr::lng_molten_tools_main_section(),
 				.targetSection = ExdOtherId(),
 				.icon = { &st::exdIconOther },
 			});

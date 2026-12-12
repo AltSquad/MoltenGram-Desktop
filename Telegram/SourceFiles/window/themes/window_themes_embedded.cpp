@@ -420,15 +420,20 @@ void EnsureMonetThemeHook() {
 			&& (!bgColor.isValid()
 				|| Exd::Md3::RelativeLuminance(bgColor) < 0.35);
 		const auto needsRoles = (dark && Exd::Md3::MonetTrueAmoled())
-			|| (Exd::Md3::MonetDynamic()
-				&& Exd::Md3::MonetPalette()
-					!= int(Exd::Md3::MonetPaletteStyle::FollowTheme))
+			|| Exd::Md3::MonetDynamic()
 			|| (Exd::Md3::MonetContrastLevel() > 0);
 		if (!needsRoles) {
 			return;
 		}
 		const auto scheme = EmbeddedSchemeOf(*embedded);
-		const auto accent = SystemAccentColor().value_or(scheme.accentColor);
+		auto accent = SystemAccentColor().value_or(scheme.accentColor);
+		const auto customHex = Exd::Md3::MonetColor();
+		if (!customHex.isEmpty()) {
+			const auto custom = QColor(customHex);
+			if (custom.isValid()) {
+				accent = custom;
+			}
+		}
 		applying = true;
 		auto copy = style::palette();
 		copy.finalize();
@@ -458,7 +463,14 @@ style::colorizer ColorizerForTheme(const QString &absolutePath) {
 		return {};
 	}
 	if (Exd::Md3::MonetDynamic()) {
-		const auto seed = SystemAccentColor().value_or(i->accentColor);
+		auto seed = SystemAccentColor().value_or(i->accentColor);
+		const auto customHex = Exd::Md3::MonetColor();
+		if (!customHex.isEmpty()) {
+			const auto custom = QColor(customHex);
+			if (custom.isValid()) {
+				seed = custom;
+			}
+		}
 		return BuildMonetColorizer(*i, seed, true);
 	}
 	const auto &settings = Core::App().settings();

@@ -92,8 +92,14 @@ void RequestRestart(not_null<Window::SessionController*> controller) {
 
 void RepaintAll() {
 	for (const auto widget : QApplication::topLevelWidgets()) {
-		if (widget) {
-			widget->update();
+		if (!widget) {
+			continue;
+		}
+		widget->update();
+		for (const auto child : widget->findChildren<QWidget*>()) {
+			if (child && child->isVisible()) {
+				child->update();
+			}
 		}
 	}
 }
@@ -600,10 +606,13 @@ bool ApplyMonetThemeRoles(
 		const QColor &seed) {
 	const auto trueAmoled = dark && MonetTrueAmoled();
 	const auto monetDynamic = MonetDynamic();
-	const auto paletteStyle = MonetPalette();
+	const auto rawStyle = MonetPalette();
+	const auto paletteStyle = (monetDynamic
+		&& rawStyle == int(MonetPaletteStyle::FollowTheme))
+		? int(MonetPaletteStyle::TonalSpot)
+		: rawStyle;
 	const auto contrastLevel = MonetContrastLevel();
-	const auto hasTonalPalette = monetDynamic
-		&& (paletteStyle != int(MonetPaletteStyle::FollowTheme));
+	const auto hasTonalPalette = monetDynamic;
 	if (!trueAmoled && !hasTonalPalette && contrastLevel <= 0) {
 		return false;
 	}
@@ -632,9 +641,18 @@ bool ApplyMonetThemeRoles(
 		}
 	};
 
-	const auto effectiveSeed = seed.isValid()
+	auto effectiveSeed = seed.isValid()
 		? seed
 		: readColor(QLatin1String("windowBgActive"));
+	if (monetDynamic) {
+		const auto hex = MonetColor();
+		if (!hex.isEmpty()) {
+			const auto custom = QColor(hex);
+			if (custom.isValid()) {
+				effectiveSeed = custom;
+			}
+		}
+	}
 	const auto pal = ComputeMonetPalette(
 		effectiveSeed,
 		monetDynamic ? paletteStyle : int(MonetPaletteStyle::Neutral),
@@ -747,6 +765,62 @@ bool ApplyMonetThemeRoles(
 		}
 	}
 
+	if (monetDynamic) {
+		const auto primaryOver = Mix(pal.primary, dark ? QColor(255, 255, 255) : QColor(0, 0, 0), 0.12);
+		const auto primaryRipple = Mix(pal.primary, dark ? QColor(255, 255, 255) : QColor(0, 0, 0), 0.22);
+		for (const auto key : {
+				QLatin1String("windowBgActive"),
+				QLatin1String("activeButtonBg"),
+				QLatin1String("dialogsBgActive"),
+				QLatin1String("dialogsUnreadBg"),
+				QLatin1String("sideBarBadgeBg"),
+				QLatin1String("sliderBgActive"),
+				QLatin1String("mediaPlayerActiveFg"),
+				QLatin1String("checkboxFg"),
+				QLatin1String("activeLineFg"),
+			}) {
+			setRole(key, pal.primary);
+		}
+		for (const auto key : {
+				QLatin1String("activeButtonBgOver"),
+				QLatin1String("dialogsBgActiveOver"),
+			}) {
+			setRole(key, primaryOver);
+		}
+		setRole(QLatin1String("activeButtonBgRipple"), primaryRipple);
+		for (const auto key : {
+				QLatin1String("windowActiveTextFg"),
+				QLatin1String("lightButtonFg"),
+				QLatin1String("lightButtonFgOver"),
+				QLatin1String("sideBarTextFgActive"),
+				QLatin1String("sideBarIconFgActive"),
+				QLatin1String("historySendIconFg"),
+				QLatin1String("historySendIconFgOver"),
+				QLatin1String("menuIconFgOver"),
+				QLatin1String("msgOutReplyBarColor"),
+				QLatin1String("msgInReplyBarColor"),
+				QLatin1String("historyOutIconFg"),
+				QLatin1String("historySendingOutIconFg"),
+			}) {
+			setRole(key, pal.primary);
+		}
+		const auto msgOut = dark
+			? Mix(pal.primaryContainer, pal.surfaceContainerHigh, 0.25)
+			: Mix(pal.primaryContainer, QColor(255, 255, 255), 0.15);
+		const auto msgOutSel = Mix(msgOut, pal.primary, 0.22);
+		const auto msgIn = trueAmoled
+			? Mix(QColor(0, 0, 0), pal.surfaceContainer, 0.72)
+			: pal.surfaceContainer;
+		const auto msgInSel = Mix(msgIn, pal.primary, 0.18);
+		setRole(QLatin1String("msgOutBg"), msgOut);
+		setRole(QLatin1String("msgOutBgSelected"), msgOutSel);
+		setRole(QLatin1String("msgInBg"), msgIn);
+		setRole(QLatin1String("msgInBgSelected"), msgInSel);
+		setRole(QLatin1String("windowFgActive"), pal.onPrimary);
+		setRole(QLatin1String("activeButtonFg"), pal.onPrimary);
+		setRole(QLatin1String("dialogsNameFgActive"), pal.onPrimary);
+	}
+
 	const auto bodyRatio = (contrastLevel == 2)
 		? 7.0
 		: (contrastLevel == 1)
@@ -796,25 +870,30 @@ void ReapplyMonetTheme() {
 	if (const auto background = Window::Theme::Background()) {
 		const auto &object = background->themeObject();
 		const auto embedded = Window::Theme::CurrentEmbeddedType();
-		if (embedded.has_value()
+		const auto isEmbedded = embedded.has_value()
 			&& !object.cloud.id
 			&& !background->editingTheme()
-			&& Window::Theme::IsEmbeddedTheme(object.pathAbsolute)) {
+			&& Window::Theme::IsEmbeddedTheme(object.pathAbsolute);
+		if (isEmbedded) {
 			Window::Theme::ApplyDefaultWithPath(object.pathAbsolute);
 			Window::Theme::KeepApplied();
-
-			const auto isDarkScheme = (*embedded == Window::Theme::EmbeddedType::Night)
-				|| (*embedded == Window::Theme::EmbeddedType::NightGreen);
-			const auto dark = isDarkScheme
-				&& (RelativeLuminance(st::windowBg->c) < 0.35);
+		}
+		if (!background->editingTheme()) {
+			const auto dark = (RelativeLuminance(st::windowBg->c) < 0.35);
 			const auto needsRoles = (dark && MonetTrueAmoled())
-				|| (MonetDynamic()
-					&& MonetPalette() != int(MonetPaletteStyle::FollowTheme))
+				|| MonetDynamic()
 				|| (MonetContrastLevel() > 0);
 			if (needsRoles) {
 				auto seed = st::windowBgActive->c;
 				if (const auto sys = Window::Theme::SystemAccentColor()) {
 					seed = *sys;
+				}
+				const auto hex = MonetColor();
+				if (!hex.isEmpty()) {
+					const auto custom = QColor(hex);
+					if (custom.isValid()) {
+						seed = custom;
+					}
 				}
 				auto copy = style::palette();
 				copy.finalize();

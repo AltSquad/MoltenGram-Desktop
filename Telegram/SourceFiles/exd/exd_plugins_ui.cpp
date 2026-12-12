@@ -29,6 +29,8 @@
 #include "core/file_utilities.h"
 #include "exd/exd_plugins.h"
 #include "ui/painter.h"
+#include <QtGui/QPainterPath>
+#include <QtGui/QRegion>
 #include "exd/exd_config.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -7413,6 +7415,17 @@ void ShowPluginsWindow(
 			style::margins());
 		root->resize(width, height);
 		root->setObjectName(u"exd_plugins_root"_q);
+		const auto updateRootMask = [=](QSize size) {
+			if (size.isEmpty()) {
+				return;
+			}
+			const auto r = qreal(std::max(st::boxRadius, Px(16)));
+			QPainterPath path;
+			path.addRoundedRect(QRectF(QPointF(0, 0), QSizeF(size)), r, r);
+			root->setMask(QRegion(path.toFillPolygon().toPolygon()));
+		};
+		root->sizeValue() | rpl::on_next(updateRootMask, root->lifetime());
+		updateRootMask(root->size());
 		const auto applySize = [=] {
 			const auto size = computeSize();
 			if (root->size() == size) {
@@ -7813,6 +7826,8 @@ void ShowPluginsWindow(
 			st::menuIconDownload,
 			tr::lng_exd_pw_other(tr::now),
 			PwSource::Other);
+		sideInner->add(
+			object_ptr<Ui::FixedHeightWidget>(sideInner, Px(18)));
 		for (auto i = 0; i != int(navButtons.size()); ++i) {
 			const auto first = (i == 0) || (i == 5);
 			const auto last = (i == 4) || (i + 1 == int(navButtons.size()));

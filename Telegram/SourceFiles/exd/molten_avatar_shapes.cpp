@@ -711,8 +711,14 @@ struct ScaledPathCache {
 
 void RepaintAllTopLevel() {
 	for (const auto widget : QApplication::topLevelWidgets()) {
-		if (widget) {
-			widget->update();
+		if (!widget) {
+			continue;
+		}
+		widget->update();
+		for (const auto child : widget->findChildren<QWidget*>()) {
+			if (child && child->isVisible()) {
+				child->update();
+			}
 		}
 	}
 }
@@ -1255,9 +1261,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				Config::Instance().setBool(u"glass_enabled"_q, true);
 			}
 			Config::Instance().setBool(u"glass_messages"_q, value);
-			for (const auto w : QApplication::topLevelWidgets()) {
-				if (w) w->update();
-			}
+			RepaintAllTopLevel();
 		}, enableBtn->lifetime());
 
 		const auto strokeBtn = container->add(
@@ -1268,9 +1272,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		strokeBtn->toggleOn(rpl::single(StrokeEnabled()));
 		strokeBtn->toggledChanges() | rpl::on_next([](bool value) {
 			Config::Instance().setBool(u"glass_messages_stroke"_q, value);
-			for (const auto w : QApplication::topLevelWidgets()) {
-				if (w) w->update();
-			}
+			RepaintAllTopLevel();
 		}, strokeBtn->lifetime());
 
 		Ui::AddSkip(container);
@@ -1292,9 +1294,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				opacityLabel->setText(
 					u"Bubble opacity: "_q + QString::number(value) + u"%"_q);
 				Config::Instance().setInt(u"glass_messages_opacity"_q, value);
-				for (const auto w : QApplication::topLevelWidgets()) {
-					if (w) w->update();
-				}
+				RepaintAllTopLevel();
 			});
 
 		Ui::AddSkip(container);

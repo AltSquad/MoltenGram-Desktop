@@ -76,6 +76,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_info.h"
 #include "exd/exd_plugins.h"
 #include "exd/exd_plugins_ui.h"
+#include "exd/exd_md3.h"
 #include "styles/style_window.h"
 
 #include <QtGui/QWindow>
@@ -601,18 +602,25 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		: -st::topBarHeight;
 	const auto slidingTop = std::max(selectedButtonsTop, searchFieldTop);
 
+	const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
 	if (exdFloating()) {
 		const auto plaque = QRectF(QRect(0, 0, width(), st::topBarHeight)
 			.marginsRemoved(exdPlaqueMargins()));
 		const auto radius = float64(st::exdTopBarPlaqueRadius);
 		const auto path = Ui::Md3StackPlaque(this, plaque, radius);
-		{
+		if (glass.enabled) {
+			Exd::Md3::PaintLiquidGlass(p, plaque, radius, glass);
+		} else {
 			auto hq = PainterHighQualityEnabler(p);
 			p.fillPath(path, _exdPlaqueBg ? *_exdPlaqueBg : st::topBarBg);
 		}
 		p.setClipPath(path);
 	} else {
-		p.fillRect(QRect(0, 0, width(), st::topBarHeight), st::topBarBg);
+		const auto barRect = QRect(0, 0, width(), st::topBarHeight);
+		p.fillRect(barRect, st::topBarBg);
+		if (glass.enabled) {
+			Exd::Md3::PaintLiquidGlass(p, QRectF(barRect), 0., glass);
+		}
 	}
 	if (slidingTop < 0) {
 		p.translate(0, slidingTop + st::topBarHeight);

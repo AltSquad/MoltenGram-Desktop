@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/torn_edge.h"
 #include "ui/image/image_prepare.h"
 #include "ui/cached_round_corners.h"
+#include "exd/molten_avatar_shapes.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_style.h"
@@ -354,6 +355,10 @@ BubbleRounding BubbleRoundingForPiece(
 }
 
 void PaintBubble(QPainter &p, const SimpleBubble &args) {
+	if (Exd::GlassBubbles::Enabled()) {
+		Exd::GlassBubbles::PaintGlassBubble(p, args, std::nullopt);
+		return;
+	}
 	if (UsePatternBubble(args)) {
 		PaintPatternBubble(p, args);
 	} else {
