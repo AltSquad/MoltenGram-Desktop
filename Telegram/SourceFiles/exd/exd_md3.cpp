@@ -1,5 +1,6 @@
 #include "ui/widgets/scroll_area.h"
 #include "exd/exd_md3.h"
+#include "exd/molten_fab.h"
 
 #include "core/application.h"
 #include "exd/exd_ai_chat.h"
@@ -2978,6 +2979,7 @@ void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
 		AddOption(content, rpl::single(isRu ? u"Список чатов и панель папок"_q : u"Chat List & Folder Sidebar"_q), u"glass_dialogs"_q, [=](bool) { SyncUiStylePresetKey(); });
 		AddOption(content, rpl::single(isRu ? u"Поле ввода и элементы MD3"_q : u"Compose Pill & MD3 Controls"_q), u"glass_controls"_q, [=](bool) { SyncUiStylePresetKey(); });
 		AddOption(content, rpl::single(isRu ? u"Контекстные и всплывающие меню"_q : u"Popup & Context Menus"_q), u"glass_menus"_q, [=](bool) { SyncUiStylePresetKey(); });
+		AddOption(content, rpl::single(isRu ? u"Плавающая кнопка (FAB)"_q : u"Floating Action Button (FAB)"_q), u"glass_fab"_q, [=](bool) { SyncUiStylePresetKey(); });
 		Ui::AddSkip(content);
 
 		box->addLeftButton(rpl::single(isRu ? u"Сбросить"_q : u"Reset"_q), [=] {
@@ -3003,6 +3005,7 @@ void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
 			cfg.setBool(u"glass_dialogs"_q, true);
 			cfg.setBool(u"glass_controls"_q, true);
 			cfg.setBool(u"glass_menus"_q, true);
+			cfg.setBool(u"glass_fab"_q, true);
 			SyncUiStylePresetKey();
 			*resetting = false;
 			RepaintAll();
@@ -3611,6 +3614,16 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			st::settingsButtonNoIcon
 		)->setClickedCallback([=] {
 			ShowIconPacksBox(controller);
+		});
+		Settings::AddButtonWithLabel(
+			content,
+			rpl::single(isRu ? u"Плавающая кнопка (FAB)"_q : u"Floating Action Button (FAB)"_q),
+			Config::Instance().boolChanges(u"fab_enabled"_q) | rpl::map([=](bool on) {
+				return on ? (isRu ? u"Вкл"_q : u"On"_q) : (isRu ? u"Выкл"_q : u"Off"_q);
+			}),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			Exd::Fab::ShowSettingsBox(controller);
 		});
 		Ui::AddSkip(content);
 

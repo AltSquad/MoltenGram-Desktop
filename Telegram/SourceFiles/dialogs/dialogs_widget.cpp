@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_widget.h"
 
+#include "exd/molten_fab.h"
 #include "exd/molten_pillstack.h"
 #include "ui/style/style_core.h"
 
@@ -281,6 +282,7 @@ Widget::Widget(
 	_searchControls,
 	object_ptr<Ui::IconButton>(this, st::dialogsLock))
 , _pillStack(this, controller)
+, _fab(this, controller)
 , _addStory(
 	_searchControls,
 	object_ptr<Ui::IconButton>(this, st::dialogsAddStory))
@@ -3121,6 +3123,10 @@ void Widget::startSlideAnimation(
 	if (_pillStack) {
 		_pillStack->hide();
 	}
+	if (_fab) {
+		_fab->closeSpeedDial(false);
+		_fab->hide();
+	}
 	if (_subsectionTopBar) {
 		_subsectionTopBar->hide();
 	}
@@ -5127,6 +5133,18 @@ void Widget::updateControlsGeometry() {
 			scrollTop + tabsSkip,
 			scrollWidth,
 			scrollHeight);
+		if (_fab) {
+			const auto canHostFab = !_scroll->isHidden()
+				&& !_searchControls->isHidden()
+				&& _searchState.query.isEmpty()
+				&& !searchInPeer();
+			if (canHostFab) {
+				_fab->updateHostBounds(_scroll->geometry());
+			} else {
+				_fab->closeSpeedDial(false);
+				_fab->hide();
+			}
+		}
 		if (_chatsFilterSlideCanvas) {
 			_chatsFilterSlideCanvas->setGeometry(_scroll->rect());
 		}

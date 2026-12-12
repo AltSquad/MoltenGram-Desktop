@@ -2227,6 +2227,8 @@ PRIVATE
     exd/molten_media_carousel.h
     exd/molten_nowplaying.cpp
     exd/molten_nowplaying.h
+    exd/molten_fab.cpp
+    exd/molten_fab.h
     exd/molten_pillstack.cpp
     exd/molten_pillstack.h
     exd/molten_playlists.cpp

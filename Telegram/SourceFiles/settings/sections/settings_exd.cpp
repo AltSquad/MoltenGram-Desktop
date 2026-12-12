@@ -22,6 +22,7 @@
 #include "exd/molten_inline_math.h"
 #include "exd/molten_device_spoof.h"
 #include "exd/molten_nowplaying.h"
+#include "exd/molten_fab.h"
 #include "exd/molten_pillstack.h"
 #include "exd/molten_playlists.h"
 #include "exd/molten_plugin_store.h"
@@ -4735,6 +4736,13 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 			.title = rpl::single(isRu ? u"\u0422\u0443\u043C\u0431\u043B\u0435\u0440\u044B, \u0441\u043B\u0430\u0439\u0434\u0435\u0440\u044B \u0438 \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0438 MD3"_q : u"MD3 Switches, Sliders & Cards"_q),
 			.icon = { &st::menuIconPalette },
 			.onClick = [=] { Exd::Md3::ShowControlsStyleBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_fab"_q,
+			.title = rpl::single(isRu ? u"\u041F\u043B\u0430\u0432\u0430\u044E\u0449\u0430\u044F \u043A\u043D\u043E\u043F\u043A\u0430 (FAB)"_q : u"Floating Action Button (FAB)"_q),
+			.icon = { &st::menuIconEdit },
+			.onClick = [=] { Exd::Fab::ShowSettingsBox(controller); },
+			.keywords = { u"fab"_q, u"floating"_q, u"speed"_q, u"dial"_q, u"md3"_q },
 		});
 		builder.addButton({
 			.id = u"exd/molten_player_settings"_q,

@@ -38,6 +38,10 @@ namespace Exd::PillStack {
 class Widget;
 } // namespace Exd::PillStack
 
+namespace Exd::Fab {
+class Widget;
+} // namespace Exd::Fab
+
 namespace HistoryView {
 class TopBarWidget;
 class ContactStatus;
@@ -378,6 +382,7 @@ private:
 	object_ptr<Ui::FadeWrapScaled<Ui::IconButton>> _addStory;
 
 	object_ptr<Exd::PillStack::Widget> _pillStack = { nullptr };
+	object_ptr<Exd::Fab::Widget> _fab = { nullptr };
 
 	std::unique_ptr<Ui::MoreChatsBar> _moreChatsBar;
 
