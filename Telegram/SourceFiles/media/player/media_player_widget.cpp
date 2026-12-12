@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/player/media_player_widget.h"
+#include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -488,6 +490,14 @@ void Widget::paintEvent(QPaintEvent *e) {
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::mediaPlayerBg);
 		p.drawRoundedRect(plaque, radius, radius);
+		if (Exd::Bool(u"glass_player"_q)) {
+			const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+			if (glass.enabled) {
+				auto barGlass = glass;
+				barGlass.shadow = 0;
+				Exd::Md3::PaintLiquidGlass(p, QRectF(plaque), radius, barGlass);
+			}
+		}
 		return;
 	}
 	p.fillRect(fill, st::mediaPlayerBg);
