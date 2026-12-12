@@ -2986,6 +2986,245 @@ void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
 	}));
 }
 
+
+void ShowChipFoldersBox(not_null<Window::SessionController*> controller) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		box->setWidth(BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u0427\u0438\u043F\u0441\u044B \u043F\u0430\u043F\u043E\u043A MD3"_q
+			: u"MD3 Chip Folders"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+		const auto content = box->verticalLayout();
+
+		// Live interactive preview of MD3 folder chips.
+		Ui::AddSkip(content);
+		const auto preview = content->add(
+			object_ptr<Ui::FixedHeightWidget>(content, style::ConvertScale(78)),
+			style::margins(style::ConvertScale(14), 0, style::ConvertScale(14), style::ConvertScale(6)));
+		preview->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(preview);
+			p.setRenderHint(QPainter::Antialiasing, true);
+			const auto tokens = CurrentSurfaceTokens();
+			const auto bgRect = QRectF(preview->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+			PaintSquircle(p, bgRect, tokens.surfaceContainerLow, style::ConvertScale(14), 0.65);
+
+			const auto enabled = Bool(u"chip_folders_enabled"_q);
+			const auto chipStyle = Int(u"chip_folders_style"_q);
+			const auto rawR = Int(u"chip_folders_radius"_q);
+			const auto radPx = float64(style::ConvertScale(std::clamp(rawR > 0 ? rawR : 14, 4, 24)));
+			const auto useMd3 = Bool(u"chip_folders_md3_colors"_q);
+			const auto hideCounter = Bool(u"chip_folders_hide_counter"_q);
+
+			const QStringList labels = isRu
+				? QStringList{ u"\u0412\u0441\u0435"_q, u"\u041B\u0438\u0447\u043D\u044B\u0435"_q, u"\u041A\u0430\u043D\u0430\u043B\u044B"_q, u"\u0411\u043E\u0442\u044B"_q }
+				: QStringList{ u"All"_q, u"Private"_q, u"Channels"_q, u"Bots"_q };
+			const auto padX = style::ConvertScale(12);
+			const auto gap = style::ConvertScale(8);
+			const auto chipH = style::ConvertScale(36);
+			const auto y = (preview->height() - chipH) / 2.;
+			auto x = float64(style::ConvertScale(12));
+			auto font = st::normalFont;
+			p.setFont(font);
+			for (int i = 0; i < labels.size(); ++i) {
+				const auto active = (i == 0);
+				auto text = labels[i];
+				if (!hideCounter && i == 1) {
+					text += u" 3"_q;
+				}
+				const auto w = font->width(text) + padX * 2;
+				const auto r = QRectF(x, y, w, chipH);
+				const auto rad = std::min(radPx, chipH / 2.);
+				if (enabled) {
+					if (chipStyle == 2) {
+						auto glass = CurrentLiquidGlassStyle();
+						glass.enabled = true;
+						glass.shadow = active ? 16 : 0;
+						glass.opacity = active ? 48 : 22;
+						PaintLiquidGlass(p, r, rad, glass);
+					} else if (chipStyle == 1) {
+						auto fill = active
+							? (useMd3 ? tokens.primaryContainer : st::windowBgActive->c)
+							: QColor(0, 0, 0, 0);
+						if (active && !useMd3) fill.setAlpha(45);
+						p.setBrush(fill);
+						p.setPen(QPen(active ? (useMd3 ? tokens.primary : st::windowBgActive->c) : tokens.outlineVariant, style::ConvertScaleExact(active ? 1.5 : 1.)));
+						p.drawRoundedRect(r, rad, rad);
+					} else {
+						auto fill = active
+							? (useMd3 ? tokens.primaryContainer : st::windowBgActive->c)
+							: tokens.surfaceContainerHigh;
+						if (active && !useMd3) fill.setAlpha(60);
+						p.setPen(Qt::NoPen);
+						p.setBrush(fill);
+						p.drawRoundedRect(r, rad, rad);
+					}
+				}
+				p.setPen(active
+					? (useMd3 ? tokens.onPrimaryContainer : st::windowActiveTextFg->c)
+					: st::windowFg->c);
+				p.drawText(r, Qt::AlignCenter, text);
+				x += w + gap;
+			}
+		}, preview->lifetime());
+
+		const auto refresh = [=] {
+			preview->update();
+			RepaintAll();
+		};
+
+		const auto mainCard = AddCard(content);
+		const auto addToggle = [&](const QString &title, const QString &key) {
+			const auto btn = mainCard->add(object_ptr<Ui::SettingsButton>(
+				mainCard,
+				rpl::single(title),
+				st::settingsButtonNoIcon));
+			btn->toggleOn(rpl::single(Bool(key)));
+			btn->toggledChanges() | rpl::on_next([=](bool v) {
+				Config::Instance().setBool(key, v);
+				refresh();
+			}, btn->lifetime());
+		};
+		addToggle(isRu ? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0447\u0438\u043F\u0441\u044B \u043F\u0430\u043F\u043E\u043A MD3"_q : u"Enable MD3 Chip Folders"_q, u"chip_folders_enabled"_q);
+		addToggle(isRu ? u"\u0426\u0432\u0435\u0442\u0430 Monet / MD3"_q : u"Use Monet / MD3 Colors"_q, u"chip_folders_md3_colors"_q);
+		addToggle(isRu ? u"\u0421\u043A\u0440\u044B\u0442\u044C \u0441\u0447\u0451\u0442\u0447\u0438\u043A\u0438 \u043D\u0430 \u043F\u0430\u043F\u043A\u0430\u0445"_q : u"Hide Folder Unread Counters"_q, u"chip_folders_hide_counter"_q);
+
+		const auto styleOptions = std::vector<QString>{
+			isRu ? u"\u0422\u043E\u043D\u0430\u043B\u044C\u043D\u044B\u0435 (MD3 Filled)"_q : u"Filled Tonal (MD3)"_q,
+			isRu ? u"\u041A\u043E\u043D\u0442\u0443\u0440\u043D\u044B\u0435 (Outlined)"_q : u"Outlined"_q,
+			isRu ? u"\u0421\u0442\u0435\u043A\u043B\u043E (Liquid Glass)"_q : u"Liquid Glass"_q,
+		};
+		const auto styleLabel = [=](int v) {
+			return styleOptions[std::clamp(v, 0, int(styleOptions.size()) - 1)];
+		};
+		Settings::AddButtonWithLabel(
+			mainCard,
+			rpl::single(isRu ? u"\u0421\u0442\u0438\u043B\u044C \u0447\u0438\u043F\u0441\u043E\u0432"_q : u"Chip Style"_q),
+			Config::Instance().intChanges(u"chip_folders_style"_q) | rpl::map(styleLabel),
+			st::settingsButtonNoIcon
+		)->setClickedCallback([=] {
+			controller->show(Box([=](not_null<Ui::GenericBox*> choice) {
+				SingleChoiceBox(choice, {
+					.title = rpl::single(isRu ? u"\u0421\u0442\u0438\u043B\u044C \u0447\u0438\u043F\u0441\u043E\u0432"_q : u"Chip Style"_q),
+					.options = styleOptions,
+					.initialSelection = std::clamp(Int(u"chip_folders_style"_q), 0, 2),
+					.callback = [=](int index) {
+						Config::Instance().setInt(u"chip_folders_style"_q, index);
+						refresh();
+					},
+				});
+			}));
+		});
+
+		Ui::AddSkip(content);
+		const auto radCard = AddCard(content, 10);
+		const auto radPrefix = isRu ? u"\u0421\u043A\u0440\u0443\u0433\u043B\u0435\u043D\u0438\u0435 \u0447\u0438\u043F\u0441\u043E\u0432: "_q : u"Chip corner radius: "_q;
+		const auto curRad = std::clamp(Int(u"chip_folders_radius"_q) > 0 ? Int(u"chip_folders_radius"_q) : 14, 4, 24);
+		const auto radLbl = radCard->add(
+			object_ptr<Ui::FlatLabel>(radCard, radPrefix + QString::number(curRad) + u" px"_q, st::defaultSubsectionTitle),
+			st::defaultSubsectionTitlePadding);
+		const auto radSlider = radCard->add(
+			object_ptr<Ui::MediaSlider>(radCard, st::settingsScale),
+			st::boxRowPadding);
+		radSlider->resize(st::settingsScale.seekSize);
+		radSlider->setPseudoDiscrete(
+			11,
+			[](int idx) { return 4 + idx * 2; },
+			curRad,
+			[=](int val) {
+				radLbl->setText(radPrefix + QString::number(val) + u" px"_q);
+				Config::Instance().setInt(u"chip_folders_radius"_q, val);
+				refresh();
+			});
+
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
+void ShowControlsStyleBox(not_null<Window::SessionController*> controller) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		box->setWidth(BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u0422\u0443\u043C\u0431\u043B\u0435\u0440\u044B, \u0441\u043B\u0430\u0439\u0434\u0435\u0440\u044B \u0438 \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0438 MD3"_q
+			: u"MD3 Switches, Sliders & Cards"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+		const auto content = box->verticalLayout();
+
+		AddHeroHeader(
+			content,
+			isRu ? u"\u042D\u043B\u0435\u043C\u0435\u043D\u0442\u044B MD3 Expressive"_q : u"MD3 Expressive Controls"_q,
+			isRu ? u"\u041F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0430\u0442\u0435\u043B\u0438, \u0442\u043E\u043B\u0449\u0438\u043D\u0430 \u0441\u043B\u0430\u0439\u0434\u0435\u0440\u043E\u0432 \u0438 \u0441\u043A\u0440\u0443\u0433\u043B\u0435\u043D\u0438\u0435 \u043A\u0430\u0440\u0442\u043E\u0447\u0435\u043A"_q : u"Switches, slider track thickness, and section card corner radius"_q,
+			&st::menuIconPalette,
+			u"MD3"_q);
+
+		const auto toggleCard = AddCard(content);
+		const auto addToggle = [&](rpl::producer<QString> title, const QString &key, Fn<void(bool)> onToggle) {
+			const auto btn = toggleCard->add(object_ptr<Ui::SettingsButton>(
+				toggleCard,
+				std::move(title),
+				st::settingsButtonNoIcon));
+			btn->toggleOn(rpl::single(Bool(key)));
+			btn->toggledChanges() | rpl::on_next([=](bool v) {
+				Config::Instance().setBool(key, v);
+				if (onToggle) onToggle(v);
+				SyncUiStylePresetKey();
+				RepaintAll();
+			}, btn->lifetime());
+		};
+		addToggle(tr::lng_extera_md3_switches(), u"md3_switches"_q, [](bool v) {
+			Ui::SetMaterialSwitches(Enabled() && v);
+		});
+		addToggle(tr::lng_exd_md3_switches_muted(), u"md3_switches_muted"_q, [](bool v) {
+			Ui::SetMutedSwitches(Enabled() && v);
+		});
+		addToggle(tr::lng_extera_md3_sliders(), u"md3_sliders"_q, nullptr);
+
+		Ui::AddSkip(content);
+		const auto slidersCard = AddCard(content, 10);
+		const auto thPrefix = isRu ? u"\u0422\u043E\u043B\u0449\u0438\u043D\u0430 \u0441\u043B\u0430\u0439\u0434\u0435\u0440\u043E\u0432 MD3: "_q : u"MD3 slider thickness: "_q;
+		const auto curTh = std::clamp(Int(u"md3_slider_thickness"_q) >= 6 ? Int(u"md3_slider_thickness"_q) : 14, 6, 20);
+		const auto thLbl = slidersCard->add(
+			object_ptr<Ui::FlatLabel>(slidersCard, thPrefix + QString::number(curTh) + u" px"_q, st::defaultSubsectionTitle),
+			st::defaultSubsectionTitlePadding);
+		const auto thSlider = slidersCard->add(
+			object_ptr<Ui::MediaSlider>(slidersCard, st::settingsScale),
+			st::boxRowPadding);
+		thSlider->resize(st::settingsScale.seekSize);
+		thSlider->setPseudoDiscrete(
+			8,
+			[](int idx) { return 6 + idx * 2; },
+			curTh,
+			[=](int val) {
+				thLbl->setText(thPrefix + QString::number(val) + u" px"_q);
+				Config::Instance().setInt(u"md3_slider_thickness"_q, val);
+				RepaintAll();
+			});
+
+		Ui::AddSkip(slidersCard);
+		const auto radPrefix = isRu ? u"\u0420\u0430\u0434\u0438\u0443\u0441 \u043A\u0430\u0440\u0442\u043E\u0447\u0435\u043A \u0438 \u0441\u0435\u043A\u0446\u0438\u0439: "_q : u"Section card radius: "_q;
+		const auto curRad = std::clamp(Int(u"md3_section_radius"_q) >= 0 ? Int(u"md3_section_radius"_q) : 16, 0, 28);
+		const auto radLbl = slidersCard->add(
+			object_ptr<Ui::FlatLabel>(slidersCard, radPrefix + QString::number(curRad) + u" px"_q, st::defaultSubsectionTitle),
+			st::defaultSubsectionTitlePadding);
+		const auto radSlider = slidersCard->add(
+			object_ptr<Ui::MediaSlider>(slidersCard, st::settingsScale),
+			st::boxRowPadding);
+		radSlider->resize(st::settingsScale.seekSize);
+		radSlider->setPseudoDiscrete(
+			15,
+			[](int idx) { return idx * 2; },
+			curRad,
+			[=](int val) {
+				radLbl->setText(radPrefix + QString::number(val) + u" px"_q);
+				Config::Instance().setInt(u"md3_section_radius"_q, val);
+				RepaintAll();
+			});
+
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
@@ -3382,7 +3621,10 @@ not_null<Ui::VerticalLayout*> AddCard(
 		auto hq = PainterHighQualityEnabler(p);
 		const auto tokens = CurrentSurfaceTokens();
 		const auto rect = QRectF(card->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-		const auto radius = ShapeRadius(ShapeScale::Large);
+		const auto customR = Int(u"md3_section_radius"_q);
+		const auto radius = (customR >= 0 && customR <= 28)
+			? float64(style::ConvertScale(customR))
+			: ShapeRadius(ShapeScale::Large);
 		PaintSquircle(p, rect, tokens.surfaceContainerLow, radius, 0.65);
 		p.setPen(QPen(tokens.outlineVariant, 1.));
 		p.setBrush(Qt::NoBrush);

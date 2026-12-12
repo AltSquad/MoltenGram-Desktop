@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_widget.h"
 #include "exd/exd_config.h"
 #include "exd/exd_md3.h"
+#include <QtGui/QPainterPath>
 
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -114,6 +115,9 @@ Widget::Widget(
 	});
 	_playbackProgress->setValueChangedCallback([=](float64 value, float64) {
 		_playbackSlider->setValue(value);
+		if (style::Md3Enabled() && Exd::Bool(u"md3_mini_player"_q)) {
+			update();
+		}
 	});
 	_playbackSlider->setChangeProgressCallback([=](float64 value) {
 		if (_type != AudioMsgId::Type::Song) {
@@ -436,7 +440,7 @@ void Widget::updateControlsGeometry() {
 
 	updatePlayPrevNextPositions();
 
-	if (style::Md3Enabled()) {
+	if (style::Md3Enabled() && Exd::Bool(u"md3_mini_player"_q)) {
 		const auto &margins = st::exdMediaPlayerPlaqueMargins;
 		const auto plaqueHeight = st::mediaPlayerHeight
 			- margins.top()
@@ -481,7 +485,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 		QRect(0, 0, width(), st::mediaPlayerHeight + st::lineWidth));
 	if (fill.isEmpty()) {
 		return;
-	} else if (style::Md3Enabled()) {
+	} else if (style::Md3Enabled() && Exd::Bool(u"md3_mini_player"_q)) {
 		p.fillRect(fill, st::windowBg);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto plaque = QRect(0, 0, width(), st::mediaPlayerHeight)
@@ -496,6 +500,31 @@ void Widget::paintEvent(QPaintEvent *e) {
 				auto barGlass = glass;
 				barGlass.shadow = 0;
 				Exd::Md3::PaintLiquidGlass(p, QRectF(plaque), radius, barGlass);
+			}
+		}
+		const auto seekStyle = Exd::Md3::EffectiveMiniPlayerSeekbarStyle();
+		if (seekStyle.mode != Exd::Md3::SeekbarMode::Default && _playbackSlider) {
+			const auto sg = _playbackSlider->geometry();
+			if (sg.width() > 8) {
+				QPainterPath scratch;
+				const auto val = std::clamp(_playbackProgress->value(), 0., 1.);
+				const auto phase = (crl::now() % 100000) * 0.004 * seekStyle.waveSpeed;
+				Exd::Md3::PaintCustomSeekbar(
+					p,
+					QRectF(sg.x(), sg.y() - style::ConvertScale(2), sg.width(), std::max(sg.height(), style::ConvertScale(8))),
+					val,
+					val,
+					_over ? 1. : 0.4,
+					false,
+					false,
+					seekStyle.waveAmplitude * 0.65,
+					phase,
+					seekStyle,
+					st::mediaPlayerActiveFg->c,
+					st::mediaPlayerInactiveFg->c,
+					st::mediaPlayerInactiveFg->c,
+					st::mediaPlayerActiveFg->c,
+					scratch);
 			}
 		}
 		return;

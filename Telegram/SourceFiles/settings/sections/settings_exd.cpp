@@ -13,6 +13,7 @@
 #include "window/notifications_manager.h"
 #include "exd/exd_app_icon.h"
 #include "exd/exd_md3.h"
+#include "exd/exd_full_player.h"
 #include "exd/molten_avatar_shapes.h"
 #include "exd/molten_backup.h"
 #include "exd/molten_bot_sync.h"
@@ -4628,6 +4629,7 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 	if (!controller) {
 		return;
 	}
+	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 	builder.addSkip();
 	builder.card([&] {
 		builder.addSubsectionTitle(tr::lng_molten_design_section());
@@ -4703,6 +4705,46 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 			.title = tr::lng_molten_hide_elements(),
 			.icon = { &st::exdIconAppearance },
 			.onClick = [=] { Exd::UiTweaks::ShowHideElementsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_chip_folders"_q,
+			.title = rpl::single(isRu ? u"\u0427\u0438\u043F\u0441\u044B \u043F\u0430\u043F\u043E\u043A MD3"_q : u"MD3 Chip Folders"_q),
+			.icon = { &st::exdIconAppearance },
+			.onClick = [=] { Exd::Md3::ShowChipFoldersBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_controls_style"_q,
+			.title = rpl::single(isRu ? u"\u0422\u0443\u043C\u0431\u043B\u0435\u0440\u044B, \u0441\u043B\u0430\u0439\u0434\u0435\u0440\u044B \u0438 \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0438 MD3"_q : u"MD3 Switches, Sliders & Cards"_q),
+			.icon = { &st::menuIconPalette },
+			.onClick = [=] { Exd::Md3::ShowControlsStyleBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_player_settings"_q,
+			.title = rpl::single(isRu ? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u043B\u0435\u0435\u0440\u0430 \u0438 \u0441\u0438\u043A\u0431\u0430\u0440\u0430"_q : u"Player & Seekbar Settings"_q),
+			.icon = { &st::menuIconSoundOn },
+			.onClick = [=] { Exd::FullPlayer::ShowSettingsBox(controller); },
+		});
+		builder.addButton({
+			.id = u"exd/molten_md3_mini_player"_q,
+			.title = rpl::single(isRu ? u"MD3 \u041C\u0438\u043D\u0438\u043F\u043B\u0435\u0435\u0440"_q : u"MD3 Mini-Player"_q),
+			.icon = { &st::menuIconSoundOn },
+			.toggled = Exd::Config::Instance().boolChanges(u"md3_mini_player"_q),
+			.onClick = [=] {
+				Exd::Config::Instance().setBool(
+					u"md3_mini_player"_q,
+					!Exd::Bool(u"md3_mini_player"_q));
+			},
+		});
+		builder.addButton({
+			.id = u"exd/molten_qr_md3"_q,
+			.title = rpl::single(isRu ? u"QR-\u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0430 MD3"_q : u"MD3 QR Card"_q),
+			.icon = { &st::exdIconAppearance },
+			.toggled = Exd::Config::Instance().boolChanges(u"qr_md3_card"_q),
+			.onClick = [=] {
+				Exd::Config::Instance().setBool(
+					u"qr_md3_card"_q,
+					!Exd::Bool(u"qr_md3_card"_q));
+			},
 		});
 		builder.addButton({
 			.id = u"exd/molten_media_carousel"_q,

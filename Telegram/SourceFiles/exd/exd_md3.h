@@ -77,6 +77,8 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller);
 void ShowMonetColorBox(not_null<Window::SessionController*> controller);
 void ShowIconPacksBox(not_null<Window::SessionController*> controller);
 void ShowLiquidGlassBox(not_null<Window::SessionController*> controller);
+void ShowChipFoldersBox(not_null<Window::SessionController*> controller);
+void ShowControlsStyleBox(not_null<Window::SessionController*> controller);
 
 enum class MonetPaletteStyle {
 	FollowTheme = -1,

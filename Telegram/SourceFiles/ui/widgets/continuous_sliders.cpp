@@ -386,7 +386,9 @@ void MediaSlider::paintEvent(QPaintEvent *e) {
 			- pressed * style::ConvertScale(2);
 		const auto handleHeight = std::min(height(), style::ConvertScale(26));
 		const auto gap = style::ConvertScale(5);
-		const auto track = std::min(height(), style::ConvertScale(14));
+		const auto rawThickness = Exd::Int(u"md3_slider_thickness"_q);
+		const auto trackPx = (rawThickness >= 6 && rawThickness <= 20) ? rawThickness : 14;
+		const auto track = std::min(height(), style::ConvertScale(trackPx));
 		const auto radius = track / 2.;
 		const auto available = width() - handle;
 		const auto mid = handle / 2. + value * available;

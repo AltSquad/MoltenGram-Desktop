@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_filters_menu.h"
 #include "exd/exd_config.h"
 #include "exd/exd_md3.h"
+#include <QtGui/QPen>
 
 #include "api/api_chat_filters.h"
 #include "apiwrap.h"
@@ -157,6 +158,7 @@ void FiltersMenu::setup() {
 			}
 		}
 	}, _outer.lifetime());
+
 
 	_parent->heightValue(
 	) | rpl::on_next([=](int height) {
@@ -485,6 +487,64 @@ void FiltersMenu::refresh() {
 void FiltersMenu::setupList() {
 	_list = _container->add(object_ptr<TabListLayout>(_container));
 	_list->setAccessibleName(tr::lng_filters_title(tr::now));
+
+	_list->paintRequest(
+	) | rpl::on_next([=](QRect) {
+		if (!Exd::Bool(u"chip_folders_enabled"_q)) {
+			return;
+		}
+		auto p = QPainter(_list);
+		p.setRenderHint(QPainter::Antialiasing, true);
+		const auto chipStyle = Exd::Int(u"chip_folders_style"_q);
+		const auto rawR = Exd::Int(u"chip_folders_radius"_q);
+		const auto radius = float64(style::ConvertScale(std::clamp(rawR > 0 ? rawR : 14, 4, 24)));
+		const auto useMd3 = Exd::Bool(u"chip_folders_md3_colors"_q);
+		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+		const auto inset = style::ConvertScale(5);
+		for (const auto &[id, button] : _filters) {
+			if (!button || !button->isVisible()) {
+				continue;
+			}
+			const auto r = QRectF(button->geometry()).adjusted(inset, inset / 2., -inset, -inset / 2.);
+			if (r.width() <= 4. || r.height() <= 4.) {
+				continue;
+			}
+			const auto active = (id == _activeFilterId);
+			const auto rad = std::min(radius, std::min(r.width(), r.height()) / 2.);
+			if (chipStyle == 2) {
+				auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+				glass.enabled = true;
+				glass.shadow = active ? 18 : 0;
+				glass.opacity = active ? 48 : 22;
+				Exd::Md3::PaintLiquidGlass(p, r, rad, glass);
+			} else if (chipStyle == 1) {
+				auto fill = active
+					? (useMd3 ? tokens.primaryContainer : st::windowBgActive->c)
+					: QColor(0, 0, 0, 0);
+				if (active && !useMd3) {
+					fill.setAlpha(45);
+				}
+				p.setBrush(fill);
+				auto border = active
+					? (useMd3 ? tokens.primary : st::windowBgActive->c)
+					: tokens.outlineVariant;
+				p.setPen(QPen(border, style::ConvertScaleExact(active ? 1.5 : 1.)));
+				p.drawRoundedRect(r, rad, rad);
+			} else {
+				auto fill = active
+					? (useMd3 ? tokens.primaryContainer : st::windowBgActive->c)
+					: tokens.surfaceContainerHigh;
+				if (!active) {
+					fill.setAlpha(95);
+				} else if (!useMd3) {
+					fill.setAlpha(60);
+				}
+				p.setPen(Qt::NoPen);
+				p.setBrush(fill);
+				p.drawRoundedRect(r, rad, rad);
+			}
+		}
+	}, _list->lifetime());
 	_setup = prepareButton(
 		_container,
 		-1,
@@ -668,7 +728,7 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 			const auto muted = (chatsMuted + state.marksMuted);
 			const auto count = (chats + state.marks)
 				- (includeMuted ? 0 : muted);
-			const auto string = !count
+			const auto string = (!count || Exd::Bool(u"chip_folders_hide_counter"_q))
 				? QString()
 				: (count > 999)
 				? "99+"
