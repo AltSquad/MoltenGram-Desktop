@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_filters_menu.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 
 #include "api/api_chat_filters.h"
 #include "apiwrap.h"
@@ -147,6 +148,14 @@ void FiltersMenu::setup() {
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::windowFiltersButton.textBg);
 		p.drawRect(clip);
+		if (Exd::Bool(u"glass_dialogs"_q)) {
+			const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+			if (glass.enabled) {
+				auto railGlass = glass;
+				railGlass.shadow = 0;
+				Exd::Md3::PaintLiquidGlass(p, QRectF(_outer.rect()), 0., railGlass);
+			}
+		}
 	}, _outer.lifetime());
 
 	_parent->heightValue(

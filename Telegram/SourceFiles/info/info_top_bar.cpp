@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "dialogs/ui/dialogs_stories_list.h"
 #include "exd/exd_md3.h"
+#include "exd/exd_config.h"
 #include "info/profile/info_profile_values.h"
 #include "info/info_controller.h"
 #include "info/info_wrap_widget.h"
@@ -514,10 +515,11 @@ void TopBar::updateStoriesGeometry(int newWidth) {
 void TopBar::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+	const auto glassHeader = glass.enabled && Exd::Bool(u"glass_headers"_q);
 
 	if (!_roundRect) {
 		p.fillRect(e->rect(), _st.bg);
-		if (glass.enabled) {
+		if (glassHeader) {
 			Exd::Md3::PaintLiquidGlass(p, QRectF(rect()), 0., glass);
 		}
 	} else {
@@ -525,7 +527,7 @@ void TopBar::paintEvent(QPaintEvent *e) {
 			p,
 			rect(),
 			RectPart::TopLeft | RectPart::TopRight);
-		if (glass.enabled) {
+		if (glassHeader) {
 			Exd::Md3::PaintLiquidGlass(
 				p,
 				QRectF(rect()),

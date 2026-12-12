@@ -12173,6 +12173,7 @@ void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 	const auto paused = controller()->isGifPausedAtLeastFor(
 		Window::GifPauseReason::Any);
 	const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+	const auto glassCompose = glass.enabled && Exd::Bool(u"glass_controls"_q);
 	if (const auto pillRadius = Exd::Md3::FloatingField()
 				? st::historyComposePillRadius
 				: 0;
@@ -12192,7 +12193,7 @@ void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 			right - margins.right() - margins.left(),
 			backh - margins.top() - margins.bottom());
 		const auto radius = std::min(pillRadius, pill.height() / 2);
-		if (glass.enabled) {
+		if (glassCompose) {
 			Exd::Md3::PaintLiquidGlass(
 				p,
 				QRectF(myrtlrect(pill)),
@@ -12208,7 +12209,7 @@ void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 	} else {
 		const auto barRect = myrtlrect(0, backy, width(), backh);
 		p.fillRect(barRect, st::historyReplyBg);
-		if (glass.enabled) {
+		if (glassCompose) {
 			Exd::Md3::PaintLiquidGlass(p, QRectF(barRect), 0., glass);
 		}
 	}

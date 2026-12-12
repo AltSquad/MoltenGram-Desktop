@@ -2891,7 +2891,9 @@ void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
 			rpl::single(isRu ? u"Где применять Liquid Glass"_q : u"Where to Apply Liquid Glass"_q));
 		AddOption(content, rpl::single(isRu ? u"Пузыри сообщений в чатах"_q : u"Chat Message Bubbles"_q), u"glass_messages"_q, [=](bool) { SyncUiStylePresetKey(); });
 		AddOption(content, rpl::single(isRu ? u"Полноэкранный плеер и панели"_q : u"Full Music Player & Cards"_q), u"glass_player"_q, [=](bool) { SyncUiStylePresetKey(); });
-		AddOption(content, rpl::single(isRu ? u"Элементы управления MD3"_q : u"MD3 Switches & Sliders"_q), u"glass_controls"_q, [=](bool) { SyncUiStylePresetKey(); });
+		AddOption(content, rpl::single(isRu ? u"Шапки чатов и инфо-панели"_q : u"Chat Headers & Info Bars"_q), u"glass_headers"_q, [=](bool) { SyncUiStylePresetKey(); });
+		AddOption(content, rpl::single(isRu ? u"Список чатов и панель папок"_q : u"Chat List & Folder Sidebar"_q), u"glass_dialogs"_q, [=](bool) { SyncUiStylePresetKey(); });
+		AddOption(content, rpl::single(isRu ? u"Поле ввода и элементы MD3"_q : u"Compose Pill & MD3 Controls"_q), u"glass_controls"_q, [=](bool) { SyncUiStylePresetKey(); });
 		Ui::AddSkip(content);
 
 		box->addLeftButton(rpl::single(isRu ? u"Сбросить"_q : u"Reset"_q), [=] {
@@ -2913,6 +2915,8 @@ void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
 			cfg.setInt(u"glass_tint_amount"_q, 15);
 			cfg.setBool(u"glass_messages"_q, false);
 			cfg.setBool(u"glass_player"_q, true);
+			cfg.setBool(u"glass_headers"_q, true);
+			cfg.setBool(u"glass_dialogs"_q, true);
 			cfg.setBool(u"glass_controls"_q, true);
 			SyncUiStylePresetKey();
 			*resetting = false;

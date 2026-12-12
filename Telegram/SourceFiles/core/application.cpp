@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_config.h"
 #include "exd/molten_device_spoof.h"
 #include "exd/molten_voice_changer.h"
+#include "exd/molten_tor.h"
 #include "exd/exd_app_icon.h"
 #include "base/call_delayed.h"
 #include "exd/exd_md3.h"
@@ -732,6 +733,15 @@ void Application::run() {
 
 	DEBUG_LOG(("Application Info: showing."));
 	_lastActivePrimaryWindow->finishFirstShow();
+
+	if (Exd::Md3::MonetDynamic()
+		|| Exd::Md3::MonetTrueAmoled()
+		|| (Exd::Md3::MonetContrastLevel() > 0)) {
+		Exd::Md3::ReapplyMonetTheme();
+	}
+	if (Exd::Tor::Enabled()) {
+		Exd::Tor::Start();
+	}
 
 	if (!_lastActivePrimaryWindow->locked() && cStartToSettings()) {
 		_lastActivePrimaryWindow->showSettings();

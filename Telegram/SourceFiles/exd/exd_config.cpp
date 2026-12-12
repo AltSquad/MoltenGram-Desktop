@@ -340,7 +340,7 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"player_playback_speed"_q, 100 },
 		{ u"player_lyrics_source"_q, 0 },
 		{ u"md3_switches_muted"_q, false },
-		{ u"md3_monet_palette"_q, -1 },
+		{ u"md3_monet_palette"_q, 0 },
 		{ u"custom_commands_enabled"_q, true },
 		{ u"custom_command_prefixes"_q, u".,!,$,?"_q },
 		{ u"strip_tracking_on_open"_q, true },
