@@ -26,6 +26,7 @@ enum class MoltenTranslateProviderKind {
 	DeepL,
 	Yandex,
 	OpenAICompatible,
+	Baidu,
 };
 
 [[nodiscard]] std::unique_ptr<TranslateProvider> CreateMoltenTranslateProvider(

@@ -497,6 +497,33 @@ void Step::prepareCoverMask() {
 }
 
 void Step::paintCover(QPainter &p, int top) {
+	static const auto banner = QImage(u":/gui/art/molten_intro_banner.png"_q);
+	if (!banner.isNull()) {
+		const auto coverHeight = std::max(0, top + st::introCoverHeight);
+		if (coverHeight > 0) {
+			const auto fillColor = banner.pixelColor(banner.width() / 2, 0);
+			const auto fitW = float64(width()) / banner.width();
+			const auto fitH = float64(st::introCoverHeight) / banner.height();
+			// Fill width on standard/wide windows without over-zooming logo,
+			// and fit width on narrow windows so the wordmark is never clipped.
+			const auto scale = (fitW < fitH)
+				? fitW
+				: std::min(fitW, fitH * 1.25);
+			const auto bannerWidth = banner.width() * scale;
+			const auto bannerHeight = banner.height() * scale;
+			p.save();
+			p.setClipRect(QRect(0, 0, width(), coverHeight));
+			p.fillRect(QRect(0, 0, width(), coverHeight), fillColor);
+			p.setRenderHint(QPainter::SmoothPixmapTransform);
+			p.drawImage(QRectF(
+				(width() - bannerWidth) / 2.,
+				top + (st::introCoverHeight - bannerHeight) / 2.,
+				bannerWidth,
+				bannerHeight), banner);
+			p.restore();
+		}
+		return;
+	}
 	auto coverHeight = top + st::introCoverHeight;
 	if (coverHeight > 0) {
 		p.drawPixmap(

@@ -219,11 +219,11 @@ QString PluralCodeForCustom(
 #elif defined Q_OS_MAC
 		return IsCyrillic(value)
 			? QString::fromUtf16(u"MoltenGram - \u043D\u0435\u043E\u0444\u0438\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0439 \u043A\u043B\u0438\u0435\u043D\u0442 Telegram \u0434\u043B\u044F macOS.")
-			: GetOriginalValue(index);
+			: QString::fromUtf16(u"MoltenGram is an unofficial Telegram client for macOS.");
 #else
 		return IsCyrillic(value)
 			? QString::fromUtf16(u"MoltenGram - \u043D\u0435\u043E\u0444\u0438\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0439 \u043A\u043B\u0438\u0435\u043D\u0442 Telegram \u0434\u043B\u044F Linux.")
-			: GetOriginalValue(index);
+			: QString::fromUtf16(u"MoltenGram is an unofficial Telegram client for Linux.");
 #endif
 	} else if (index == tr::lng_about_text1.base) {
 		return GetOriginalValue(index);

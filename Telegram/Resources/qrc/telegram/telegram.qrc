@@ -1,5 +1,6 @@
 <RCC>
   <qresource prefix="/gui">
+    <file alias="art/molten_intro_banner.png">../../art/molten_intro_banner.png</file>
     <file alias="art/devpfpprew.jpg">../../art/devpfpprew.jpg</file>
     <file alias="art/molten_icons/aero.png">../../art/molten_icons/aero.png</file>
     <file alias="art/molten_icons/aerosolid.png">../../art/molten_icons/aerosolid.png</file>

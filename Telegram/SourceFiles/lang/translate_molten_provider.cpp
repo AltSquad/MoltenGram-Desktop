@@ -13,12 +13,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "spellcheck/platform/platform_language.h"
 #include "ui/text/text_entity.h"
 
+#include <QtCore/QCryptographicHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QJsonParseError>
 #include <QtCore/QLocale>
 #include <QtCore/QRandomGenerator>
+#include <QtCore/QStringList>
 #include <QtCore/QUrl>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
@@ -150,6 +152,23 @@ constexpr auto kLlmDefaultModel = "gpt-4o-mini";
 	}
 	const auto text = texts.at(0).toString();
 	return text.isEmpty() ? std::nullopt : std::optional<QString>(text);
+}
+
+[[nodiscard]] std::optional<QString> ParseBaiduResponse(const QByteArray &body) {
+	auto error = QJsonParseError();
+	const auto parsed = QJsonDocument::fromJson(body, &error);
+	if (error.error != QJsonParseError::NoError || !parsed.isObject()) {
+		return std::nullopt;
+	}
+	const auto parts = parsed.object().value(u"trans_result"_q).toArray();
+	if (parts.isEmpty()) return std::nullopt;
+	auto result = QStringList();
+	for (const auto &part : parts) {
+		const auto value = part.toObject().value(u"dst"_q);
+		if (!value.isString()) return std::nullopt;
+		result.push_back(value.toString());
+	}
+	return result.join(u'\n');
 }
 
 // OpenAICompatClient.java: choices[0].message.content, plus the <think>
@@ -439,6 +458,11 @@ private:
 		LanguageId to,
 		Fn<void(std::optional<QString>)> done);
 
+	void requestBaidu(
+		const QString &text,
+		LanguageId to,
+		Fn<void(std::optional<QString>)> done);
+
 	const MoltenTranslateProviderKind _kind;
 
 };
@@ -495,6 +519,9 @@ void MoltenTranslateProvider::requestText(
 		break;
 	case MoltenTranslateProviderKind::OpenAICompatible:
 		requestLlm(text, to, std::move(done));
+		break;
+	case MoltenTranslateProviderKind::Baidu:
+		requestBaidu(text, to, std::move(done));
 		break;
 	}
 }
@@ -586,6 +613,53 @@ void MoltenTranslateProvider::requestLlm(
 	RequestLlmAttempt(text, to, 0, std::move(done));
 }
 
+void MoltenTranslateProvider::requestBaidu(
+		const QString &text,
+		LanguageId to,
+		Fn<void(std::optional<QString>)> done) {
+	const auto appId = Exd::String(u"ai_translate_baidu_app_id"_q).trimmed();
+	const auto secret = Exd::String(u"ai_translate_baidu_secret"_q).trimmed();
+	if (appId.isEmpty() || secret.isEmpty()) {
+		done(std::nullopt);
+		return;
+	}
+	const auto salt = QString::number(QRandomGenerator::system()->generate64());
+	const auto signature = QCryptographicHash::hash(
+		(appId + text + salt + secret).toUtf8(),
+		QCryptographicHash::Md5).toHex();
+	auto language = to.twoLetterCode();
+	if (language == u"ja"_q) language = u"jp"_q;
+	else if (language == u"ko"_q) language = u"kor"_q;
+	else if (language == u"fr"_q) language = u"fra"_q;
+	else if (language == u"es"_q) language = u"spa"_q;
+	else if (language == u"ar"_q) language = u"ara"_q;
+	else if (language == u"bg"_q) language = u"bul"_q;
+	else if (language == u"da"_q) language = u"dan"_q;
+	else if (language == u"et"_q) language = u"est"_q;
+	else if (language == u"fi"_q) language = u"fin"_q;
+	else if (language == u"ro"_q) language = u"rom"_q;
+	else if (language == u"sl"_q) language = u"slo"_q;
+	else if (language == u"sv"_q) language = u"swe"_q;
+	else if (language == u"vi"_q) language = u"vie"_q;
+	const auto encode = [](const QString &value) {
+		return QUrl::toPercentEncoding(value);
+	};
+	const auto form = QByteArray("q=") + encode(text)
+		+ "&from=auto&to=" + encode(language)
+		+ "&appid=" + encode(appId)
+		+ "&salt=" + encode(salt)
+		+ "&sign=" + signature;
+	PostJsonOrForm(
+		QUrl(u"https://fanyi-api.baidu.com/api/trans/vip/translate"_q),
+		{},
+		"application/x-www-form-urlencoded",
+		form,
+		[=](HttpResult result) {
+			const auto success = result.status >= 200 && result.status < 300;
+			done(success ? ParseBaiduResponse(result.body) : std::nullopt);
+		});
+}
+
 [[nodiscard]] bool DeepLReady() {
 	return !Exd::String(u"ai_translate_deepl_key"_q).trimmed().isEmpty();
 }
@@ -622,6 +696,9 @@ bool MoltenTranslateProviderReady(MoltenTranslateProviderKind kind) {
 		return YandexReady();
 	case MoltenTranslateProviderKind::OpenAICompatible:
 		return LlmReady();
+	case MoltenTranslateProviderKind::Baidu:
+		return !Exd::String(u"ai_translate_baidu_app_id"_q).trimmed().isEmpty()
+			&& !Exd::String(u"ai_translate_baidu_secret"_q).trimmed().isEmpty();
 	}
 	return false;
 }

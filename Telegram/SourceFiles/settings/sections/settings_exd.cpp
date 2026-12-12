@@ -2066,6 +2066,21 @@ void AddTranslateProviderKeys(SectionBuilder &builder) {
 	AddAbout(builder, tr::lng_exd_translate_yandex_about());
 
 	builder.addSkip();
+	builder.addSubsectionTitle(rpl::single(QString(u"Baidu"_q)));
+	builder.card([&] {
+		addField(
+			u"ai_translate_baidu_app_id"_q,
+			tr::lng_exd_translate_baidu_app_id,
+			tr::lng_exd_translate_baidu_app_id,
+			false);
+		addField(
+			u"ai_translate_baidu_secret"_q,
+			tr::lng_exd_translate_baidu_secret,
+			tr::lng_exd_translate_baidu_secret,
+			true);
+	});
+
+	builder.addSkip();
 	builder.addSubsectionTitle(rpl::single(QString(u"LLM"_q)));
 	builder.card([&] {
 		addField(
@@ -2118,6 +2133,7 @@ void PartGeneral2(SectionBuilder &builder) {
 				&tr::lng_exd_provider_deepl,
 				&tr::lng_exd_provider_yandex,
 				&tr::lng_exd_provider_llm,
+				&tr::lng_exd_provider_baidu,
 			});
 		builder.addButton({
 			.id = u"exd/translate_target"_q,

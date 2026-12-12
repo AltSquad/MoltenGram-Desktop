@@ -27,6 +27,8 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"translate_follow_app"_q, false },
 		{ u"translate_skip"_q, QString() },
 		{ u"ai_translate_deepl_key"_q, QString() },
+		{ u"ai_translate_baidu_app_id"_q, QString() },
+		{ u"ai_translate_baidu_secret"_q, QString() },
 		{ u"ai_translate_deepl_formality"_q, 0 },
 		{ u"ai_translate_llm_key"_q, QString() },
 		{ u"ai_translate_llm_base_url"_q, QString() },
@@ -647,7 +649,21 @@ rpl::producer<QString> Config::changes() const {
 
 QByteArray Config::exportJson() const {
 	const_cast<Config*>(this)->load();
-	return QJsonDocument(_values).toJson(QJsonDocument::Indented);
+	auto values = _values;
+	for (const auto &secret : {
+			u"ai_translate_deepl_key"_q,
+			u"ai_translate_baidu_secret"_q,
+			u"ai_translate_llm_key"_q,
+			u"ai_chat_key"_q,
+			u"ai_chat_llm_key"_q,
+			u"guard_llm_key"_q,
+			u"port_llm_key"_q,
+			u"ws_proxy_secret"_q,
+			u"nowplaying_lastfm_api_secret"_q,
+			u"nowplaying_lastfm_session_key"_q }) {
+		values.remove(secret);
+	}
+	return QJsonDocument(values).toJson(QJsonDocument::Indented);
 }
 
 bool Config::importJson(const QByteArray &data) {

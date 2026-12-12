@@ -10651,7 +10651,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_exd_name_accent" = "Accent Color for Names";
 "lng_exd_name_accent_about" = "Sender names use the theme accent color instead of profile colors.";
 "lng_exd_schedule_max" = "Schedule for Maximum Date";
-"lng_exd_badge_bughunter" = "{name} is an MoltenGram bug hunter.";
+"lng_exd_badge_bughunter" = "{name} is a MoltenGram bug hunter.";
 "lng_exd_badge_helper" = "{name} helps the MoltenGram project.";
 "lng_exd_badge_donor" = "{name} supports MoltenGram financially.";
 "lng_exd_quick_actions" = "Quick Actions Bar";
@@ -10810,7 +10810,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_exd_plugins_open_settings" = "Plugin Settings";
 "lng_exd_plugins_delete" = "Delete Plugin";
 "lng_exd_plugins_delete_sure" = "The plugin and its settings will be deleted.";
-"lng_exd_plugins_bad_file" = "The file is not an MoltenGram plugin.";
+"lng_exd_plugins_bad_file" = "The file is not a MoltenGram plugin.";
 "lng_exd_plugins_install_title" = "Install Plugin";
 "lng_exd_plugins_trusted_source" = "Trusted source";
 "lng_exd_plugins_unknown_source" = "Unknown source";
@@ -10841,6 +10841,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_exd_provider_yandex" = "Yandex";
 "lng_exd_provider_deepl" = "DeepL";
 "lng_exd_provider_llm" = "LLM (OpenAI-compatible)";
+"lng_exd_provider_baidu" = "Baidu";
+"lng_exd_translate_baidu_app_id" = "Baidu App ID";
+"lng_exd_translate_baidu_secret" = "Baidu secret key";
 "lng_exd_translate_none" = "Not set";
 "lng_exd_translate_deepl_key" = "DeepL API key";
 "lng_exd_translate_deepl_key_about" = "Paste your own DeepL Authentication Key (free keys end with :fx). It is stored locally and is excluded from settings export by default.";
