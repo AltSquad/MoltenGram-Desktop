@@ -530,16 +530,28 @@ void Step::paintCover(QPainter &p, int top) {
 	st::introCoverLeft.paint(p, left, coverHeight - st::introCoverLeft.height(), width());
 	st::introCoverRight.paint(p, width() - right - st::introCoverRight.width(), coverHeight - st::introCoverRight.height(), width());
 
-	auto planeLeft = (width() - st::introCoverIcon.width()) / 2 - st::introCoverIconLeft;
-	auto planeTop = top + st::introCoverIconTop;
+	const auto logoSize = st::introCoverHeight - 2 * st::introCoverIconTop;
+	const auto dpr = style::DevicePixelRatio();
+	static QPixmap cachedLogo;
+	static int cachedLogoPx = 0;
+	const auto logoPx = logoSize * dpr;
+	if (cachedLogo.isNull() || cachedLogoPx != logoPx) {
+		auto glyph = QImage(u":/gui/art/app_icon_glyph.png"_q).scaled(
+			logoPx,
+			logoPx,
+			Qt::KeepAspectRatio,
+			Qt::SmoothTransformation);
+		glyph.setDevicePixelRatio(dpr);
+		cachedLogo = Ui::PixmapFromImage(std::move(glyph));
+		cachedLogoPx = logoPx;
+	}
+	auto logoLeft = (width() - logoSize) / 2;
+	auto logoTop = top + (st::introCoverHeight - logoSize) / 2;
 	if (top < 0 && !_hasCover) {
 		const auto ratio = float64(st::introPlaneWidth / st::introPlaneHeight);
-		auto deltaLeft = -int(base::SafeRound(ratio * top));
-//		auto deltaTop = top;
-		planeLeft += deltaLeft;
-	//	planeTop += top;
+		logoLeft -= int(base::SafeRound(ratio * top));
 	}
-	st::introCoverIcon.paint(p, planeLeft, planeTop, width());
+	p.drawPixmap(logoLeft, logoTop, cachedLogo);
 }
 
 int Step::contentLeft() const {

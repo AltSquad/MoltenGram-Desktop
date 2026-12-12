@@ -216,6 +216,10 @@ QString PluralCodeForCustom(
 		return IsCyrillic(value)
 			? QString::fromUtf16(u"MoltenGram - \u043D\u0435\u043E\u0444\u0438\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0439 \u043A\u043B\u0438\u0435\u043D\u0442 Telegram \u0434\u043B\u044F Windows.")
 			: GetOriginalValue(index);
+#elif defined Q_OS_MAC
+		return IsCyrillic(value)
+			? QString::fromUtf16(u"MoltenGram - \u043D\u0435\u043E\u0444\u0438\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0439 \u043A\u043B\u0438\u0435\u043D\u0442 Telegram \u0434\u043B\u044F macOS.")
+			: GetOriginalValue(index);
 #else
 		return IsCyrillic(value)
 			? QString::fromUtf16(u"MoltenGram - \u043D\u0435\u043E\u0444\u0438\u0446\u0438\u0430\u043B\u044C\u043D\u044B\u0439 \u043A\u043B\u0438\u0435\u043D\u0442 Telegram \u0434\u043B\u044F Linux.")
@@ -225,6 +229,7 @@ QString PluralCodeForCustom(
 		return GetOriginalValue(index);
 	}
 	value.replace(u"Telegram Desktop"_q, u"MoltenGram"_q);
+	value.replace(u"exDesktop"_q, u"MoltenGram"_q);
 	if (index == tr::lng_open_from_tray.base
 		|| index == tr::lng_quit_from_tray.base) {
 		value.replace(u"Telegram"_q, u"MoltenGram"_q);
