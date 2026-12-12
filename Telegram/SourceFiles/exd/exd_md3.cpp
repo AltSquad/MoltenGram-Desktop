@@ -816,9 +816,51 @@ bool ApplyMonetThemeRoles(
 		setRole(QLatin1String("msgOutBgSelected"), msgOutSel);
 		setRole(QLatin1String("msgInBg"), msgIn);
 		setRole(QLatin1String("msgInBgSelected"), msgInSel);
+
+		// MD3 Expressive: guarantee legible onPrimary foregrounds on active surfaces.
+		const auto onPrimarySoft = Mix(pal.onPrimary, pal.primary, 0.22);
+		const auto onPrimaryMuted = Mix(pal.onPrimary, pal.primary, 0.30);
 		setRole(QLatin1String("windowFgActive"), pal.onPrimary);
 		setRole(QLatin1String("activeButtonFg"), pal.onPrimary);
+		setRole(QLatin1String("activeButtonFgOver"), pal.onPrimary);
+		setRole(QLatin1String("activeButtonSecondaryFg"), onPrimarySoft);
+		setRole(QLatin1String("activeButtonSecondaryFgOver"), pal.onPrimary);
 		setRole(QLatin1String("dialogsNameFgActive"), pal.onPrimary);
+		setRole(QLatin1String("dialogsTextFgActive"), onPrimarySoft);
+		setRole(QLatin1String("dialogsTextFgServiceActive"), pal.onPrimary);
+		setRole(QLatin1String("dialogsDateFgActive"), onPrimaryMuted);
+		setRole(QLatin1String("dialogsSentIconFgActive"), pal.onPrimary);
+		setRole(QLatin1String("dialogsSendingIconFgActive"), onPrimaryMuted);
+		setRole(QLatin1String("dialogsVerifiedIconBgActive"), pal.onPrimary);
+		setRole(QLatin1String("dialogsVerifiedIconFgActive"), pal.primary);
+		setRole(QLatin1String("dialogsUnreadBgActive"), pal.onPrimary);
+		setRole(QLatin1String("dialogsUnreadFgActive"), pal.primary);
+		setRole(QLatin1String("dialogsUnreadFg"), pal.onPrimary);
+		setRole(QLatin1String("sideBarBadgeFg"), pal.onPrimary);
+		setRole(QLatin1String("sideBarBgActive"), pal.primaryContainer);
+		setRole(QLatin1String("dialogsBgRipple"), Mix(pal.surfaceContainerHigh, pal.primary, 0.14));
+
+		// Guarantee WCAG AA contrast for message text & timestamps inside Monet bubbles.
+		const auto outText = EnsureWcagAaBody(
+			dark ? pal.onPrimaryContainer : QColor(20, 20, 24),
+			msgOut);
+		const auto outSub = EnsureContrastRatio(
+			Mix(outText, msgOut, 0.32),
+			msgOut,
+			3.8);
+		const auto inText = EnsureWcagAaBody(
+			dark ? QColor(242, 242, 245) : QColor(20, 20, 24),
+			msgIn);
+		const auto inSub = EnsureContrastRatio(
+			Mix(inText, msgIn, 0.38),
+			msgIn,
+			3.8);
+		setRole(QLatin1String("historyTextOutFg"), outText);
+		setRole(QLatin1String("msgOutDateFg"), outSub);
+		setRole(QLatin1String("msgOutDateFgSelected"), outText);
+		setRole(QLatin1String("msgOutServiceFg"), outText);
+		setRole(QLatin1String("historyTextInFg"), inText);
+		setRole(QLatin1String("msgInDateFg"), inSub);
 	}
 
 	const auto bodyRatio = (contrastLevel == 2)

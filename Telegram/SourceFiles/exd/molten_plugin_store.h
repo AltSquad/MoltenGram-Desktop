@@ -40,6 +40,11 @@ struct CatalogPlugin {
 	QString channelPost;
 	QString riskLevel; // SAFE, LOW, MEDIUM, HIGH, CRITICAL
 	int riskScore = 100;
+	QString sha256;
+	QString signature;
+	bool kpmSigned = false;
+	QString status; // plugin, library, android, partial
+	bool openSource = true;
 	QStringList categories;
 	int64 publishedAt = 0;
 };

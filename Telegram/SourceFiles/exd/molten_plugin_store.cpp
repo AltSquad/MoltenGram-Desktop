@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_config.h"
 #include "exd/exd_md3.h"
 #include "exd/exd_plugin_guard.h"
+#include "exd/exd_plugin_trust.h"
 #include "exd/exd_plugins_ui.h"
 #include "lang/lang_keys.h"
 #include "styles/style_boxes.h"
@@ -70,6 +71,88 @@ constexpr DefaultChannelDef kDefaultChannels[] = {
 	{ "2782987927", "swagnonher", "SWAGA" },
 	{ "2813564336", "RnPlugins", "RnDev" },
 };
+
+constexpr auto kDefaultKpmStoreUrl =
+	"https://git.kangel.xyz/KangelPlugins/Plugins-Store/raw/branch/main/store.json";
+
+[[nodiscard]] QStringList KpmStoreMirrors() {
+	return {
+		u"https://git.kangel.xyz/KangelPlugins/Plugins-Store/raw/branch/main/"_q,
+		u"https://raw.githubusercontent.com/Kangel-Plugins/Plugins-Store/main/"_q,
+		u"https://codeberg.org/Kangel/Plugins-Store/raw/branch/main/"_q,
+		u"https://gitverse.ru/api/repos/bigfishtheory/Plugins-Store/raw/branch/main/"_q,
+	};
+}
+
+[[nodiscard]] QStringList ExpandMirrorUrls(const QString &url) {
+	QStringList list;
+	for (const auto &base : KpmStoreMirrors()) {
+		if (url.startsWith(base)) {
+			const auto tail = url.mid(base.size());
+			for (const auto &mirror : KpmStoreMirrors()) {
+				list.push_back(mirror + tail);
+			}
+			return list;
+		}
+	}
+	list.push_back(url);
+	return list;
+}
+
+void FetchUrlWithMirrors(
+		QStringList urls,
+		Fn<void(QByteArray data, QString error)> done) {
+	if (urls.isEmpty()) {
+		if (done) {
+			done({}, u"No mirror reachable"_q);
+		}
+		return;
+	}
+	const auto url = urls.takeFirst();
+	QNetworkRequest req(QUrl(url));
+	req.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram-Desktop/1.0"_q);
+	req.setTransferTimeout(15000);
+	req.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::NoLessSafeRedirectPolicy);
+	const auto reply = StoreNetManager()->get(req);
+	QObject::connect(reply, &QNetworkReply::finished, reply, [=, urls = std::move(urls), done = std::move(done)]() mutable {
+		reply->deleteLater();
+		const auto status = reply->attribute(
+			QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		if (reply->error() == QNetworkReply::NoError
+			&& (status == 0 || status == 200)) {
+			if (done) {
+				done(reply->readAll(), QString());
+			}
+		} else if (!urls.isEmpty()) {
+			FetchUrlWithMirrors(std::move(urls), std::move(done));
+		} else if (done) {
+			done({}, reply->errorString());
+		}
+	});
+}
+
+[[nodiscard]] bool LooksLikeHtmlErrorPage(const QByteArray &bytes) {
+	const auto head = QString::fromUtf8(bytes.left(256)).trimmed().toLower();
+	return head.startsWith(u"<!doctype html"_q)
+		|| head.startsWith(u"<html"_q)
+		|| head.startsWith(u"<head"_q);
+}
+
+[[nodiscard]] bool HasAndroidOnlyImports(const QByteArray &bytes) {
+	if (bytes.startsWith("PK\x03\x04")) {
+		return false;
+	}
+	const auto text = QString::fromUtf8(bytes);
+	return text.contains(u"from android_utils"_q)
+		|| text.contains(u"import android_utils"_q)
+		|| text.contains(u"from hook_utils"_q)
+		|| text.contains(u"import hook_utils"_q)
+		|| text.contains(u"from org.telegram."_q)
+		|| text.contains(u"from android."_q)
+		|| text.contains(u"from java."_q);
+}
 
 struct StoreState {
 	bool loaded = false;
@@ -208,7 +291,9 @@ void EnsureLoaded() {
 		const RepoSource &source) {
 	std::vector<CatalogPlugin> out;
 	const auto doc = QJsonDocument::fromJson(data);
+	const auto langPrefix = Lang::LanguageIdOrDefault(Lang::Id()).left(2).toLower();
 	QJsonArray arr;
+	bool isKpmDict = false;
 	if (doc.isArray()) {
 		arr = doc.array();
 	} else if (doc.isObject()) {
@@ -217,41 +302,88 @@ void EnsureLoaded() {
 			arr = root.value(u"plugins"_q).toArray();
 		} else if (root.value(u"items"_q).isArray()) {
 			arr = root.value(u"items"_q).toArray();
-		}
-	}
-	for (const auto &entry : arr) {
-		if (!entry.isObject()) {
-			continue;
-		}
-		const auto obj = entry.toObject();
-		const auto name = obj.value(u"name"_q).toString().trimmed();
-		const auto id = obj.value(u"id"_q).toString().trimmed();
-		if (name.isEmpty() && id.isEmpty()) {
-			continue;
-		}
-		CatalogPlugin item;
-		item.id = id.isEmpty() ? name : id;
-		item.name = name.isEmpty() ? id : name;
-		item.version = obj.value(u"version"_q).toString().trimmed();
-		item.author = obj.value(u"author"_q).toString().trimmed();
-		item.description = obj.value(u"description"_q).toString().trimmed();
-		item.downloadUrl = obj.value(u"download_url"_q).toString().trimmed();
-		if (item.downloadUrl.isEmpty()) {
-			item.downloadUrl = obj.value(u"url"_q).toString().trimmed();
-		}
-		item.channelPost = obj.value(u"channel_post"_q).toString().trimmed();
-		item.repoId = source.id;
-		item.repoTitle = source.title.isEmpty() ? source.id : source.title;
-		item.riskLevel = obj.value(u"risk_level"_q).toString(u"SAFE"_q).toUpper();
-		item.riskScore = obj.value(u"risk_score"_q).toInt(100);
-		item.publishedAt = obj.value(u"published_at"_q).toInteger(0);
-		for (const auto &cat : obj.value(u"categories"_q).toArray()) {
-			const auto c = cat.toString().trimmed();
-			if (!c.isEmpty()) {
-				item.categories.push_back(c);
+		} else {
+			isKpmDict = true;
+			Exd::PluginTrust::KpmRemember(data);
+			for (auto it = root.begin(); it != root.end(); ++it) {
+				if (!it.value().isObject()) {
+					continue;
+				}
+				const auto obj = it.value().toObject();
+				const auto url = obj.value(u"url"_q).toString().trimmed();
+				if (url.isEmpty()) {
+					continue;
+				}
+				CatalogPlugin item;
+				item.id = it.key();
+				item.name = obj.value(u"name"_q).toString(item.id).trimmed();
+				item.version = obj.value(u"version"_q).toString().trimmed();
+				item.author = obj.value(u"author"_q).toString().trimmed();
+				const auto locDesc = obj.value(u"description_"_q + langPrefix).toString().trimmed();
+				item.description = locDesc.isEmpty()
+					? obj.value(u"description"_q).toString().trimmed()
+					: locDesc;
+				item.downloadUrl = url;
+				item.repoId = source.id;
+				item.repoTitle = source.title.isEmpty() ? source.id : source.title;
+				item.sha256 = obj.value(u"hash"_q).toString().trimmed().toLower();
+				item.signature = obj.value(u"signature"_q).toString().trimmed();
+				item.kpmSigned = !item.sha256.isEmpty()
+					&& !item.signature.isEmpty()
+					&& Exd::PluginTrust::KpmValid(item.id, item.version, item.sha256, item.signature);
+				item.status = obj.value(u"status"_q).toString(u"plugin"_q).trimmed().toLower();
+				item.openSource = true;
+				item.riskLevel = item.kpmSigned ? u"SAFE"_q : u"LOW"_q;
+				item.riskScore = item.kpmSigned ? 100 : 85;
+				out.push_back(std::move(item));
 			}
 		}
-		out.push_back(std::move(item));
+	}
+	if (!isKpmDict) {
+		for (const auto &entry : arr) {
+			if (!entry.isObject()) {
+				continue;
+			}
+			const auto obj = entry.toObject();
+			const auto name = obj.value(u"name"_q).toString().trimmed();
+			const auto id = obj.value(u"id"_q).toString().trimmed();
+			if (name.isEmpty() && id.isEmpty()) {
+				continue;
+			}
+			CatalogPlugin item;
+			item.id = id.isEmpty() ? name : id;
+			item.name = name.isEmpty() ? id : name;
+			item.version = obj.value(u"version"_q).toString().trimmed();
+			item.author = obj.value(u"author"_q).toString().trimmed();
+			const auto locDesc = obj.value(u"description_"_q + langPrefix).toString().trimmed();
+			item.description = locDesc.isEmpty()
+				? obj.value(u"description"_q).toString().trimmed()
+				: locDesc;
+			item.downloadUrl = obj.value(u"download_url"_q).toString().trimmed();
+			if (item.downloadUrl.isEmpty()) {
+				item.downloadUrl = obj.value(u"url"_q).toString().trimmed();
+			}
+			item.channelPost = obj.value(u"channel_post"_q).toString().trimmed();
+			item.repoId = source.id;
+			item.repoTitle = source.title.isEmpty() ? source.id : source.title;
+			item.sha256 = obj.value(u"sha256"_q).toString(obj.value(u"hash"_q).toString()).trimmed().toLower();
+			item.signature = obj.value(u"signature"_q).toString().trimmed();
+			item.kpmSigned = !item.sha256.isEmpty()
+				&& !item.signature.isEmpty()
+				&& Exd::PluginTrust::KpmValid(item.id, item.version, item.sha256, item.signature);
+			item.status = obj.value(u"status"_q).toString(u"plugin"_q).trimmed().toLower();
+			item.openSource = obj.value(u"is_open_source"_q).toBool(true);
+			item.riskLevel = obj.value(u"risk_level"_q).toString(item.kpmSigned ? u"SAFE"_q : u"LOW"_q).toUpper();
+			item.riskScore = obj.value(u"risk_score"_q).toInt(item.kpmSigned ? 100 : 85);
+			item.publishedAt = obj.value(u"published_at"_q).toInteger(0);
+			for (const auto &cat : obj.value(u"categories"_q).toArray()) {
+				const auto c = cat.toString().trimmed();
+				if (!c.isEmpty()) {
+					item.categories.push_back(c);
+				}
+			}
+			out.push_back(std::move(item));
+		}
 	}
 	return out;
 }
@@ -259,32 +391,37 @@ void EnsureLoaded() {
 void DownloadAndInstallPlugin(
 		not_null<Window::SessionController*> controller,
 		const CatalogPlugin &plugin) {
+	const auto isRu = IsRuLocale();
 	if (plugin.downloadUrl.isEmpty()) {
 		if (!plugin.channelPost.isEmpty()) {
 			UrlClickHandler::Open(plugin.channelPost);
 		}
 		return;
 	}
+	controller->showToast(isRu
+		? u"\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0438 \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 \u043F\u043B\u0430\u0433\u0438\u043D\u0430..."_q
+		: u"Downloading and verifying plugin..."_q);
 	const auto weakController = base::make_weak(controller);
-	QNetworkRequest req(QUrl(plugin.downloadUrl));
-	req.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram-Desktop/1.0"_q);
-	req.setAttribute(
-		QNetworkRequest::RedirectPolicyAttribute,
-		QNetworkRequest::NoLessSafeRedirectPolicy);
-	const auto reply = StoreNetManager()->get(req);
-	QObject::connect(reply, &QNetworkReply::finished, reply, [=] {
-		reply->deleteLater();
+	FetchUrlWithMirrors(ExpandMirrorUrls(plugin.downloadUrl), [=](QByteArray bytes, QString error) {
 		const auto strong = weakController.get();
 		if (!strong) {
 			return;
 		}
-		if (reply->error() != QNetworkReply::NoError) {
-			strong->showToast(u"Download failed: "_q + reply->errorString());
+		if (!error.isEmpty()) {
+			strong->showToast((isRu ? u"\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438: "_q : u"Download failed: "_q) + error);
 			return;
 		}
-		const auto bytes = reply->readAll();
-		if (bytes.isEmpty()) {
-			strong->showToast(u"Downloaded plugin file is empty"_q);
+		constexpr qsizetype kMaxPluginBytes = 25 * 1024 * 1024;
+		if (bytes.isEmpty() || bytes.size() > kMaxPluginBytes) {
+			strong->showToast(isRu
+				? u"\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0439 \u0440\u0430\u0437\u043C\u0435\u0440 \u0444\u0430\u0439\u043B\u0430 \u043F\u043B\u0430\u0433\u0438\u043D\u0430"_q
+				: u"Invalid plugin file size"_q);
+			return;
+		}
+		if (LooksLikeHtmlErrorPage(bytes)) {
+			strong->showToast(isRu
+				? u"\u0421\u0435\u0440\u0432\u0435\u0440 \u0432\u0435\u0440\u043D\u0443\u043B HTML-\u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443 \u0432\u043C\u0435\u0441\u0442\u043E \u0444\u0430\u0439\u043B\u0430 \u043F\u043B\u0430\u0433\u0438\u043D\u0430"_q
+				: u"Server returned an HTML error page instead of a plugin file"_q);
 			return;
 		}
 		const auto dirPath = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
@@ -298,12 +435,38 @@ void DownloadAndInstallPlugin(
 		const auto filePath = dirPath + u"/"_q + safeName;
 		QFile out(filePath);
 		if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-			strong->showToast(u"Failed to save temporary plugin file"_q);
+			strong->showToast(isRu
+				? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0432\u0440\u0435\u043C\u0435\u043D\u043D\u044B\u0439 \u0444\u0430\u0439\u043B \u043F\u043B\u0430\u0433\u0438\u043D\u0430"_q
+				: u"Failed to save temporary plugin file"_q);
 			return;
 		}
 		out.write(bytes);
 		out.close();
-		Exd::Plugins::ShowInstallBox(strong, filePath, false);
+
+		const auto actualHash = Exd::PluginGuard::FileHash(filePath).toLower();
+		if (!plugin.sha256.isEmpty() && actualHash != plugin.sha256.toLower()) {
+			QFile::remove(filePath);
+			strong->showToast(isRu
+				? u"\u041E\u0448\u0438\u0431\u043A\u0430 \u0446\u0435\u043B\u043E\u0441\u0442\u043D\u043E\u0441\u0442\u0438 SHA-256: \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u043E\u0442\u043C\u0435\u043D\u0435\u043D\u0430"_q
+				: u"SHA-256 integrity mismatch: installation blocked"_q);
+			return;
+		}
+		if (!actualHash.isEmpty() && Exd::PluginGuard::IsBlocked(actualHash)) {
+			QFile::remove(filePath);
+			strong->showToast(isRu
+				? u"\u041F\u043B\u0430\u0433\u0438\u043D \u0437\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u0430\u043D PluginGuard (\u0432\u044B\u0441\u043E\u043A\u0438\u0439 \u0440\u0438\u0441\u043A)"_q
+				: u"Plugin is blocked by PluginGuard (high risk)"_q);
+			return;
+		}
+		if (HasAndroidOnlyImports(bytes)) {
+			strong->showToast(isRu
+				? u"\u041E\u0431\u043D\u0430\u0440\u0443\u0436\u0435\u043D\u044B Android-API: \u0432 \u043E\u043A\u043D\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0438 \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D AI-\u043F\u043E\u0440\u0442\u0435\u0440"_q
+				: u"Android-only APIs detected: AI Porter is available in the install dialog"_q);
+		}
+		const auto trusted = plugin.kpmSigned
+			&& !plugin.sha256.isEmpty()
+			&& (actualHash == plugin.sha256.toLower());
+		Exd::Plugins::ShowInstallBox(strong, filePath, trusted);
 	});
 }
 
@@ -375,6 +538,17 @@ std::vector<RepoSource> Sources() {
 	EnsureLoaded();
 	const auto &st = State();
 	std::vector<RepoSource> result;
+	const auto kpmId = QString::fromLatin1(kDefaultKpmStoreUrl);
+	if (!st.removedIds.contains(kpmId, Qt::CaseInsensitive)) {
+		result.push_back({
+			.id = kpmId,
+			.title = u"KPM Verified Store"_q,
+			.username = QString(),
+			.isJsonRepo = true,
+			.isCustom = false,
+			.enabled = !st.disabledIds.contains(kpmId, Qt::CaseInsensitive),
+		});
+	}
 	for (const auto &def : kDefaultChannels) {
 		const auto id = QString::fromLatin1(def.id);
 		if (st.removedIds.contains(id, Qt::CaseInsensitive)) {
@@ -504,16 +678,9 @@ void FetchJsonCatalogs(Fn<void(std::vector<CatalogPlugin>)> done) {
 	batch->done = std::move(done);
 
 	for (const auto &src : jsonSources) {
-		QNetworkRequest req(QUrl(src.id));
-		req.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram-Desktop/1.0"_q);
-		req.setAttribute(
-			QNetworkRequest::RedirectPolicyAttribute,
-			QNetworkRequest::NoLessSafeRedirectPolicy);
-		const auto reply = StoreNetManager()->get(req);
-		QObject::connect(reply, &QNetworkReply::finished, reply, [=] {
-			reply->deleteLater();
-			if (reply->error() == QNetworkReply::NoError) {
-				auto parsed = ParseCatalogJson(reply->readAll(), src);
+		FetchUrlWithMirrors(ExpandMirrorUrls(src.id), [=](QByteArray data, QString error) {
+			if (error.isEmpty() && !data.isEmpty()) {
+				auto parsed = ParseCatalogJson(data, src);
 				for (auto &item : parsed) {
 					batch->plugins.push_back(std::move(item));
 				}
@@ -522,6 +689,9 @@ void FetchJsonCatalogs(Fn<void(std::vector<CatalogPlugin>)> done) {
 				std::sort(batch->plugins.begin(), batch->plugins.end(), [](
 						const CatalogPlugin &a,
 						const CatalogPlugin &b) {
+					if (a.kpmSigned != b.kpmSigned) {
+						return a.kpmSigned > b.kpmSigned;
+					}
 					if (a.publishedAt != b.publishedAt) {
 						return a.publishedAt > b.publishedAt;
 					}
@@ -712,17 +882,26 @@ void ShowStoreBox(not_null<Window::SessionController*> controller) {
 						&& !pl.author.contains(needle, Qt::CaseInsensitive)) {
 						continue;
 					}
-					const auto risk = RiskBadgeLabel(pl.riskLevel, pl.riskScore, isRu);
-					const auto [badgeBg, badgeFg] = riskColors(pl.riskLevel);
-					auto sub = QString();
+					const auto risk = pl.kpmSigned
+						? (isRu ? u"KPM \u043F\u043E\u0434\u043F\u0438\u0441\u0430\u043D"_q : u"KPM Verified"_q)
+						: RiskBadgeLabel(pl.riskLevel, pl.riskScore, isRu);
+					const auto [badgeBg, badgeFg] = pl.kpmSigned
+						? std::pair<QColor, QColor>{ QColor(0x1E, 0x8E, 0x3E, 42), QColor(0x1E, 0x8E, 0x3E) }
+						: riskColors(pl.riskLevel);
+					const auto compatTag = (pl.status == u"library"_q)
+						? (isRu ? u"\u0411\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0430"_q : u"Library"_q)
+						: (pl.status == u"android"_q)
+						? u"Android"_q
+						: (isRu ? u"\u0414\u043B\u044F \u041F\u041A"_q : u"Desktop"_q);
+					auto sub = compatTag;
 					if (!pl.version.isEmpty()) {
-						sub += u"v"_q + pl.version;
+						sub += u"  |  v"_q + pl.version;
 					}
 					if (!pl.author.isEmpty()) {
-						sub += (sub.isEmpty() ? QString() : u"  |  "_q) + pl.author;
+						sub += u"  |  "_q + pl.author;
 					}
 					if (!pl.description.isEmpty()) {
-						sub += (sub.isEmpty() ? QString() : u"  |  "_q) + pl.description;
+						sub += u"  |  "_q + pl.description;
 					}
 					Exd::Md3::AddCardRow(
 						catCard,
@@ -755,6 +934,20 @@ void ShowStoreBox(not_null<Window::SessionController*> controller) {
 									const auto descCard = Exd::Md3::AddCard(detBody, 10);
 									descCard->add(
 										object_ptr<Ui::FlatLabel>(descCard, rpl::single(pl.description), st::boxLabel),
+										style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(4)));
+								}
+								{
+									const auto secCard = Exd::Md3::AddCard(detBody, 8);
+									auto secText = QString();
+									secText += (isRu ? u"\u0421\u043E\u0432\u043C\u0435\u0441\u0442\u0438\u043C\u043E\u0441\u0442\u044C: "_q : u"Compatibility: "_q) + compatTag;
+									secText += u"\n"_q + (pl.kpmSigned
+										? (isRu ? u"\u041F\u043E\u0434\u043F\u0438\u0441\u044C: \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0430 KPM (Ed25519)"_q : u"Signature: KPM Verified (Ed25519)"_q)
+										: (isRu ? u"\u041F\u043E\u0434\u043F\u0438\u0441\u044C: \u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0438\u0439 \u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0439 (\u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 PluginGuard \u043F\u0440\u0438 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0435)"_q : u"Signature: Third-party repo (PluginGuard scan on install)"_q));
+									if (!pl.sha256.isEmpty()) {
+										secText += u"\nSHA-256: "_q + pl.sha256.left(16) + u"..."_q;
+									}
+									secCard->add(
+										object_ptr<Ui::FlatLabel>(secCard, rpl::single(secText), st::boxDividerLabel),
 										style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(4)));
 								}
 								detBox->addButton(rpl::single(isRu ? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C"_q : u"Install"_q), [=] {
@@ -821,9 +1014,15 @@ void ShowStoreBox(not_null<Window::SessionController*> controller) {
 		});
 
 		Ui::AddSkip(content, style::ConvertScale(8));
-		box->addButton(rpl::single(isRu ? u"\u0420\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0438"_q : u"Repositories"_q), [=] {
+		box->addLeftButton(rpl::single(isRu ? u"\u0420\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0438"_q : u"Repositories"_q), [=] {
 			if (const auto c = weakController.get()) {
 				ShowReposBox(c);
+			}
+		});
+		box->addButton(rpl::single(isRu ? u"\u041C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432"_q : u"Plugin Manager"_q), [=] {
+			box->closeBox();
+			if (const auto c = weakController.get()) {
+				Exd::Plugins::ShowPluginsWindow(c, false);
 			}
 		});
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
