@@ -1647,6 +1647,22 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			}
 		}, masterToggle->lifetime());
 
+		const auto posBtn = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				Exd::Config::Instance().intChanges(
+					u"pillstack_position"_q
+				) | rpl::map([](int v) {
+					return (v == 1)
+						? u"Position: Bottom of Chat List"_q
+						: u"Position: Top of Chat List"_q;
+				}),
+				st::settingsButtonNoIcon));
+		posBtn->setClickedCallback([] {
+			const auto next = (Exd::Int(u"pillstack_position"_q) == 1) ? 0 : 1;
+			Exd::Config::Instance().setInt(u"pillstack_position"_q, next);
+		});
+
 		Ui::AddSkip(container, 16);
 		Ui::AddSubsectionTitle(container, rpl::single(u"Telemetry & Hardware Monitors"_q));
 		Ui::AddSkip(container, 8);

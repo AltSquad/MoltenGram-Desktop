@@ -24,6 +24,7 @@
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
+#include "ui/widgets/box_content_divider.h"
 #include "ui/widgets/continuous_sliders.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
@@ -1854,6 +1855,13 @@ void ApplyBeforeStyles() {
 	style::SetMd3Grouped(on && Bool(u"md3_grouped"_q));
 	style::SetMd3Icons(Icons());
 	Ui::SetSmoothScroll(Bool(u"smooth_scroll"_q));
+	Ui::SetMaterialSwitchStyle(Int(u"md3_switch_style"_q));
+	Ui::SetMaterialSwitchSize(Int(u"md3_switch_size"_q));
+	Ui::SetDividerStyle(Int(u"divider_style"_q));
+	Ui::SetGlassMenus(
+		ConfigBoolDef(u"glass_enabled"_q, false)
+			&& ConfigBoolDef(u"glass_menus"_q, true),
+		ConfigIntDef(u"glass_opacity"_q, 65));
 	static auto smoothLifetime = rpl::lifetime();
 	if (!smoothLifetime) {
 		Config::Instance().boolChanges(
@@ -1870,6 +1878,23 @@ void ApplyBeforeStyles() {
 				|| key == u"monet_contrast_level"_q;
 		}) | rpl::on_next([](const QString &) {
 			ScheduleMonetReapply();
+		}, smoothLifetime);
+		Config::Instance().changes(
+		) | rpl::filter([](const QString &key) {
+			return key == u"md3_switch_style"_q
+				|| key == u"md3_switch_size"_q
+				|| key == u"divider_style"_q
+				|| key == u"glass_enabled"_q
+				|| key == u"glass_menus"_q
+				|| key == u"glass_opacity"_q;
+		}) | rpl::on_next([](const QString &) {
+			Ui::SetMaterialSwitchStyle(Int(u"md3_switch_style"_q));
+			Ui::SetMaterialSwitchSize(Int(u"md3_switch_size"_q));
+			Ui::SetDividerStyle(Int(u"divider_style"_q));
+			Ui::SetGlassMenus(
+				ConfigBoolDef(u"glass_enabled"_q, false)
+					&& ConfigBoolDef(u"glass_menus"_q, true),
+				ConfigIntDef(u"glass_opacity"_q, 65));
 		}, smoothLifetime);
 	}
 	style::SetMd3Floating(on && Bool(u"md3_floating_field"_q));
@@ -2952,6 +2977,7 @@ void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
 		AddOption(content, rpl::single(isRu ? u"Шапки чатов и инфо-панели"_q : u"Chat Headers & Info Bars"_q), u"glass_headers"_q, [=](bool) { SyncUiStylePresetKey(); });
 		AddOption(content, rpl::single(isRu ? u"Список чатов и панель папок"_q : u"Chat List & Folder Sidebar"_q), u"glass_dialogs"_q, [=](bool) { SyncUiStylePresetKey(); });
 		AddOption(content, rpl::single(isRu ? u"Поле ввода и элементы MD3"_q : u"Compose Pill & MD3 Controls"_q), u"glass_controls"_q, [=](bool) { SyncUiStylePresetKey(); });
+		AddOption(content, rpl::single(isRu ? u"Контекстные и всплывающие меню"_q : u"Popup & Context Menus"_q), u"glass_menus"_q, [=](bool) { SyncUiStylePresetKey(); });
 		Ui::AddSkip(content);
 
 		box->addLeftButton(rpl::single(isRu ? u"Сбросить"_q : u"Reset"_q), [=] {
@@ -2976,6 +3002,7 @@ void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
 			cfg.setBool(u"glass_headers"_q, true);
 			cfg.setBool(u"glass_dialogs"_q, true);
 			cfg.setBool(u"glass_controls"_q, true);
+			cfg.setBool(u"glass_menus"_q, true);
 			SyncUiStylePresetKey();
 			*resetting = false;
 			RepaintAll();
@@ -3220,6 +3247,54 @@ void ShowControlsStyleBox(not_null<Window::SessionController*> controller) {
 				Config::Instance().setInt(u"md3_section_radius"_q, val);
 				RepaintAll();
 			});
+
+		const auto presetsCard = AddCard(content);
+		const auto addCycleRow = [&](
+				const QString &title,
+				const QString &key,
+				std::vector<QString> labels,
+				int defVal) {
+			const auto btn = presetsCard->add(object_ptr<Ui::SettingsButton>(
+				presetsCard,
+				Config::Instance().intChanges(key) | rpl::map([=](int v) {
+					const auto idx = (v >= 0 && v < int(labels.size())) ? v : defVal;
+					return title + u": "_q + labels[idx];
+				}),
+				st::settingsButtonNoIcon));
+			btn->setClickedCallback([=] {
+				const auto cur = Int(key);
+				const auto next = (cur + 1) % int(labels.size());
+				Config::Instance().setInt(key, next);
+				RepaintAll();
+			});
+		};
+		addCycleRow(
+			isRu ? u"Стиль тумблеров"_q : u"Switch style"_q,
+			u"md3_switch_style"_q,
+			{
+				u"MD3 Expressive"_q,
+				isRu ? u"Классический Telegram"_q : u"Telegram Classic"_q,
+				u"iOS"_q,
+			},
+			0);
+		addCycleRow(
+			isRu ? u"Размер тумблеров"_q : u"Switch size"_q,
+			u"md3_switch_size"_q,
+			{
+				isRu ? u"Компактный"_q : u"Compact"_q,
+				isRu ? u"Обычный"_q : u"Default"_q,
+				isRu ? u"Крупный"_q : u"Large"_q,
+			},
+			1);
+		addCycleRow(
+			isRu ? u"Стиль разделителей"_q : u"Divider style"_q,
+			u"divider_style"_q,
+			{
+				isRu ? u"Сегменты / по умолчанию"_q : u"Segments / Default"_q,
+				isRu ? u"Скрыть"_q : u"Hidden"_q,
+				isRu ? u"Тонкая линия"_q : u"Thin Line"_q,
+			},
+			0);
 
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));

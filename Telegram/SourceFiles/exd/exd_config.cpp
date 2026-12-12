@@ -199,6 +199,9 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"pause_on_minimize_round"_q, false },
 
 		{ u"md3_switches"_q, true },
+		{ u"md3_switch_style"_q, 0 },
+		{ u"md3_switch_size"_q, 1 },
+		{ u"divider_style"_q, 0 },
 		{ u"md3_sliders"_q, true },
 		{ u"md3_slider_thickness"_q, 14 },
 		{ u"md3_section_radius"_q, 16 },

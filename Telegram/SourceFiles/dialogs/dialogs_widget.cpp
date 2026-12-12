@@ -1826,6 +1826,11 @@ void Widget::setupStories() {
 		_pillStack->setVisible(showPills);
 	}
 	}, lifetime());
+	Exd::Config::Instance().intChanges(
+		u"pillstack_position"_q
+	) | rpl::skip(1) | rpl::on_next([=](int) {
+		updateControlsGeometry();
+	}, lifetime());
 
 	_stories->widthValue() | rpl::on_next([=] {
 		updateTopBarActionsPosition();
@@ -5059,13 +5064,18 @@ void Widget::updateControlsGeometry() {
 	}
 	_updateScrollGeometryCached = [=] {
 		const auto pillStackHeight = (_pillStack && !_pillStack->isHidden())
-		? _pillStack->height()
-		: 0;
-	const auto pillStackTop = expandedStoriesTop;
-	if (_pillStack) {
-		_pillStack->setGeometry(0, pillStackTop, barw, pillStackHeight);
-	}
-	const auto frozenBarTop = pillStackTop + pillStackHeight;
+			? _pillStack->height()
+			: 0;
+		const auto pillAtBottom = (Exd::Int(u"pillstack_position"_q) == 1);
+		const auto topPillHeight = pillAtBottom ? 0 : pillStackHeight;
+		const auto bottomPillHeight = pillAtBottom ? pillStackHeight : 0;
+		if (_pillStack) {
+			const auto pillY = pillAtBottom
+				? (height() - bottomSkip - pillStackHeight)
+				: expandedStoriesTop;
+			_pillStack->setGeometry(0, pillY, barw, pillStackHeight);
+		}
+		const auto frozenBarTop = expandedStoriesTop + topPillHeight;
 	[[maybe_unused]] const auto _unusedStoriesTop = expandedStoriesTop
 			+ ((!_stories || _stories->isHidden()) ? 0 : _aboveScrollAdded);
 		if (_frozenAccountBar) {
@@ -5110,7 +5120,7 @@ void Widget::updateControlsGeometry() {
 		if (tabsSkip) {
 			_suggestions->setGeometry(0, scrollTop, scrollWidth, tabsSkip);
 		}
-		const auto scrollHeight = height() - scrollTop - tabsSkip - bottomSkip;
+		const auto scrollHeight = height() - scrollTop - tabsSkip - bottomSkip - bottomPillHeight;
 		const auto wasScrollHeight = _scroll->height();
 		_scroll->setGeometry(
 			0,
