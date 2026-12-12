@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_peer.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "lang/lang_keys.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_style_radius.h"
@@ -24,7 +25,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
+#include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "styles/style_widgets.h"
 
@@ -969,10 +972,38 @@ void ShowShapePickerBox(
 
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(rpl::single(u"MD3 Expressive Avatar Shapes"_q));
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u0424\u043E\u0440\u043C\u044B \u0430\u0432\u0430\u0442\u0430\u0440\u043E\u043A MD3 Expressive"_q
+			: u"MD3 Expressive Avatar Shapes"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto container = box->verticalLayout();
 
-		Ui::AddSubsectionTitle(container, rpl::single(u"Shape per Peer Type"_q));
+		Exd::Md3::AddHeroHeader(
+			container,
+			isRu ? u"\u0424\u043E\u0440\u043C\u044B \u0430\u0432\u0430\u0442\u0430\u0440\u043E\u043A"_q : u"Avatar Shapes"_q,
+			isRu ? u"44 \u0444\u043E\u0440\u043C\u044B Material Design 3 Expressive \u0434\u043B\u044F \u043A\u0430\u0436\u0434\u043E\u0433\u043E \u0442\u0438\u043F\u0430 \u0447\u0430\u0442\u0430"_q : u"44 Material Design 3 Expressive shapes per peer type"_q,
+			&st::menuIconProfile,
+			u"MD3"_q);
+
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"\u0424\u043E\u0440\u043C\u0430 \u043F\u043E \u0442\u0438\u043F\u0443 \u0447\u0430\u0442\u0430"_q : u"Shape per Peer Type"_q);
+		const auto card = Exd::Md3::AddCard(container);
+		const auto peerLabel = [=](PeerType type) -> QString {
+			if (!isRu) {
+				return PeerTypeName(type);
+			}
+			switch (type) {
+			case PeerType::User: return u"\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0438"_q;
+			case PeerType::Bot: return u"\u0411\u043E\u0442\u044B"_q;
+			case PeerType::Group: return u"\u0413\u0440\u0443\u043F\u043F\u044B"_q;
+			case PeerType::Channel: return u"\u041A\u0430\u043D\u0430\u043B\u044B"_q;
+			case PeerType::Self: return u"\u0412\u0430\u0448 \u043F\u0440\u043E\u0444\u0438\u043B\u044C"_q;
+			}
+			return PeerTypeName(type);
+		};
 		const std::array<PeerType, 5> types = {
 			PeerType::User,
 			PeerType::Bot,
@@ -981,10 +1012,10 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			PeerType::Self,
 		};
 		for (const auto type : types) {
-			const auto row = container->add(
+			const auto row = card->add(
 				object_ptr<Ui::SettingsButton>(
-					container,
-					rpl::single(PeerTypeName(type)),
+					card,
+					rpl::single(peerLabel(type)),
 					st::settingsButtonNoIcon));
 			const auto label = Ui::CreateChild<Ui::FlatLabel>(
 				row,
@@ -1009,11 +1040,11 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		Ui::AddSkip(container);
 		Ui::AddDividerText(
 			container,
-			rpl::single(
-				u"Choose from 44 Material Design 3 Expressive shapes. "
-				"Stories rings automatically match the active shape."_q));
+			rpl::single(isRu
+				? u"\u041A\u043E\u043B\u044C\u0446\u0430 \u0438\u0441\u0442\u043E\u0440\u0438\u0439 \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u044F\u044E\u0442 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u0443\u044E \u0444\u043E\u0440\u043C\u0443 \u0430\u0432\u0430\u0442\u0430\u0440\u043A\u0438."_q
+				: u"Choose from 44 Material Design 3 Expressive shapes. Stories rings automatically match the active shape."_q));
 
-		box->addLeftButton(rpl::single(u"Reset"_q), [=] {
+		box->addLeftButton(rpl::single(isRu ? u"\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C"_q : u"Reset"_q), [=] {
 			for (const auto type : types) {
 				SetShapeForPeerType(type, kShapeCircle);
 			}
@@ -1247,13 +1278,28 @@ void PaintGlassBubble(
 
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(rpl::single(u"Frosted / Liquid Glass Bubbles"_q));
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u0421\u0442\u0435\u043A\u043B\u044F\u043D\u043D\u044B\u0435 \u043F\u0443\u0437\u044B\u0440\u0438 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q
+			: u"Frosted / Liquid Glass Bubbles"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto container = box->verticalLayout();
 
-		const auto enableBtn = container->add(
+		Exd::Md3::AddHeroHeader(
+			container,
+			isRu ? u"\u0421\u0442\u0435\u043A\u043B\u044F\u043D\u043D\u044B\u0435 \u043F\u0443\u0437\u044B\u0440\u0438"_q : u"Glass Message Bubbles"_q,
+			isRu ? u"\u041F\u043E\u043B\u0443\u043F\u0440\u043E\u0437\u0440\u0430\u0447\u043D\u044B\u0435 \u043F\u0443\u0437\u044B\u0440\u0438 \u0441 \u0431\u043B\u0438\u043A\u043E\u043C \u0438 \u043F\u043E\u0434\u0441\u0432\u0435\u0442\u043A\u043E\u0439 \u043A\u0440\u043E\u043C\u043A\u0438"_q : u"Translucent frosted glass with specular sheen and luminous rim"_q,
+			&st::menuIconPalette,
+			u"GLASS"_q);
+
+		const auto toggleCard = Exd::Md3::AddCard(container);
+		const auto enableBtn = toggleCard->add(
 			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Enable Glass Message Bubbles"_q),
+				toggleCard,
+				rpl::single(isRu
+					? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0441\u0442\u0435\u043A\u043B\u044F\u043D\u043D\u044B\u0435 \u043F\u0443\u0437\u044B\u0440\u0438"_q
+					: u"Enable Glass Message Bubbles"_q),
 				st::settingsButtonNoIcon));
 		enableBtn->toggleOn(rpl::single(Enabled()));
 		enableBtn->toggledChanges() | rpl::on_next([](bool value) {
@@ -1264,10 +1310,12 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			RepaintAllTopLevel();
 		}, enableBtn->lifetime());
 
-		const auto strokeBtn = container->add(
+		const auto strokeBtn = toggleCard->add(
 			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Glass Rim Highlight Stroke"_q),
+				toggleCard,
+				rpl::single(isRu
+					? u"\u041F\u043E\u0434\u0441\u0432\u0435\u0442\u043A\u0430 \u043A\u0440\u043E\u043C\u043A\u0438 \u0441\u0442\u0435\u043A\u043B\u0430"_q
+					: u"Glass Rim Highlight Stroke"_q),
 				st::settingsButtonNoIcon));
 		strokeBtn->toggleOn(rpl::single(StrokeEnabled()));
 		strokeBtn->toggledChanges() | rpl::on_next([](bool value) {
@@ -1276,14 +1324,18 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		}, strokeBtn->lifetime());
 
 		Ui::AddSkip(container);
-		const auto opacityLabel = container->add(
+		const auto sliderCard = Exd::Md3::AddCard(container, 10);
+		const auto opacityPrefix = isRu
+			? u"\u041D\u0435\u043F\u0440\u043E\u0437\u0440\u0430\u0447\u043D\u043E\u0441\u0442\u044C \u043F\u0443\u0437\u044B\u0440\u0435\u0439: "_q
+			: u"Bubble opacity: "_q;
+		const auto opacityLabel = sliderCard->add(
 			object_ptr<Ui::FlatLabel>(
-				container,
-				u"Bubble opacity: "_q + QString::number(Opacity()) + u"%"_q,
+				sliderCard,
+				opacityPrefix + QString::number(Opacity()) + u"%"_q,
 				st::defaultSubsectionTitle),
 			st::defaultSubsectionTitlePadding);
-		const auto slider = container->add(
-			object_ptr<Ui::MediaSlider>(container, st::settingsScale),
+		const auto slider = sliderCard->add(
+			object_ptr<Ui::MediaSlider>(sliderCard, st::settingsScale),
 			st::boxRowPadding);
 		slider->resize(st::settingsScale.seekSize);
 		slider->setPseudoDiscrete(
@@ -1292,7 +1344,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			Opacity(),
 			[=](int value) {
 				opacityLabel->setText(
-					u"Bubble opacity: "_q + QString::number(value) + u"%"_q);
+					opacityPrefix + QString::number(value) + u"%"_q);
 				Config::Instance().setInt(u"glass_messages_opacity"_q, value);
 				RepaintAllTopLevel();
 			});
@@ -1300,9 +1352,9 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		Ui::AddSkip(container);
 		Ui::AddDividerText(
 			container,
-			rpl::single(
-				u"Renders chat message bubbles with translucent frosted glass, "
-				"specular sheen, and luminous rim highlights."_q));
+			rpl::single(isRu
+				? u"\u041E\u0442\u0440\u0438\u0441\u043E\u0432\u044B\u0432\u0430\u0435\u0442 \u043F\u0443\u0437\u044B\u0440\u0438 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 \u043A\u0430\u043A \u043C\u0430\u0442\u043E\u0432\u043E\u0435 \u0441\u0442\u0435\u043A\u043B\u043E \u0441 \u0431\u043B\u0438\u043A\u043E\u043C \u0438 \u043A\u043E\u043D\u0442\u0443\u0440\u043E\u043C."_q
+				: u"Renders chat message bubbles with translucent frosted glass, specular sheen, and luminous rim highlights."_q));
 
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));

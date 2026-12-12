@@ -818,8 +818,14 @@ bool ApplyMonetThemeRoles(
 		setRole(QLatin1String("msgInBgSelected"), msgInSel);
 
 		// MD3 Expressive: guarantee legible onPrimary foregrounds on active surfaces.
-		const auto onPrimarySoft = Mix(pal.onPrimary, pal.primary, 0.22);
-		const auto onPrimaryMuted = Mix(pal.onPrimary, pal.primary, 0.30);
+		const auto onPrimarySoft = EnsureContrastRatio(
+			Mix(pal.onPrimary, pal.primary, 0.22),
+			pal.primary,
+			4.0);
+		const auto onPrimaryMuted = EnsureContrastRatio(
+			Mix(pal.onPrimary, pal.primary, 0.30),
+			pal.primary,
+			3.5);
 		setRole(QLatin1String("windowFgActive"), pal.onPrimary);
 		setRole(QLatin1String("activeButtonFg"), pal.onPrimary);
 		setRole(QLatin1String("activeButtonFgOver"), pal.onPrimary);
@@ -838,6 +844,8 @@ bool ApplyMonetThemeRoles(
 		setRole(QLatin1String("dialogsUnreadFg"), pal.onPrimary);
 		setRole(QLatin1String("sideBarBadgeFg"), pal.onPrimary);
 		setRole(QLatin1String("sideBarBgActive"), pal.primaryContainer);
+		setRole(QLatin1String("sideBarTextFgActive"), pal.onPrimaryContainer);
+		setRole(QLatin1String("sideBarIconFgActive"), pal.onPrimaryContainer);
 		setRole(QLatin1String("dialogsBgRipple"), Mix(pal.surfaceContainerHigh, pal.primary, 0.14));
 
 		// Guarantee WCAG AA contrast for message text & timestamps inside Monet bubbles.
@@ -2013,13 +2021,19 @@ void ApplyUiStylePreset(UiStylePreset preset) {
 		cfg.setBool(u"md3_media_carousel"_q, false);
 		cfg.setBool(u"qr_md3_card"_q, false);
 		cfg.setBool(u"glass_enabled"_q, false);
+		cfg.setBool(u"glass_headers"_q, false);
+		cfg.setBool(u"glass_dialogs"_q, false);
 		cfg.setBool(u"glass_messages"_q, false);
 		cfg.setBool(u"glass_player"_q, false);
 		cfg.setBool(u"glass_controls"_q, false);
 		break;
 	case UiStylePreset::Md3Expressive:
 		cfg.setBool(u"glass_enabled"_q, false);
+		cfg.setBool(u"glass_headers"_q, false);
+		cfg.setBool(u"glass_dialogs"_q, false);
 		cfg.setBool(u"glass_messages"_q, false);
+		cfg.setBool(u"glass_player"_q, false);
+		cfg.setBool(u"glass_controls"_q, false);
 		cfg.setBool(u"md3"_q, true);
 		cfg.setBool(u"md3_grouped"_q, true);
 		cfg.setBool(u"md3_icons"_q, true);
@@ -2036,6 +2050,8 @@ void ApplyUiStylePreset(UiStylePreset preset) {
 		break;
 	case UiStylePreset::LiquidGlass:
 		cfg.setBool(u"glass_enabled"_q, true);
+		cfg.setBool(u"glass_headers"_q, true);
+		cfg.setBool(u"glass_dialogs"_q, true);
 		cfg.setBool(u"glass_messages"_q, true);
 		cfg.setBool(u"glass_player"_q, true);
 		cfg.setBool(u"glass_controls"_q, true);
@@ -2044,14 +2060,14 @@ void ApplyUiStylePreset(UiStylePreset preset) {
 		cfg.setBool(u"md3_icons"_q, true);
 		cfg.setInt(u"icon_pack"_q, 1);
 		cfg.setBool(u"md3_rounded_selection"_q, true);
-		cfg.setBool(u"md3_floating_field"_q, false);
+		cfg.setBool(u"md3_floating_field"_q, true);
 		cfg.setBool(u"md3_drawer_corners"_q, true);
 		cfg.setBool(u"md3_expressive"_q, true);
 		cfg.setBool(u"md3_switches"_q, true);
 		cfg.setBool(u"md3_switches_muted"_q, false);
 		cfg.setBool(u"md3_sliders"_q, true);
-		cfg.setBool(u"md3_media_carousel"_q, false);
-		cfg.setBool(u"qr_md3_card"_q, false);
+		cfg.setBool(u"md3_media_carousel"_q, true);
+		cfg.setBool(u"qr_md3_card"_q, true);
 		break;
 	case UiStylePreset::Custom:
 		break;
