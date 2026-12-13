@@ -4017,4 +4017,38 @@ not_null<Ui::AbstractButton*> AddCardRow(
 	return btn;
 }
 
+namespace {
+
+[[nodiscard]] QColor M3Tone(QColor top, QColor bottom, float lightness) {
+	const auto b = bottom.isValid() ? bottom : top;
+	const auto blended = QColor(
+		(top.red() + b.red()) / 2,
+		(top.green() + b.green()) / 2,
+		(top.blue() + b.blue()) / 2);
+	float h = 0.f;
+	float s = 0.f;
+	float l = 0.f;
+	float a = 1.f;
+	blended.getHslF(&h, &s, &l, &a);
+	if (h < 0.f) {
+		h = 0.f;
+	}
+	s = std::clamp(s, 0.55f, 1.0f);
+	return QColor::fromHslF(h, s, lightness, 1.0f);
+}
+
+} // namespace
+
+bool M3ListItemsEnabled() {
+	return Exd::Bool(u"m3_list_items"_q);
+}
+
+QColor M3TonalBackground(QColor top, QColor bottom) {
+	return M3Tone(top, bottom, 0.82f);
+}
+
+QColor M3TonalForeground(QColor top, QColor bottom) {
+	return M3Tone(top, bottom, 0.32f);
+}
+
 } // namespace Exd::Md3

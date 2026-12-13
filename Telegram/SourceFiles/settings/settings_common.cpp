@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_common.h"
 
 #include "base/timer.h"
+#include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "lottie/lottie_icon.h"
 #include "menu/menu_send_details.h"
 #include "settings/settings_key_navigation.h"
@@ -403,7 +405,10 @@ void AbstractSection::setNavigationAnchor(not_null<QWidget*> widget) {
 	_keyNavigation->anchorTo(widget);
 }
 
-Icon::Icon(IconDescriptor descriptor) : _icon(descriptor.icon) {
+Icon::Icon(IconDescriptor descriptor)
+: _icon(descriptor.icon)
+, _m3ColorTop(descriptor.m3ColorTop)
+, _m3ColorBottom(descriptor.m3ColorBottom) {
 	const auto background = [&]() -> const style::color* {
 		if (descriptor.type == IconType::Simple) {
 			return nullptr;
@@ -428,6 +433,20 @@ void Icon::paint(QPainter &p, QPoint position) const {
 }
 
 void Icon::paint(QPainter &p, int x, int y) const {
+	if (hasM3Tonal() && Exd::Md3::M3ListItemsEnabled()) {
+		const auto sz = size();
+		const auto rect = QRect(x, y, sz.width(), sz.height());
+		const auto bg = Exd::Md3::M3TonalBackground(_m3ColorTop, _m3ColorBottom);
+		const auto fg = Exd::Md3::M3TonalForeground(_m3ColorTop, _m3ColorBottom);
+		{
+			auto hq = PainterHighQualityEnabler(p);
+			p.setPen(Qt::NoPen);
+			p.setBrush(bg);
+			p.drawEllipse(QRectF(rect));
+		}
+		_icon->paintInCenter(p, rect, fg);
+		return;
+	}
 	if (_background) {
 		_background->paint(p, { { x, y }, _icon->size() });
 	} else if (_backgroundBrush) {
@@ -443,14 +462,28 @@ void Icon::paint(QPainter &p, int x, int y) const {
 }
 
 int Icon::width() const {
-	return _icon->width();
+	return size().width();
 }
 
 int Icon::height() const {
-	return _icon->height();
+	return size().height();
+}
+
+int Icon::rawWidth() const {
+	return _icon->width();
+}
+
+bool Icon::hasM3Tonal() const {
+	return _m3ColorTop.isValid();
 }
 
 QSize Icon::size() const {
+	if (hasM3Tonal() && Exd::Md3::M3ListItemsEnabled()) {
+		const auto side = std::max(
+			34,
+			std::max(_icon->width(), _icon->height()) + 8);
+		return QSize(side, side);
+	}
 	return _icon->size();
 }
 
@@ -474,13 +507,25 @@ void AddButtonIcon(
 	icon->widget.setAttribute(Qt::WA_TransparentForMouseEvents);
 	icon->widget.resize(icon->icon.size());
 	icon->widget.show();
-	button->sizeValue(
-	) | rpl::on_next([=, left = st.iconLeft](QSize size) {
+	const auto layoutIcon = [=, left = st.iconLeft](QSize size) {
+		const auto iconSize = icon->icon.size();
+		icon->widget.resize(iconSize);
+		const auto offset = (iconSize.width() - icon->icon.rawWidth()) / 2;
 		icon->widget.moveToLeft(
-			left,
-			(size.height() - icon->widget.height()) / 2,
+			std::max(0, left - offset),
+			(size.height() - iconSize.height()) / 2,
 			size.width());
-	}, icon->widget.lifetime());
+	};
+	button->sizeValue(
+	) | rpl::on_next(layoutIcon, icon->widget.lifetime());
+	if (icon->icon.hasM3Tonal()) {
+		Exd::Config::Instance().boolChanges(
+			u"m3_list_items"_q
+		) | rpl::on_next([=] {
+			layoutIcon(button->size());
+			icon->widget.update();
+		}, icon->widget.lifetime());
+	}
 	icon->widget.paintRequest(
 	) | rpl::on_next([=] {
 		auto p = QPainter(&icon->widget);

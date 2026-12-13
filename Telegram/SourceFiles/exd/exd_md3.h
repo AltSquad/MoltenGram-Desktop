@@ -394,4 +394,8 @@ not_null<Ui::AbstractButton*> AddCardRow(
 	bool active = false,
 	const style::icon *icon = nullptr);
 
+[[nodiscard]] bool M3ListItemsEnabled();
+[[nodiscard]] QColor M3TonalBackground(QColor top, QColor bottom);
+[[nodiscard]] QColor M3TonalForeground(QColor top, QColor bottom);
+
 } // namespace Exd::Md3

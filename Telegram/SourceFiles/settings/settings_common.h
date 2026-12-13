@@ -257,6 +257,8 @@ struct IconDescriptor {
 	const style::color *background = nullptr;
 	std::optional<QBrush> backgroundBrush; // Can be useful for gradients.
 	bool newBadge = false;
+	QColor m3ColorTop;
+	QColor m3ColorBottom;
 
 	explicit operator bool() const {
 		return (icon != nullptr);
@@ -272,12 +274,16 @@ public:
 
 	[[nodiscard]] int width() const;
 	[[nodiscard]] int height() const;
+	[[nodiscard]] int rawWidth() const;
+	[[nodiscard]] bool hasM3Tonal() const;
 	[[nodiscard]] QSize size() const;
 
 private:
 	not_null<const style::icon*> _icon;
 	std::optional<Ui::RoundRect> _background;
 	std::optional<std::pair<int, QBrush>> _backgroundBrush;
+	QColor _m3ColorTop;
+	QColor _m3ColorBottom;
 
 };
 

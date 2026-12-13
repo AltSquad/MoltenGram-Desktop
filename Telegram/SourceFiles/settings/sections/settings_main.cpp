@@ -398,7 +398,7 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	builder.addButton({
 		.id = u"main/exd"_q,
 		.title = tr::lng_exd_title(),
-		.icon = { &st::exdIconLogo },
+		.icon = { .icon = &st::exdIconLogo, .m3ColorTop = QColor(0x99, 0x3C, 0x38), .m3ColorBottom = QColor(0x99, 0x3C, 0x38) },
 		.onClick = [=] { showOther(ExdId()); },
 		.keywords = { u"moltengram"_q, u"molten"_q },
 	});
@@ -406,7 +406,7 @@ void BuildSectionButtons(SectionBuilder &builder) {
 		const auto ai = builder.addButton({
 			.id = u"main/ai_chat"_q,
 			.title = tr::lng_exd_ai_chat(),
-			.icon = { &st::exdMenuIconAi },
+			.icon = { .icon = &st::exdMenuIconAi, .m3ColorTop = QColor(0xC4, 0x6E, 0xF4), .m3ColorBottom = QColor(0x9F, 0x55, 0xDF) },
 			.onClick = [=] {
 				if (controller) {
 					Exd::ShowAiChat(controller);
@@ -463,7 +463,7 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	if (!session->supportMode()) {
 		builder.addButton({
 			.title = tr::lng_settings_my_account(),
-			.icon = { &st::menuIconProfile },
+			.icon = { .icon = &st::menuIconProfile, .m3ColorTop = QColor(0x1C, 0xA5, 0xED), .m3ColorBottom = QColor(0x14, 0x88, 0xE1) },
 			.onClick = [=] {
 				controller->showSection(
 					Info::Stories::MakeMyProfile(session->user()));
@@ -475,21 +475,21 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	builder.addSectionButton({
 		.title = tr::lng_settings_section_notify(),
 		.targetSection = NotificationsId(),
-		.icon = { &st::menuIconNotifications },
+		.icon = { .icon = &st::menuIconNotifications, .m3ColorTop = QColor(0xF4, 0x52, 0x55), .m3ColorBottom = QColor(0xDF, 0x39, 0x55) },
 		.keywords = { u"alerts"_q, u"sounds"_q, u"badge"_q },
 	});
 
 	builder.addSectionButton({
 		.title = tr::lng_settings_section_privacy(),
 		.targetSection = PrivacySecurityId(),
-		.icon = { &st::menuIconLock },
+		.icon = { .icon = &st::menuIconLock, .m3ColorTop = QColor(0x55, 0xCA, 0x47), .m3ColorBottom = QColor(0x27, 0xB4, 0x34) },
 		.keywords = { u"security"_q, u"passcode"_q, u"password"_q, u"2fa"_q },
 	});
 
 	builder.addSectionButton({
 		.title = tr::lng_settings_section_chat_settings(),
 		.targetSection = ChatId(),
-		.icon = { &st::menuIconChatBubble },
+		.icon = { .icon = &st::menuIconChatBubble, .m3ColorTop = QColor(0xF0, 0x9F, 0x1B), .m3ColorBottom = QColor(0xE1, 0x8A, 0x11) },
 		.keywords = { u"themes"_q, u"appearance"_q, u"stickers"_q },
 	});
 
@@ -520,7 +520,7 @@ void BuildSectionButtons(SectionBuilder &builder) {
 
 		builder.addButton({
 			.title = tr::lng_settings_section_filters(),
-			.icon = { &st::menuIconShowInFolder },
+			.icon = { .icon = &st::menuIconShowInFolder, .m3ColorTop = QColor(0x1C, 0xA5, 0xED), .m3ColorBottom = QColor(0x13, 0x87, 0xE1) },
 			.onClick = [=] { showOther(FoldersId()); },
 			.keywords = { u"filters"_q, u"tabs"_q },
 			.shown = std::move(shownProducer),
@@ -530,21 +530,21 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	builder.addSectionButton({
 		.title = tr::lng_settings_advanced(),
 		.targetSection = AdvancedId(),
-		.icon = { &st::menuIconManage },
+		.icon = { .icon = &st::menuIconManage, .m3ColorTop = QColor(0x4F, 0x85, 0xF6), .m3ColorBottom = QColor(0x35, 0x68, 0xE8) },
 		.keywords = { u"performance"_q, u"proxy"_q, u"experimental"_q },
 	});
 
 	builder.addSectionButton({
 		.title = tr::lng_settings_section_devices(),
 		.targetSection = CallsId(),
-		.icon = { &st::menuIconUnmute },
+		.icon = { .icon = &st::menuIconUnmute, .m3ColorTop = QColor(0x32, 0xC0, 0xCE), .m3ColorBottom = QColor(0x1D, 0x9C, 0xC6) },
 		.keywords = { u"sessions"_q, u"calls"_q },
 	});
 
 	builder.addButton({
 		.id = u"main/power"_q,
 		.title = tr::lng_settings_power_menu(),
-		.icon = { &st::menuIconPowerUsage },
+		.icon = { .icon = &st::menuIconPowerUsage, .m3ColorTop = QColor(0xF2, 0x8B, 0x31), .m3ColorBottom = QColor(0xE2, 0x63, 0x14) },
 		.onClick = [=] {
 			controller->show(Box(PowerSavingBox, PowerSaving::Flags()));
 		},
@@ -554,7 +554,7 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	builder.addButton({
 		.id = u"main/language"_q,
 		.title = tr::lng_settings_language(),
-		.icon = { &st::menuIconTranslate },
+		.icon = { .icon = &st::menuIconTranslate, .m3ColorTop = QColor(0xC4, 0x6E, 0xF4), .m3ColorBottom = QColor(0x9F, 0x55, 0xDF) },
 		.label = rpl::single(
 			Lang::GetInstance().id()
 		) | rpl::then(
@@ -636,7 +636,7 @@ void BuildPremiumSection(SectionBuilder &builder) {
 	builder.addButton({
 		.id = u"main/currency"_q,
 		.title = tr::lng_settings_currency(),
-		.icon = { &st::menuIconTon },
+		.icon = { .icon = &st::menuIconTon, .m3ColorTop = QColor(0x1B, 0xA4, 0xED), .m3ColorBottom = QColor(0x14, 0x88, 0xE1) },
 		.label = session->credits().tonBalanceValue(
 		) | rpl::map([](CreditsAmount c) {
 			return c ? Lang::FormatCreditsAmountToShort(c).string : u""_q;
@@ -653,7 +653,7 @@ void BuildPremiumSection(SectionBuilder &builder) {
 	builder.addButton({
 		.id = u"main/business"_q,
 		.title = tr::lng_business_title(),
-		.icon = { .icon = &st::menuIconShop },
+		.icon = { .icon = &st::menuIconShop, .m3ColorTop = QColor(0xF4, 0x52, 0x55), .m3ColorBottom = QColor(0xDF, 0x39, 0x55) },
 		.onClick = [=] { showOther(BusinessId()); },
 		.keywords = { u"work"_q, u"company"_q },
 	});
@@ -662,7 +662,7 @@ void BuildPremiumSection(SectionBuilder &builder) {
 		builder.addButton({
 			.id = u"main/send-gift"_q,
 			.title = tr::lng_settings_gift_premium(),
-			.icon = { .icon = &st::menuIconGiftPremium },
+			.icon = { .icon = &st::menuIconGiftPremium, .m3ColorTop = QColor(0xF3, 0x8B, 0x31), .m3ColorBottom = QColor(0xE2, 0x63, 0x14) },
 			.onClick = [=] { Ui::ChooseStarGiftRecipient(controller); },
 			.keywords = { u"present"_q, u"send"_q },
 		});
@@ -689,7 +689,7 @@ void BuildHelpSection(SectionBuilder &builder) {
 	const auto faq = builder.addButton({
 		.id = u"main/faq"_q,
 		.title = tr::lng_settings_faq(),
-		.icon = { &st::menuIconFaq },
+		.icon = { .icon = &st::menuIconFaq, .m3ColorTop = QColor(0x1B, 0xA4, 0xED), .m3ColorBottom = QColor(0x14, 0x88, 0xE1) },
 		.onClick = [=] { OpenFaq(controller); },
 		.keywords = {
 			u"help"_q,
@@ -723,7 +723,7 @@ void BuildHelpSection(SectionBuilder &builder) {
 	builder.addButton({
 		.id = u"main/features"_q,
 		.title = tr::lng_settings_features(),
-		.icon = { &st::menuIconEmojiObjects },
+		.icon = { .icon = &st::menuIconEmojiObjects, .m3ColorTop = QColor(0xC4, 0x6E, 0xF4), .m3ColorBottom = QColor(0x9F, 0x55, 0xDF) },
 		.onClick = [=] { OpenFeatures(controller); },
 		.keywords = { u"tips"_q, u"tutorial"_q },
 	});
@@ -731,7 +731,7 @@ void BuildHelpSection(SectionBuilder &builder) {
 	builder.addButton({
 		.id = u"main/ask-question"_q,
 		.title = tr::lng_settings_ask_question(),
-		.icon = { &st::menuIconDiscussion },
+		.icon = { .icon = &st::menuIconDiscussion, .m3ColorTop = QColor(0xF0, 0x9F, 0x1B), .m3ColorBottom = QColor(0xE1, 0x8A, 0x11) },
 		.onClick = [=] { OpenAskQuestionConfirm(controller); },
 		.keywords = { u"contact"_q, u"feedback"_q },
 	});

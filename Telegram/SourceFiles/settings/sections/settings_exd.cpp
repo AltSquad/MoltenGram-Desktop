@@ -4791,6 +4791,17 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 					!Exd::Bool(u"md3_media_carousel"_q));
 			},
 		});
+		builder.addButton({
+			.id = u"exd/molten_m3_list_items"_q,
+			.title = rpl::single(isRu ? u"MD3 цветные кружки в меню"_q : u"MD3 Colored Menu Circles"_q),
+			.icon = { .icon = &st::menuIconPalette, .m3ColorTop = QColor(0x99, 0x3C, 0x38), .m3ColorBottom = QColor(0x99, 0x3C, 0x38) },
+			.toggled = Exd::Config::Instance().boolChanges(u"m3_list_items"_q),
+			.onClick = [=] {
+				Exd::Config::Instance().setBool(
+					u"m3_list_items"_q,
+					!Exd::Bool(u"m3_list_items"_q));
+			},
+		});
 	});
 	if (controller->highlightControlId().startsWith(u"exd/md3/"_q)) {
 		crl::on_main(controller, [=] {
@@ -5572,32 +5583,32 @@ void BuildMain(SectionBuilder &builder) {
 			builder.addSectionButton({
 				.title = tr::lng_exd_general(),
 				.targetSection = ExdNetworkId(),
-				.icon = { &st::exdIconGeneral },
+				.icon = { .icon = &st::exdIconGeneral, .m3ColorTop = QColor(0x1C, 0xA5, 0xED), .m3ColorBottom = QColor(0x14, 0x88, 0xE1) },
 			});
 			builder.addSectionButton({
 				.title = tr::lng_exd_appearance(),
 				.targetSection = ExdAppearanceId(),
-				.icon = { &st::menuIconPalette },
+				.icon = { .icon = &st::menuIconPalette, .m3ColorTop = QColor(0xC4, 0x6E, 0xF4), .m3ColorBottom = QColor(0x9F, 0x55, 0xDF) },
 			});
 			builder.addSectionButton({
 				.title = tr::lng_exd_chats(),
 				.targetSection = ExdGeneralId(),
-				.icon = { &st::exdIconChats },
+				.icon = { .icon = &st::exdIconChats, .m3ColorTop = QColor(0xF0, 0x9F, 0x1B), .m3ColorBottom = QColor(0xE1, 0x8A, 0x11) },
 			});
 			builder.addSectionButton({
 				.title = tr::lng_exd_cat_plugins(),
 				.targetSection = ExdPluginsId(),
-				.icon = { &st::exdIconPlugins },
+				.icon = { .icon = &st::exdIconPlugins, .m3ColorTop = QColor(0x55, 0xCA, 0x47), .m3ColorBottom = QColor(0x27, 0xB4, 0x34) },
 			});
 			builder.addSectionButton({
 				.title = tr::lng_molten_tools_main_section(),
 				.targetSection = ExdPrivacyId(),
-				.icon = { &st::menuIconSettings },
+				.icon = { .icon = &st::menuIconSettings, .m3ColorTop = QColor(0x32, 0xC0, 0xCE), .m3ColorBottom = QColor(0x1D, 0x9C, 0xC6) },
 			});
 			builder.addSectionButton({
 				.title = tr::lng_exd_other(),
 				.targetSection = ExdOtherId(),
-				.icon = { &st::exdIconOther },
+				.icon = { .icon = &st::exdIconOther, .m3ColorTop = QColor(0x4F, 0x85, 0xF6), .m3ColorBottom = QColor(0x35, 0x68, 0xE8) },
 			});
 		});
 		if (controller) {
@@ -5607,31 +5618,31 @@ void BuildMain(SectionBuilder &builder) {
 				builder.addButton({
 					.id = u"exd/main_ui_preset"_q,
 					.title = tr::lng_molten_ui_preset(),
-					.icon = { &st::menuIconPalette },
+					.icon = { .icon = &st::menuIconPalette, .m3ColorTop = QColor(0xF2, 0x8B, 0x31), .m3ColorBottom = QColor(0xE2, 0x63, 0x14) },
 					.onClick = [=] { Exd::Md3::ShowUiStylePresetBox(controller); },
 				});
 				builder.addButton({
 					.id = u"exd/main_monet"_q,
 					.title = tr::lng_molten_search_monet_palette(),
-					.icon = { &st::exdIconAppearance },
+					.icon = { .icon = &st::exdIconAppearance, .m3ColorTop = QColor(0xC4, 0x6E, 0xF4), .m3ColorBottom = QColor(0x9F, 0x55, 0xDF) },
 					.onClick = [=] { Exd::Md3::ShowMonetColorBox(controller); },
 				});
 				builder.addButton({
 					.id = u"exd/main_liquid_glass"_q,
 					.title = tr::lng_molten_liquid_glass(),
-					.icon = { &st::exdIconAppearance },
+					.icon = { .icon = &st::exdIconAppearance, .m3ColorTop = QColor(0x32, 0xC0, 0xCE), .m3ColorBottom = QColor(0x1D, 0x9C, 0xC6) },
 					.onClick = [=] { Exd::Md3::ShowLiquidGlassBox(controller); },
 				});
 				builder.addButton({
 					.id = u"exd/main_glass_bubbles"_q,
 					.title = tr::lng_molten_glass_messages(),
-					.icon = { &st::exdIconChats },
+					.icon = { .icon = &st::exdIconChats, .m3ColorTop = QColor(0x1C, 0xA5, 0xED), .m3ColorBottom = QColor(0x13, 0x87, 0xE1) },
 					.onClick = [=] { Exd::GlassBubbles::ShowSettingsBox(controller); },
 				});
 				builder.addButton({
 					.id = u"exd/main_plugin_store"_q,
 					.title = tr::lng_molten_plugin_store(),
-					.icon = { &st::exdIconPlugins },
+					.icon = { .icon = &st::exdIconPlugins, .m3ColorTop = QColor(0x55, 0xCA, 0x47), .m3ColorBottom = QColor(0x27, 0xB4, 0x34) },
 					.onClick = [=] { Exd::PluginStore::ShowStoreBox(controller); },
 				});
 			});
@@ -5644,27 +5655,27 @@ void BuildMain(SectionBuilder &builder) {
 				builder.addButton({
 					.id = u"exd/main_whats_new"_q,
 					.title = tr::lng_molten_whats_new_search(),
-					.icon = { &st::exdIconOther },
+					.icon = { .icon = &st::exdIconOther, .m3ColorTop = QColor(0xF0, 0x9F, 0x1B), .m3ColorBottom = QColor(0xE1, 0x8A, 0x11) },
 					.onClick = [=] { Exd::UiTweaks::ShowSettingsSearchBox(controller); },
 				});
 			}
 			builder.addSectionButton({
 				.title = tr::lng_exd_cat_updates(),
 				.targetSection = ExdUpdatesId(),
-				.icon = { &st::menuIconRestore },
+				.icon = { .icon = &st::menuIconRestore, .m3ColorTop = QColor(0x4F, 0x85, 0xF6), .m3ColorBottom = QColor(0x35, 0x68, 0xE8) },
 			});
 			builder.addButton({
 				.id = u"exd/main_channel"_q,
 				.title = rpl::single(
 					isRu ? u"Канал @MoltenGram"_q : u"@MoltenGram Channel"_q),
-				.icon = { &st::exdIconChats },
+				.icon = { .icon = &st::exdIconChats, .m3ColorTop = QColor(0x99, 0x3C, 0x38), .m3ColorBottom = QColor(0x99, 0x3C, 0x38) },
 				.onClick = [] { UrlClickHandler::Open(u"https://t.me/MoltenGram"_q); },
 			});
 			builder.addButton({
 				.id = u"exd/main_source"_q,
 				.title = rpl::single(
 					isRu ? u"Исходный код на GitHub"_q : u"Source Code on GitHub"_q),
-				.icon = { &st::exdIconOther },
+				.icon = { .icon = &st::exdIconOther, .m3ColorTop = QColor(0x86, 0x99, 0xAA), .m3ColorBottom = QColor(0x6E, 0x83, 0x97) },
 				.onClick = [] {
 					UrlClickHandler::Open(
 						u"https://github.com/AltSquad/MoltenGram-Desktop"_q);

@@ -210,6 +210,7 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"md3_slider_thickness"_q, 14 },
 		{ u"md3_section_radius"_q, 16 },
 		{ u"md3_mini_player"_q, true },
+		{ u"m3_list_items"_q, true },
 		{ u"chip_folders_enabled"_q, true },
 		{ u"chip_folders_style"_q, 0 },
 		{ u"chip_folders_radius"_q, 14 },
