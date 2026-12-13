@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/click_handler_types.h"
 
+#include "exd/exd_config.h"
 #include "exd/molten_url_cleaner.h"
 
 #include "api/api_feed_events.h"
@@ -508,6 +509,21 @@ void HiddenUrlClickHandler::OpenTranslatedWithIv(
 }
 
 void HiddenUrlClickHandler::Open(QString url, QVariant context) {
+	if (Exd::Bool(u"colored_text"_q) && Exd::ColoredText::IsColorUrl(url)) {
+		const auto my = context.value<ClickHandlerContext>();
+		auto show = my.show;
+		if (!show) {
+			if (const auto controller = my.sessionWindow.get()) {
+				show = controller->uiShow();
+			} else if (const auto active = Core::App().activeWindow()) {
+				if (const auto controller = active->sessionController()) {
+					show = controller->uiShow();
+				}
+			}
+		}
+		Exd::ColoredText::HandleColorUrlClick(url, std::move(show));
+		return;
+	}
 	url = Exd::UrlCleaner::CleanIfEnabled(url);
 	if (const auto external = UrlClickHandler::ExternalUrlFromInternalUrl(url);
 			!external.isEmpty()) {

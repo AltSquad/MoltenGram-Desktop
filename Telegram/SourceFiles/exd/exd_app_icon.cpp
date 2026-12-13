@@ -263,8 +263,6 @@ std::vector<Variant> Variants() {
 		{ u"nothing_light"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/nothing_light.png"_q },
 		{ u"google"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/google.png"_q },
 		{ u"proton"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/proton.png"_q },
-		{ u"exteragram_dark"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/exteragram_dark.png"_q },
-		{ u"exteragram"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/exteragram.png"_q },
 		{ u"coffee"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/coffee.png"_q },
 		{ u"coffee_light"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/coffee_light.png"_q },
 		{ u"damagedfile"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/damagedfile.png"_q },
@@ -328,10 +326,6 @@ QString Title(const QString &id) {
 		return u"Google"_q;
 	} else if (id == u"proton"_q) {
 		return u"Proton"_q;
-	} else if (id == u"exteragram_dark"_q) {
-		return u"exteraGram Dark"_q;
-	} else if (id == u"exteragram"_q) {
-		return u"exteraGram"_q;
 	} else if (id == u"coffee"_q) {
 		return u"Coffee"_q;
 	} else if (id == u"coffee_light"_q) {

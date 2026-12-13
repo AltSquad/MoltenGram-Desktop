@@ -250,8 +250,10 @@ Application::Application()
 			}
 		});
 	}, _lifetime);
-	Ui::SetMaterialSwitches(Exd::Bool(u"md3_switches"_q));
-	Ui::SetMutedSwitches(Exd::Bool(u"md3_switches_muted"_q));
+	Ui::SetMaterialSwitches(
+		Exd::Md3::Enabled() && Exd::Bool(u"md3_switches"_q));
+	Ui::SetMutedSwitches(
+		Exd::Md3::Enabled() && Exd::Bool(u"md3_switches_muted"_q));
 	Exd::Config::Instance().changes(
 	) | rpl::filter([](const QString &key) {
 		return key == u"local_premium_emoji"_q;
@@ -409,7 +411,7 @@ Application::Application()
 	Exd::Config::Instance().boolChanges(
 		u"md3_switches_muted"_q
 	) | rpl::on_next([=](bool enabled) {
-		Ui::SetMutedSwitches(enabled);
+		Ui::SetMutedSwitches(Exd::Md3::Enabled() && enabled);
 	}, _lifetime);
 	Exd::Config::Instance().boolChanges(
 		u"streamer_mode"_q
@@ -419,7 +421,7 @@ Application::Application()
 	Exd::Config::Instance().boolChanges(
 		u"md3_switches"_q
 	) | rpl::on_next([=](bool enabled) {
-		Ui::SetMaterialSwitches(enabled);
+		Ui::SetMaterialSwitches(Exd::Md3::Enabled() && enabled);
 	}, _lifetime);
 	rpl::combine(
 		Exd::Config::Instance().intChanges(u"avatar_corners"_q),
@@ -736,7 +738,7 @@ void Application::run() {
 
 	if (Exd::Md3::MonetDynamic()
 		|| Exd::Md3::MonetTrueAmoled()
-		|| (Exd::Md3::MonetContrastLevel() > 0)) {
+		|| (Exd::Md3::MonetContrastLevel() != 0)) {
 		Exd::Md3::ReapplyMonetTheme();
 	}
 	if (Exd::Tor::Enabled()) {

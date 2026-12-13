@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "boxes/translate_box.h"
 #include "core/application.h"
+#include "data/data_changes.h"
 #include "data/data_message_reaction_id.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
@@ -31,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/reaction_fly_animation.h"
@@ -91,6 +93,37 @@ constexpr auto kMaxDeleteOverlays = 4;
 constexpr auto kMaxDeleteBatchCount = 10;
 constexpr auto kDeleteBatchWindowMs = crl::time(150);
 constexpr auto kDeleteBurstWindowMs = crl::time(120);
+
+[[nodiscard]] bool IsRuLocale() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+}
+
+[[nodiscard]] QString ReactionFromCodepoint(char32_t cp, char32_t vs = 0) {
+	auto result = QString::fromUcs4(&cp, 1);
+	if (vs != 0) {
+		result.append(QString::fromUcs4(&vs, 1));
+	}
+	return result;
+}
+
+[[nodiscard]] QString DefaultThumbUpReaction() {
+	static const auto value = ReactionFromCodepoint(0x1F44D);
+	return value;
+}
+
+[[nodiscard]] const std::vector<QString> &PresetReactions() {
+	static const auto list = std::vector<QString>{
+		ReactionFromCodepoint(0x1F44D),
+		ReactionFromCodepoint(0x2764, 0xFE0F),
+		ReactionFromCodepoint(0x1F525),
+		ReactionFromCodepoint(0x1F389),
+		ReactionFromCodepoint(0x1F44F),
+		ReactionFromCodepoint(0x1F602),
+		ReactionFromCodepoint(0x26A1),
+		ReactionFromCodepoint(0x1F970),
+	};
+	return list;
+}
 
 [[nodiscard]] uint64 ActiveAccountId() {
 	if (!Core::IsAppLaunched() || Core::Quitting()) {
@@ -596,7 +629,7 @@ DoubleTapAction ResolveDoubleTapAction(bool outgoing) {
 
 QString DefaultReactionEmoji() {
 	const auto str = Config::Instance().stringValue(kDoubleTapReactionKey);
-	return str.trimmed().isEmpty() ? u"👍"_q : str.trimmed();
+	return str.trimmed().isEmpty() ? DefaultThumbUpReaction() : str.trimmed();
 }
 
 void SetDefaultReactionEmoji(const QString &emoji) {
@@ -661,7 +694,7 @@ int ActionToInt(DoubleTapAction action) {
 }
 
 DoubleTapAction ActionFromLegacyInt(int legacyVal) {
-	// Legacy exteraDesktop mapping (double_click_{incoming,outgoing}):
+	// Legacy mapping (double_click_{incoming,outgoing}):
 	// 0=Reply, 1=Reaction, 2=Edit, 3=Copy, 4=Forward, 5=None.
 	switch (legacyVal) {
 	case 0: return DoubleTapAction::Reply;
@@ -748,14 +781,16 @@ bool HandleDoubleTapAction(
 			return false;
 		}
 		const auto emoji = DefaultReactionEmoji();
-		auto reactionId = Data::ReactionId{ emoji.isEmpty() ? u"\U0001F44D"_q : emoji };
+		auto reactionId = Data::ReactionId{
+			emoji.isEmpty() ? DefaultThumbUpReaction() : emoji
+		};
 		if (emoji.startsWith(u"animated_"_q)) {
 			auto ok = false;
 			const auto docId = emoji.mid(9).toULongLong(&ok);
 			if (ok && docId != 0) {
 				reactionId = Data::ReactionId{ docId };
 			} else {
-				reactionId = Data::ReactionId{ u"\U0001F44D"_q };
+				reactionId = Data::ReactionId{ DefaultThumbUpReaction() };
 			}
 		}
 		if (view && !ranges::contains(item->chosenReactions(), reactionId)) {
@@ -793,7 +828,10 @@ bool HandleDoubleTapAction(
 	case DoubleTapAction::Translate: {
 		const auto original = item->originalText();
 		if (original.text.trimmed().isEmpty()) {
-			controller->showToast(u"No text to translate."_q);
+			const auto isRu = IsRuLocale();
+			controller->showToast(isRu
+				? u"\u041D\u0435\u0442 \u0442\u0435\u043A\u0441\u0442\u0430 \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u0432\u043E\u0434\u0430."_q
+				: u"No text to translate."_q);
 			return false;
 		}
 		controller->show(Box(
@@ -811,20 +849,28 @@ bool HandleDoubleTapAction(
 			return true;
 		}
 		const auto text = item->originalText().text;
+		const auto isRu = IsRuLocale();
 		if (text.trimmed().isEmpty()) {
-			controller->showToast(u"No text to copy."_q);
+			controller->showToast(isRu
+				? u"\u041D\u0435\u0442 \u0442\u0435\u043A\u0441\u0442\u0430 \u0434\u043B\u044F \u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u044F."_q
+				: u"No text to copy."_q);
 			return false;
 		}
 		if (const auto clipboard = QGuiApplication::clipboard()) {
 			clipboard->setText(text);
 		}
-		controller->showToast(u"Message text copied to clipboard."_q);
+		controller->showToast(isRu
+			? u"\u0422\u0435\u043A\u0441\u0442 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D."_q
+			: u"Message text copied to clipboard."_q);
 		return true;
 	}
 
 	case DoubleTapAction::Forward: {
 		if (!item->allowsForward()) {
-			controller->showToast(u"Forwarding is restricted for this message."_q);
+			const auto isRu = IsRuLocale();
+			controller->showToast(isRu
+				? u"\u041F\u0435\u0440\u0435\u0441\u044B\u043B\u043A\u0430 \u0437\u0430\u043F\u0440\u0435\u0449\u0435\u043D\u0430 \u0434\u043B\u044F \u044D\u0442\u043E\u0433\u043E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F."_q
+				: u"Forwarding is restricted for this message."_q);
 			return false;
 		}
 		if (callbacks.forward) {
@@ -838,8 +884,11 @@ bool HandleDoubleTapAction(
 	}
 
 	case DoubleTapAction::ForwardToSaved: {
+		const auto isRu = IsRuLocale();
 		if (!item->allowsForward()) {
-			controller->showToast(u"Forwarding is restricted for this message."_q);
+			controller->showToast(isRu
+				? u"\u041F\u0435\u0440\u0435\u0441\u044B\u043B\u043A\u0430 \u0437\u0430\u043F\u0440\u0435\u0449\u0435\u043D\u0430 \u0434\u043B\u044F \u044D\u0442\u043E\u0433\u043E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F."_q
+				: u"Forwarding is restricted for this message."_q);
 			return false;
 		}
 		auto &session = item->history()->session();
@@ -850,7 +899,9 @@ bool HandleDoubleTapAction(
 				.options = Data::ForwardOptions::PreserveInfo,
 			},
 			Api::SendAction(savedHistory));
-		controller->showToast(u"Saved to Saved Messages."_q);
+		controller->showToast(isRu
+			? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E \u0432 \u00AB\u0418\u0437\u0431\u0440\u0430\u043D\u043D\u043E\u0435\u00BB."_q
+			: u"Saved to Saved Messages."_q);
 		return true;
 	}
 	}
@@ -1172,126 +1223,153 @@ size_t RetainedQuotesCount(uint64 accountId) {
 void AddDoubleTapSettings(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller) {
-	Ui::AddSubsectionTitle(container, rpl::single(u"Double-Tap Message Actions"_q));
+	const auto isRu = IsRuLocale();
+	Exd::Md3::AddSectionLabel(
+		container,
+		isRu
+			? u"\u0414\u0432\u043E\u0439\u043D\u043E\u0435 \u043D\u0430\u0436\u0430\u0442\u0438\u0435 \u043D\u0430 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F"_q
+			: u"Double-Tap Message Actions"_q);
 
-	const auto enableCheckbox = container->add(
-		object_ptr<Ui::Checkbox>(
-			container,
-			u"Enable Double-Tap Actions on Messages"_q,
-			DoubleTapEnabled(),
-			st::defaultCheckbox));
-
-	container->add(
+	const auto masterCard = Exd::Md3::AddCard(container);
+	const auto enableToggle = Exd::Md3::AddCardToggle(
+		masterCard,
+		isRu
+			? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F \u043F\u043E \u0434\u0432\u043E\u0439\u043D\u043E\u043C\u0443 \u043A\u043B\u0438\u043A\u0443"_q
+			: u"Enable Double-Tap Actions on Messages"_q,
+		DoubleTapEnabled(),
+		[](bool checked) { SetDoubleTapEnabled(checked); });
+	masterCard->add(
 		object_ptr<Ui::FlatLabel>(
-			container,
-			rpl::single(u"Quickly trigger reactions, replies, translation, or copying with a double-tap on messages."_q),
-			st::boxDividerLabel));
+			masterCard,
+			rpl::single(isRu
+				? u"\u0411\u044B\u0441\u0442\u0440\u044B\u0435 \u0440\u0435\u0430\u043A\u0446\u0438\u0438, \u043E\u0442\u0432\u0435\u0442, \u043F\u0435\u0440\u0435\u0432\u043E\u0434 \u0438\u043B\u0438 \u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 \u043F\u043E \u0434\u0432\u043E\u0439\u043D\u043E\u043C\u0443 \u043A\u043B\u0438\u043A\u0443."_q
+				: u"Quickly trigger reactions, replies, translation, or copying with a double-tap on messages."_q),
+			st::boxDividerLabel),
+		style::margins(
+			style::ConvertScale(16),
+			style::ConvertScale(4),
+			style::ConvertScale(16),
+			style::ConvertScale(8)));
 
 	const auto optionsWrap = container->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
 			container,
 			object_ptr<Ui::VerticalLayout>(container)));
-
 	const auto options = optionsWrap->entity();
 
-	// Incoming Action Selection
-	Ui::AddSkip(options, 10);
-	Ui::AddSubsectionTitle(options, rpl::single(u"Incoming Messages Action"_q));
-
+	Exd::Md3::AddSectionLabel(
+		options,
+		isRu
+			? u"\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u0434\u043B\u044F \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0445"_q
+			: u"Incoming Messages Action"_q);
+	const auto incomingCard = Exd::Md3::AddCard(options, 8);
 	const auto incomingRadioGroup = std::make_shared<Ui::RadiobuttonGroup>(
 		ActionToInt(IncomingAction()));
-
 	for (const auto action : AllActions()) {
-		const auto btn = options->add(
+		const auto btn = incomingCard->add(
 			object_ptr<Ui::Radiobutton>(
-				options,
+				incomingCard,
 				incomingRadioGroup,
 				ActionToInt(action),
-				ActionName(action)));
+				ActionName(action)),
+			style::margins(
+				style::ConvertScale(14),
+				style::ConvertScale(4),
+				style::ConvertScale(14),
+				style::ConvertScale(4)));
 		btn->setCheckAlignment(style::al_topleft);
-		Ui::AddSkip(options, 2);
 	}
-
 	incomingRadioGroup->setChangedCallback([=](int val) {
 		SetIncomingAction(ActionFromInt(val));
 	});
 
-	// Outgoing Action Selection
-	Ui::AddSkip(options, 12);
-	Ui::AddSubsectionTitle(options, rpl::single(u"Outgoing Messages Action"_q));
-
+	Exd::Md3::AddSectionLabel(
+		options,
+		isRu
+			? u"\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u0434\u043B\u044F \u0438\u0441\u0445\u043E\u0434\u044F\u0449\u0438\u0445"_q
+			: u"Outgoing Messages Action"_q);
+	const auto outgoingCard = Exd::Md3::AddCard(options, 8);
 	const auto outgoingRadioGroup = std::make_shared<Ui::RadiobuttonGroup>(
 		ActionToInt(OutgoingAction()));
-
 	for (const auto action : AllActions()) {
-		const auto btn = options->add(
+		const auto btn = outgoingCard->add(
 			object_ptr<Ui::Radiobutton>(
-				options,
+				outgoingCard,
 				outgoingRadioGroup,
 				ActionToInt(action),
-				ActionName(action)));
+				ActionName(action)),
+			style::margins(
+				style::ConvertScale(14),
+				style::ConvertScale(4),
+				style::ConvertScale(14),
+				style::ConvertScale(4)));
 		btn->setCheckAlignment(style::al_topleft);
-		Ui::AddSkip(options, 6);
 	}
-
 	outgoingRadioGroup->setChangedCallback([=](int val) {
 		SetOutgoingAction(ActionFromInt(val));
 	});
 
-	// Quick Reaction Emoji
-	Ui::AddSkip(options, 16);
-	Ui::AddSubsectionTitle(options, rpl::single(u"Quick Reaction Emoji Preset"_q));
-	Ui::AddSkip(options, 8);
-	options->add(
+	Exd::Md3::AddSectionLabel(
+		options,
+		isRu
+			? u"\u0411\u044B\u0441\u0442\u0440\u0430\u044F \u0440\u0435\u0430\u043A\u0446\u0438\u044F"_q
+			: u"Quick Reaction Preset"_q);
+	const auto reactionCard = Exd::Md3::AddCard(options, 8);
+	reactionCard->add(
 		object_ptr<Ui::FlatLabel>(
-			options,
-			rpl::single(u"Select a reaction preset or enter a custom emoji:"_q),
-			st::boxDividerLabel));
+			reactionCard,
+			rpl::single(isRu
+				? u"\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0440\u0435\u0430\u043A\u0446\u0438\u044E \u0438\u043B\u0438 \u0432\u0432\u0435\u0434\u0438\u0442\u0435 \u0441\u0432\u043E\u044E:"_q
+				: u"Select a reaction preset or enter a custom reaction:"_q),
+			st::boxDividerLabel),
+		style::margins(
+			style::ConvertScale(14),
+			style::ConvertScale(4),
+			style::ConvertScale(14),
+			style::ConvertScale(4)));
 
-	Ui::AddSkip(options, 8);
-
-	const auto emojis = std::vector<QString>{
-		u"👍"_q, u"❤️"_q, u"🔥"_q, u"🎉"_q, u"👏"_q, u"😂"_q, u"⚡"_q, u"🥰"_q
-	};
-
-	const auto reactionField = options->add(
+	const auto emojis = PresetReactions();
+	const auto reactionField = reactionCard->add(
 		object_ptr<Ui::InputField>(
-			options,
+			reactionCard,
 			st::defaultInputField,
-			rpl::single(u"Custom reaction emoji (default: 👍)"_q),
-			DefaultReactionEmoji()));
+			rpl::single(isRu
+				? u"\u0421\u0432\u043E\u044F \u0440\u0435\u0430\u043A\u0446\u0438\u044F"_q
+				: u"Custom reaction"_q),
+			DefaultReactionEmoji()),
+		style::margins(
+			style::ConvertScale(14),
+			style::ConvertScale(4),
+			style::ConvertScale(14),
+			style::ConvertScale(8)));
 
-	Ui::AddSkip(options, 8);
-
-	const auto emojiChips = options->add(
-		object_ptr<Ui::RpWidget>(options));
-	const auto chipSize = 40;
-	const auto chipGap = 8;
-	emojiChips->resize(options->width(), chipSize + 8);
+	const auto emojiChips = reactionCard->add(
+		object_ptr<Ui::RpWidget>(reactionCard),
+		style::margins(
+			style::ConvertScale(14),
+			style::ConvertScale(2),
+			style::ConvertScale(14),
+			style::ConvertScale(6)));
+	const auto chipSize = style::ConvertScale(40);
+	const auto chipGap = style::ConvertScale(8);
+	emojiChips->resize(reactionCard->width(), chipSize + style::ConvertScale(8));
 	emojiChips->setCursor(style::cur_pointer);
 
 	emojiChips->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(emojiChips);
 		PainterHighQualityEnabler hq(p);
 		const auto current = DefaultReactionEmoji();
-		const auto isDark = (st::windowBg->c.lightness() < 128);
+		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+		const auto radius = chipSize / 2.0;
 		for (size_t i = 0; i < emojis.size(); ++i) {
 			const auto x = int(i) * (chipSize + chipGap);
-			const auto r = QRect(x, 4, chipSize, chipSize);
+			const auto r = QRect(x, style::ConvertScale(4), chipSize, chipSize);
 			const bool isSelected = (emojis[i] == current);
-			if (isSelected) {
-				p.setPen(QPen(st::windowBgActive->c, 2));
-				p.setBrush(st::windowBgActive->c);
-				p.drawRoundedRect(r, 20, 20);
-			} else {
-				const auto chipBg = isDark ? QColor(255, 255, 255, 18) : QColor(0, 0, 0, 10);
-				const auto chipBorder = isDark ? QColor(255, 255, 255, 36) : QColor(0, 0, 0, 24);
-				p.setPen(QPen(chipBorder, 1));
-				p.setBrush(chipBg);
-				p.drawRoundedRect(r, 20, 20);
-			}
-			p.setFont(style::font(16, 0, 0));
-			p.setPen(isSelected ? Qt::white : st::windowFg->c);
+			p.setPen(Qt::NoPen);
+			p.setBrush(isSelected ? tokens.primary : tokens.surfaceContainerHigh);
+			p.drawRoundedRect(QRectF(r), radius, radius);
+			p.setFont(st::semiboldFont);
+			p.setPen(isSelected ? tokens.onPrimary : tokens.onSurface);
 			p.drawText(r, Qt::AlignCenter, emojis[i]);
 		}
 	}, emojiChips->lifetime());
@@ -1306,7 +1384,9 @@ void AddDoubleTapSettings(
 			SetDefaultReactionEmoji(emojis[idx]);
 			reactionField->setText(emojis[idx]);
 			emojiChips->update();
-			controller->showToast(u"Selected quick reaction: "_q + emojis[idx]);
+			controller->showToast((isRu
+				? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430 \u0440\u0435\u0430\u043A\u0446\u0438\u044F: "_q
+				: u"Selected quick reaction: "_q) + emojis[idx]);
 		}
 	}, emojiChips->lifetime());
 
@@ -1320,94 +1400,114 @@ void AddDoubleTapSettings(
 	}, reactionField->lifetime());
 
 	optionsWrap->toggle(DoubleTapEnabled(), anim::type::instant);
-	enableCheckbox->checkedChanges(
+	enableToggle->toggledChanges(
 	) | rpl::on_next([=](bool checked) {
-		SetDoubleTapEnabled(checked);
 		optionsWrap->toggle(checked, anim::type::normal);
-	}, enableCheckbox->lifetime());
+	}, enableToggle->lifetime());
 }
 
 void AddDeletedReplyQuoteSettings(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller) {
-	Ui::AddSubsectionTitle(container, rpl::single(u"Deleted Reply Quotes Retention"_q));
+	const auto isRu = IsRuLocale();
+	Exd::Md3::AddSectionLabel(
+		container,
+		isRu
+			? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u0435 \u0446\u0438\u0442\u0430\u0442 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q
+			: u"Deleted Reply Quotes Retention"_q);
 
-	const auto retainCheckbox = container->add(
-		object_ptr<Ui::Checkbox>(
-			container,
-			u"Preserve Deleted Reply Quotes"_q,
-			DeletedReplyQuoteEnabled(),
-			st::defaultCheckbox));
-
-	retainCheckbox->checkedChanges(
-	) | rpl::on_next([=](bool checked) {
-		SetDeletedReplyQuoteEnabled(checked);
-	}, retainCheckbox->lifetime());
-
-	container->add(
+	const auto card = Exd::Md3::AddCard(container);
+	Exd::Md3::AddCardToggle(
+		card,
+		isRu
+			? u"\u0421\u043E\u0445\u0440\u0430\u043D\u044F\u0442\u044C \u0446\u0438\u0442\u0430\u0442\u044B \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u043E\u0442\u0432\u0435\u0442\u043E\u0432"_q
+			: u"Preserve Deleted Reply Quotes"_q,
+		DeletedReplyQuoteEnabled(),
+		[](bool checked) { SetDeletedReplyQuoteEnabled(checked); });
+	card->add(
 		object_ptr<Ui::FlatLabel>(
-			container,
-			rpl::single(u"When an author deletes their message, replies still display the retained quote snippet and sender name instead of 'Deleted message'."_q),
-			st::boxDividerLabel));
+			card,
+			rpl::single(isRu
+				? u"\u041A\u043E\u0433\u0434\u0430 \u0430\u0432\u0442\u043E\u0440 \u0443\u0434\u0430\u043B\u044F\u0435\u0442 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435, \u0432 \u043E\u0442\u0432\u0435\u0442\u0430\u0445 \u043E\u0441\u0442\u0430\u0451\u0442\u0441\u044F \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0439 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 \u0438 \u0438\u043C\u044F \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u0435\u043B\u044F."_q
+				: u"When an author deletes their message, replies still display the retained quote snippet and sender name instead of 'Deleted message'."_q),
+			st::boxDividerLabel),
+		style::margins(
+			style::ConvertScale(16),
+			style::ConvertScale(2),
+			style::ConvertScale(16),
+			style::ConvertScale(8)));
 
-	Ui::AddSkip(container, 16);
-
-	const auto rewriteCheckbox = container->add(
-		object_ptr<Ui::Checkbox>(
-			container,
-			u"Quote Deleted Messages in New Replies"_q,
-			ReplyToDeletedAsQuoteEnabled(),
-			st::defaultCheckbox));
-
-	rewriteCheckbox->checkedChanges(
-	) | rpl::on_next([=](bool checked) {
-		SetReplyToDeletedAsQuoteEnabled(checked);
-	}, rewriteCheckbox->lifetime());
-
-	container->add(
+	Exd::Md3::AddCardToggle(
+		card,
+		isRu
+			? u"\u0426\u0438\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u0432 \u043D\u043E\u0432\u044B\u0445 \u043E\u0442\u0432\u0435\u0442\u0430\u0445"_q
+			: u"Quote Deleted Messages in New Replies"_q,
+		ReplyToDeletedAsQuoteEnabled(),
+		[](bool checked) { SetReplyToDeletedAsQuoteEnabled(checked); });
+	card->add(
 		object_ptr<Ui::FlatLabel>(
-			container,
-			rpl::single(u"Format replies to deleted messages with a preserved quote blockquote header and original sender name."_q),
-			st::boxDividerLabel));
-
-	Ui::AddSkip(container, 16);
+			card,
+			rpl::single(isRu
+				? u"\u041E\u0444\u043E\u0440\u043C\u043B\u044F\u0442\u044C \u043E\u0442\u0432\u0435\u0442\u044B \u043D\u0430 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u043A\u0430\u043A \u0446\u0438\u0442\u0430\u0442\u0443 \u0441 \u0438\u043C\u0435\u043D\u0435\u043C \u0438\u0441\u0445\u043E\u0434\u043D\u043E\u0433\u043E \u0430\u0432\u0442\u043E\u0440\u0430."_q
+				: u"Format replies to deleted messages with a preserved quote blockquote header and original sender name."_q),
+			st::boxDividerLabel),
+		style::margins(
+			style::ConvertScale(16),
+			style::ConvertScale(2),
+			style::ConvertScale(16),
+			style::ConvertScale(8)));
 
 	const auto accountId = controller->session().userId().bare;
-	const auto cacheLabel = container->add(
-		object_ptr<Ui::FlatLabel>(
-			container,
-			rpl::single(QString(u"Preserved quotes in cache: %1"_q).arg(RetainedQuotesCount(accountId))),
-			st::defaultFlatLabel));
-
-	Ui::AddSkip(container, 8);
-
-	const auto clearButton = container->add(
-		object_ptr<Ui::SettingsButton>(
-			container,
-			rpl::single(u"Clear Preserved Quotes Cache"_q),
-			st::settingsButtonNoIcon));
-
-	clearButton->setClickedCallback([=] {
-		ClearRetainedQuotes(accountId);
-		cacheLabel->setText(u"Preserved quotes in cache: 0"_q);
-		controller->showToast(u"Preserved quotes cache cleared."_q);
-	});
+	const auto cacheWrap = card->add(object_ptr<Ui::VerticalLayout>(card));
+	const auto weakCache = QPointer<Ui::VerticalLayout>(cacheWrap);
+	const auto rebuildCache = card->lifetime().make_state<Fn<void()>>();
+	*rebuildCache = [=] {
+		if (!weakCache) {
+			return;
+		}
+		weakCache->clear();
+		const auto count = RetainedQuotesCount(accountId);
+		Exd::Md3::AddCardRow(
+			weakCache,
+			isRu
+				? u"\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C \u043A\u044D\u0448 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u0446\u0438\u0442\u0430\u0442"_q
+				: u"Clear Preserved Quotes Cache"_q,
+			(isRu
+				? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E \u0432 \u043A\u044D\u0448\u0435: %1"_q
+				: u"Preserved quotes in cache: %1"_q).arg(count),
+			[=] {
+				ClearRetainedQuotes(accountId);
+				if (weakCache && *rebuildCache) {
+					(*rebuildCache)();
+				}
+				controller->showToast(isRu
+					? u"\u041A\u044D\u0448 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u0446\u0438\u0442\u0430\u0442 \u043E\u0447\u0438\u0449\u0435\u043D."_q
+					: u"Preserved quotes cache cleared."_q);
+			},
+			QString::number(count));
+	};
+	(*rebuildCache)();
 }
 
 void SetupSettings(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller) {
-	Ui::AddSubsectionTitle(container, rpl::single(u"Chat Extras & Gestures"_q));
-
-	const auto button = container->add(
-		object_ptr<Ui::SettingsButton>(
-			container,
-			rpl::single(u"Double-Tap Actions & Deleted Quotes"_q),
-			st::settingsButtonNoIcon));
-
-	button->setClickedCallback([=] {
-		ShowSettingsBox(controller);
-	});
+	const auto isRu = IsRuLocale();
+	Exd::Md3::AddSectionLabel(
+		container,
+		isRu
+			? u"\u0414\u043E\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0435 \u0444\u0443\u043D\u043A\u0446\u0438\u0438 \u0447\u0430\u0442\u0430"_q
+			: u"Chat Extras & Gestures"_q);
+	const auto card = Exd::Md3::AddCard(container);
+	Exd::Md3::AddCardRow(
+		card,
+		isRu
+			? u"\u0414\u0432\u043E\u0439\u043D\u043E\u0439 \u043A\u043B\u0438\u043A, \u0446\u0438\u0442\u0430\u0442\u044B, \u0437\u0430\u043A\u043B\u0430\u0434\u043A\u0438 \u0438 \u0444\u0438\u043B\u044C\u0442\u0440\u044B"_q
+			: u"Double-Tap, Quotes, Bookmarks & Filters"_q,
+		isRu
+			? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u0436\u0435\u0441\u0442\u043E\u0432, \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0445 \u0438\u043C\u0451\u043D \u0438 regex-\u0444\u0438\u043B\u044C\u0442\u0440\u043E\u0432"_q
+			: u"Configure gestures, local aliases, bookmarks and regex filters"_q,
+		[=] { ShowSettingsBox(controller); });
 }
 
 
@@ -1579,6 +1679,14 @@ void ShowBookmarksBox(not_null<Window::SessionController*> controller) {
 		const auto weakBox = base::make_weak(box.get());
 		const auto weakController = base::make_weak(controller);
 		const auto list = AllBookmarks(acc);
+		Exd::Md3::AddHeroHeader(
+			container,
+			isRu ? u"Локальные закладки"_q : u"Local Message Bookmarks"_q,
+			isRu
+				? u"Быстрый переход к сохранённым сообщениям из любых чатов"_q
+				: u"Quick jump to messages bookmarked locally across any chat"_q,
+			&st::menuIconSavedMessages,
+			QString::number(list.size()));
 		if (list.empty()) {
 			const auto card = Exd::Md3::AddCard(container, 12);
 			card->add(
@@ -1641,10 +1749,13 @@ void ShowBookmarksBox(not_null<Window::SessionController*> controller) {
 
 namespace {
 
-struct LocalNamesStore {
+struct AccountLocalNames {
 	bool loaded = false;
-	uint64 accountId = 0;
 	std::map<uint64, QString> names;
+};
+
+struct LocalNamesStore {
+	std::map<uint64, AccountLocalNames> accounts;
 };
 
 LocalNamesStore &GetLocalNamesStore() {
@@ -1659,31 +1770,35 @@ LocalNamesStore &GetLocalNamesStore() {
 	return dirPath + u"/acc_%1.json"_q.arg(accountId);
 }
 
-void EnsureLocalNamesLoaded(uint64 accountId) {
-	auto &s = GetLocalNamesStore();
-	if (s.loaded && s.accountId == accountId) {
-		return;
+AccountLocalNames &EnsureLocalNamesLoaded(uint64 accountId) {
+	auto &entry = GetLocalNamesStore().accounts[accountId];
+	if (entry.loaded) {
+		return entry;
 	}
-	s.loaded = true;
-	s.accountId = accountId;
-	s.names.clear();
+	entry.loaded = true;
+	entry.names.clear();
+	if (!QCoreApplication::instance()) {
+		return entry;
+	}
 	QFile f(LocalNamesPath(accountId));
 	if (!f.open(QIODevice::ReadOnly)) {
-		return;
+		return entry;
 	}
 	const auto obj = QJsonDocument::fromJson(f.readAll()).object();
 	for (auto it = obj.begin(); it != obj.end(); ++it) {
 		const auto id = it.key().toULongLong();
 		const auto val = it.value().toString().trimmed();
 		if (id != 0 && !val.isEmpty()) {
-			s.names[id] = val;
+			entry.names[id] = val;
 		}
 	}
+	return entry;
 }
 
 void SaveLocalNames(uint64 accountId) {
+	const auto &entry = EnsureLocalNamesLoaded(accountId);
 	QJsonObject obj;
-	for (const auto &[id, name] : GetLocalNamesStore().names) {
+	for (const auto &[id, name] : entry.names) {
 		obj.insert(QString::number(id), name);
 	}
 	QSaveFile sf(LocalNamesPath(accountId));
@@ -1693,10 +1808,18 @@ void SaveLocalNames(uint64 accountId) {
 	}
 }
 
-struct RegexFiltersStore {
+struct CompiledRegexRule {
+	RegexFilterRule rule;
+	QRegularExpression regex;
+};
+
+struct AccountRegexFilters {
 	bool loaded = false;
-	uint64 accountId = 0;
-	std::vector<RegexFilterRule> rules;
+	std::vector<CompiledRegexRule> rules;
+};
+
+struct RegexFiltersStore {
+	std::map<uint64, AccountRegexFilters> accounts;
 };
 
 RegexFiltersStore &GetRegexFiltersStore() {
@@ -1711,17 +1834,19 @@ RegexFiltersStore &GetRegexFiltersStore() {
 	return dirPath + u"/acc_%1.json"_q.arg(accountId);
 }
 
-void EnsureRegexFiltersLoaded(uint64 accountId) {
-	auto &s = GetRegexFiltersStore();
-	if (s.loaded && s.accountId == accountId) {
-		return;
+AccountRegexFilters &EnsureRegexFiltersLoaded(uint64 accountId) {
+	auto &entry = GetRegexFiltersStore().accounts[accountId];
+	if (entry.loaded) {
+		return entry;
 	}
-	s.loaded = true;
-	s.accountId = accountId;
-	s.rules.clear();
+	entry.loaded = true;
+	entry.rules.clear();
+	if (!QCoreApplication::instance()) {
+		return entry;
+	}
 	QFile f(RegexFiltersPath(accountId));
 	if (!f.open(QIODevice::ReadOnly)) {
-		return;
+		return entry;
 	}
 	for (const auto &v : QJsonDocument::fromJson(f.readAll()).array()) {
 		const auto o = v.toObject();
@@ -1730,14 +1855,20 @@ void EnsureRegexFiltersLoaded(uint64 accountId) {
 		r.peerId = o.value(u"peerId"_q).toString().toULongLong();
 		r.enabled = o.value(u"enabled"_q).toBool(true);
 		if (!r.pattern.isEmpty()) {
-			s.rules.push_back(std::move(r));
+			QRegularExpression re(
+				r.pattern,
+				QRegularExpression::CaseInsensitiveOption);
+			entry.rules.push_back({ std::move(r), std::move(re) });
 		}
 	}
+	return entry;
 }
 
 void SaveRegexFilters(uint64 accountId) {
+	const auto &entry = EnsureRegexFiltersLoaded(accountId);
 	QJsonArray arr;
-	for (const auto &r : GetRegexFiltersStore().rules) {
+	for (const auto &item : entry.rules) {
+		const auto &r = item.rule;
 		QJsonObject o;
 		o.insert(u"pattern"_q, r.pattern);
 		o.insert(u"peerId"_q, QString::number(r.peerId));
@@ -1751,24 +1882,45 @@ void SaveRegexFilters(uint64 accountId) {
 	}
 }
 
+void NotifyPeerNameChanged(
+		not_null<Window::SessionController*> controller,
+		uint64 peerRaw) {
+	if (const auto peer = controller->session().data().peerLoaded(PeerId(peerRaw))) {
+		peer->invalidateEmptyUserpic();
+		controller->session().changes().peerUpdated(
+			peer,
+			Data::PeerUpdate::Flag::Name);
+	}
+	Exd::Md3::RepaintAll();
+}
+
 } // namespace
 
-QString LocalNameFor(uint64 peerId, uint64 accountId) {
+const QString *LocalNamePtr(uint64 peerId, uint64 accountId) {
+	if (peerId == 0 || !QCoreApplication::instance()) {
+		return nullptr;
+	}
 	const auto acc = ResolveAccountId(accountId);
-	EnsureLocalNamesLoaded(acc);
-	const auto &m = GetLocalNamesStore().names;
+	const auto &m = EnsureLocalNamesLoaded(acc).names;
 	const auto it = m.find(peerId);
-	return (it != m.end()) ? it->second : QString();
+	return (it != m.end() && !it->second.isEmpty()) ? &it->second : nullptr;
+}
+
+QString LocalNameFor(uint64 peerId, uint64 accountId) {
+	if (const auto ptr = LocalNamePtr(peerId, accountId)) {
+		return *ptr;
+	}
+	return QString();
 }
 
 void SetLocalName(uint64 peerId, const QString &alias, uint64 accountId) {
 	const auto acc = ResolveAccountId(accountId);
-	EnsureLocalNamesLoaded(acc);
+	auto &names = EnsureLocalNamesLoaded(acc).names;
 	const auto trimmed = alias.trimmed();
 	if (trimmed.isEmpty()) {
-		GetLocalNamesStore().names.erase(peerId);
+		names.erase(peerId);
 	} else {
-		GetLocalNamesStore().names[peerId] = trimmed;
+		names[peerId] = trimmed;
 	}
 	SaveLocalNames(acc);
 }
@@ -1780,25 +1932,44 @@ void ClearLocalName(uint64 peerId, uint64 accountId) {
 void ShowLocalNameBox(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer) {
-	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	const auto isRu = IsRuLocale();
 	const auto peerId = peer->id.value;
 	const auto acc = controller->session().userId().bare;
-	const auto origName = peer->name();
 	const auto currentAlias = LocalNameFor(peerId, acc);
+	const auto placeholder = currentAlias.isEmpty()
+		? peer->name()
+		: (isRu
+			? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0435 \u0438\u043C\u044F (\u043F\u0443\u0441\u0442\u043E \u0434\u043B\u044F \u0441\u0431\u0440\u043E\u0441\u0430)"_q
+			: u"Local alias (leave empty to reset)"_q);
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(st::boxWidth);
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu ? u"Локальное имя"_q : u"Local Name (Alias)"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto container = box->verticalLayout();
-		const auto field = container->add(
+		Exd::Md3::AddHeroHeader(
+			container,
+			isRu ? u"Локальное имя чата"_q : u"Local Peer Alias"_q,
+			isRu
+				? u"Переопределяет отображаемое имя только на этом устройстве"_q
+				: u"Overrides the displayed name locally on this device only"_q,
+			&st::menuIconEdit,
+			u"ALIAS"_q);
+		const auto card = Exd::Md3::AddCard(container, 8);
+		const auto field = card->add(
 			object_ptr<Ui::InputField>(
-				container,
+				card,
 				st::defaultInputField,
-				rpl::single(origName),
+				rpl::single(placeholder),
 				currentAlias),
-			st::boxRowPadding);
+			style::margins(
+				style::ConvertScale(16),
+				style::ConvertScale(4),
+				style::ConvertScale(16),
+				style::ConvertScale(8)));
 		box->setFocusCallback([=] { field->setFocusFast(); });
 		const auto save = [=] {
 			SetLocalName(peerId, field->getLastText(), acc);
+			NotifyPeerNameChanged(controller, peerId);
 			controller->showToast(field->getLastText().trimmed().isEmpty()
 				? (isRu ? u"Локальное имя сброшено"_q : u"Local name cleared"_q)
 				: (isRu ? u"Локальное имя сохранено"_q : u"Local name saved"_q));
@@ -1811,16 +1982,23 @@ void ShowLocalNameBox(
 }
 
 void ShowLocalNamesManagerBox(not_null<Window::SessionController*> controller) {
-	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	const auto isRu = IsRuLocale();
 	const auto acc = controller->session().userId().bare;
-	EnsureLocalNamesLoaded(acc);
+	const auto snapshot = EnsureLocalNamesLoaded(acc).names;
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu ? u"Локальные имена (алиасы)"_q : u"Local Names (Aliases)"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto container = box->verticalLayout();
-		const auto &names = GetLocalNamesStore().names;
-		if (names.empty()) {
+		Exd::Md3::AddHeroHeader(
+			container,
+			isRu ? u"Локальные имена"_q : u"Local Peer Names"_q,
+			isRu
+				? u"Пользовательские алиасы контактов, групп и каналов"_q
+				: u"Custom local aliases for contacts, groups and channels"_q,
+			&st::menuIconEdit,
+			QString::number(snapshot.size()));
+		if (snapshot.empty()) {
 			const auto card = Exd::Md3::AddCard(container, 12);
 			card->add(
 				object_ptr<Ui::FlatLabel>(
@@ -1835,17 +2013,21 @@ void ShowLocalNamesManagerBox(not_null<Window::SessionController*> controller) {
 				container,
 				isRu ? u"Нажмите на строку, чтобы сбросить алиас"_q : u"Click a row to reset alias"_q);
 			const auto card = Exd::Md3::AddCard(container);
-			for (const auto &[peerRaw, alias] : names) {
+			for (const auto &[peerRaw, alias] : snapshot) {
 				const auto peer = controller->session().data().peerLoaded(PeerId(peerRaw));
-				const auto orig = peer ? peer->name() : u"ID %1"_q.arg(peerRaw);
+				const auto subtitle = (peer && !peer->username().isEmpty())
+					? (u"@"_q + peer->username())
+					: u"ID %1"_q.arg(peerRaw);
 				Exd::Md3::AddCardRow(
 					card,
 					alias,
-					orig,
+					subtitle,
 					[=] {
 						ClearLocalName(peerRaw, acc);
+						NotifyPeerNameChanged(controller, peerRaw);
 						controller->showToast(isRu ? u"Алиас удалён"_q : u"Alias removed"_q);
 						box->closeBox();
+						ShowLocalNamesManagerBox(controller);
 					},
 					isRu ? u"Сбросить"_q : u"Reset"_q);
 			}
@@ -1856,8 +2038,13 @@ void ShowLocalNamesManagerBox(not_null<Window::SessionController*> controller) {
 
 std::vector<RegexFilterRule> AllRegexFilters(uint64 accountId) {
 	const auto acc = ResolveAccountId(accountId);
-	EnsureRegexFiltersLoaded(acc);
-	return GetRegexFiltersStore().rules;
+	const auto &compiled = EnsureRegexFiltersLoaded(acc).rules;
+	auto result = std::vector<RegexFilterRule>();
+	result.reserve(compiled.size());
+	for (const auto &item : compiled) {
+		result.push_back(item.rule);
+	}
+	return result;
 }
 
 bool AddRegexFilter(const QString &pattern, uint64 peerId, uint64 accountId) {
@@ -1865,39 +2052,54 @@ bool AddRegexFilter(const QString &pattern, uint64 peerId, uint64 accountId) {
 	if (trimmed.isEmpty()) {
 		return false;
 	}
-	const QRegularExpression re(trimmed);
+	QRegularExpression re(trimmed, QRegularExpression::CaseInsensitiveOption);
 	if (!re.isValid()) {
 		return false;
 	}
 	const auto acc = ResolveAccountId(accountId);
-	EnsureRegexFiltersLoaded(acc);
-	GetRegexFiltersStore().rules.push_back({ trimmed, peerId, true });
+	EnsureRegexFiltersLoaded(acc).rules.push_back({
+		RegexFilterRule{ trimmed, peerId, true },
+		std::move(re),
+	});
 	SaveRegexFilters(acc);
 	return true;
 }
 
 void RemoveRegexFilter(int index, uint64 accountId) {
 	const auto acc = ResolveAccountId(accountId);
-	EnsureRegexFiltersLoaded(acc);
-	auto &rules = GetRegexFiltersStore().rules;
+	auto &rules = EnsureRegexFiltersLoaded(acc).rules;
 	if (index >= 0 && index < int(rules.size())) {
 		rules.erase(rules.begin() + index);
 		SaveRegexFilters(acc);
 	}
 }
 
-bool MatchesRegexFilter(uint64 peerId, const QString &text, uint64 accountId) {
-	if (text.isEmpty()) {
+bool HasRegexFilters(uint64 accountId) {
+	if (!QCoreApplication::instance()) {
 		return false;
 	}
 	const auto acc = ResolveAccountId(accountId);
-	EnsureRegexFiltersLoaded(acc);
-	for (const auto &r : GetRegexFiltersStore().rules) {
+	const auto &rules = EnsureRegexFiltersLoaded(acc).rules;
+	for (const auto &item : rules) {
+		if (item.rule.enabled && item.regex.isValid()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool MatchesRegexFilter(uint64 peerId, const QString &text, uint64 accountId) {
+	if (text.isEmpty() || !QCoreApplication::instance()) {
+		return false;
+	}
+	const auto acc = ResolveAccountId(accountId);
+	const auto &rules = EnsureRegexFiltersLoaded(acc).rules;
+	for (const auto &item : rules) {
+		const auto &r = item.rule;
 		if (!r.enabled || (r.peerId != 0 && r.peerId != peerId)) {
 			continue;
 		}
-		const QRegularExpression re(r.pattern, QRegularExpression::CaseInsensitiveOption);
-		if (re.isValid() && re.match(text).hasMatch()) {
+		if (item.regex.isValid() && item.regex.match(text).hasMatch()) {
 			return true;
 		}
 	}
@@ -1905,13 +2107,23 @@ bool MatchesRegexFilter(uint64 peerId, const QString &text, uint64 accountId) {
 }
 
 void ShowRegexFiltersBox(not_null<Window::SessionController*> controller) {
-	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	const auto isRu = IsRuLocale();
 	const auto acc = controller->session().userId().bare;
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu ? u"Regex-фильтры сообщений"_q : u"Regex Message Filters"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto container = box->verticalLayout();
+		const auto rules = AllRegexFilters(acc);
+
+		Exd::Md3::AddHeroHeader(
+			container,
+			isRu ? u"Regex-фильтры"_q : u"Regex Message Filters"_q,
+			isRu
+				? u"Автоматически скрывают нежелательные сообщения по шаблону"_q
+				: u"Automatically hide unwanted messages matching regular expressions"_q,
+			&st::exdIconChats,
+			QString::number(rules.size()));
 
 		Exd::Md3::AddSectionLabel(container, isRu ? u"Новое правило"_q : u"New Rule"_q);
 		const auto addCard = Exd::Md3::AddCard(container, 8);
@@ -1927,6 +2139,7 @@ void ShowRegexFiltersBox(not_null<Window::SessionController*> controller) {
 			isRu ? u"Скрывать подходящие сообщения во всех чатах"_q : u"Hide matching messages in all chats"_q,
 			[=] {
 				if (AddRegexFilter(patternField->getLastText(), 0, acc)) {
+					Exd::Md3::RepaintAll();
 					controller->showToast(isRu ? u"Фильтр добавлен"_q : u"Regex filter added"_q);
 					box->closeBox();
 					ShowRegexFiltersBox(controller);
@@ -1935,7 +2148,6 @@ void ShowRegexFiltersBox(not_null<Window::SessionController*> controller) {
 				}
 			});
 
-		const auto rules = AllRegexFilters(acc);
 		if (!rules.empty()) {
 			Exd::Md3::AddSectionLabel(
 				container,
@@ -1952,6 +2164,7 @@ void ShowRegexFiltersBox(not_null<Window::SessionController*> controller) {
 					scope,
 					[=] {
 						RemoveRegexFilter(i, acc);
+						Exd::Md3::RepaintAll();
 						box->closeBox();
 						ShowRegexFiltersBox(controller);
 					},
@@ -1963,46 +2176,71 @@ void ShowRegexFiltersBox(not_null<Window::SessionController*> controller) {
 }
 
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
+	const auto isRu = IsRuLocale();
+	const auto acc = controller->session().userId().bare;
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(st::boxWideWidth);
-		box->setTitle(rpl::single(u"Chat Extras & Gestures"_q));
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u0427\u0430\u0442: \u0436\u0435\u0441\u0442\u044B, \u0437\u0430\u043A\u043B\u0430\u0434\u043A\u0438 \u0438 \u0444\u0438\u043B\u044C\u0442\u0440\u044B"_q
+			: u"Chat Extras & Gestures"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto container = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			container,
+			isRu
+				? u"\u0420\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u043D\u044B\u0435 \u0444\u0443\u043D\u043A\u0446\u0438\u0438 \u0447\u0430\u0442\u0430"_q
+				: u"Chat Extras & Privacy"_q,
+			isRu
+				? u"\u0414\u0432\u043E\u0439\u043D\u043E\u0439 \u043A\u043B\u0438\u043A, \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u0435 \u0446\u0438\u0442\u0430\u0442, \u0437\u0430\u043A\u043B\u0430\u0434\u043A\u0438, \u0430\u043B\u0438\u0430\u0441\u044B \u0438 \u0444\u0438\u043B\u044C\u0442\u0440\u044B"_q
+				: u"Double-tap gestures, deleted quote retention, bookmarks, aliases and regex filters"_q,
+			&st::exdIconChats,
+			u"CHAT"_q);
+
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu
+				? u"\u0418\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u044B \u0438 \u043F\u0440\u0438\u0432\u0430\u0442\u043D\u043E\u0441\u0442\u044C"_q
+				: u"Tools & Privacy"_q);
+		const auto toolsCard = Exd::Md3::AddCard(container);
+		const auto bmCount = BookmarksCount(acc);
+		const auto namesCount = EnsureLocalNamesLoaded(acc).names.size();
+		const auto regexCount = AllRegexFilters(acc).size();
+		Exd::Md3::AddCardRow(
+			toolsCard,
+			isRu ? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0437\u0430\u043A\u043B\u0430\u0434\u043A\u0438"_q : u"Local Message Bookmarks"_q,
+			isRu ? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u043D\u0430 \u044D\u0442\u043E\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0435"_q : u"Messages bookmarked locally on this device"_q,
+			[=] { ShowBookmarksBox(controller); },
+			QString::number(bmCount),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconSavedMessages);
+		Exd::Md3::AddCardRow(
+			toolsCard,
+			isRu ? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0438\u043C\u0435\u043D\u0430 (\u0430\u043B\u0438\u0430\u0441\u044B)"_q : u"Local Names (Aliases)"_q,
+			isRu ? u"\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u043D\u0438\u0435 \u043A\u043E\u043D\u0442\u0430\u043A\u0442\u043E\u0432 \u0438 \u0447\u0430\u0442\u043E\u0432 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E"_q : u"Custom local display names for chats and contacts"_q,
+			[=] { ShowLocalNamesManagerBox(controller); },
+			QString::number(namesCount),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconEdit);
+		Exd::Md3::AddCardRow(
+			toolsCard,
+			isRu ? u"Regex-\u0444\u0438\u043B\u044C\u0442\u0440\u044B \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q : u"Regex Message Filters"_q,
+			isRu ? u"\u0421\u043A\u0440\u044B\u0442\u0438\u0435 \u0441\u043F\u0430\u043C\u0430 \u0438 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 \u043F\u043E \u0448\u0430\u0431\u043B\u043E\u043D\u0443"_q : u"Hide spam and unwanted messages by regex pattern"_q,
+			[=] { ShowRegexFiltersBox(controller); },
+			QString::number(regexCount),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconInfo);
 
 		AddDoubleTapSettings(container, controller);
-		Ui::AddSkip(container, 16);
-		Ui::AddDivider(container);
-		Ui::AddSkip(container, 16);
 		AddDeletedReplyQuoteSettings(container, controller);
-		Ui::AddSkip(container, 12);
-		Ui::AddDivider(container);
-		Ui::AddSkip(container, 12);
-		const auto bmBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Local Message Bookmarks (%1)"_q.arg(BookmarksCount(controller->session().userId().bare))),
-				st::settingsButtonNoIcon));
-		bmBtn->setClickedCallback([=] {
-			ShowBookmarksBox(controller);
-		});
-		const auto namesBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Local Names (Aliases)"_q),
-				st::settingsButtonNoIcon));
-		namesBtn->setClickedCallback([=] {
-			ShowLocalNamesManagerBox(controller);
-		});
-		const auto regexBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Regex Message Filters (%1)"_q.arg(AllRegexFilters(controller->session().userId().bare).size())),
-				st::settingsButtonNoIcon));
-		regexBtn->setClickedCallback([=] {
-			ShowRegexFiltersBox(controller);
-		});
 
+		Ui::AddSkip(container, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] {
 			box->closeBox();
 		});

@@ -10,6 +10,7 @@
 #include "data/data_media_types.h"
 #include "data/data_peer_id.h"
 #include "data/data_session.h"
+#include "exd/exd_md3.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -50,6 +51,30 @@ namespace Exd::Playlists {
 namespace {
 
 constexpr auto kChannelDialogBase = qint64(1000000000000LL);
+
+[[nodiscard]] bool IsRuLocale() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+}
+
+[[nodiscard]] QString TrackCountText(int count, bool isRu) {
+	if (!isRu) {
+		return (count == 1)
+			? u"1 track"_q
+			: u"%1 tracks"_q.arg(count);
+	}
+	const auto mod100 = count % 100;
+	const auto mod10 = count % 10;
+	if (mod100 >= 11 && mod100 <= 14) {
+		return u"%1 \u0442\u0440\u0435\u043A\u043E\u0432"_q.arg(count);
+	}
+	if (mod10 == 1) {
+		return u"%1 \u0442\u0440\u0435\u043A"_q.arg(count);
+	}
+	if (mod10 >= 2 && mod10 <= 4) {
+		return u"%1 \u0442\u0440\u0435\u043A\u0430"_q.arg(count);
+	}
+	return u"%1 \u0442\u0440\u0435\u043A\u043E\u0432"_q.arg(count);
+}
 
 [[nodiscard]] qint64 PeerIdToDialogId(PeerId peerId) {
 	if (!peerId) {
@@ -345,12 +370,41 @@ void ShowRenamePlaylistBox(
 	const auto playlistId = playlist.id;
 	const auto initialName = playlist.name;
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(rpl::single(u"Rename Playlist"_q));
-		const auto field = box->addRow(object_ptr<Ui::InputField>(
-			box,
-			st::defaultInputField,
-			rpl::single(u"Playlist name"_q),
-			initialName));
+		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+			: u"Rename Playlist"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu
+				? u"\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+				: u"Rename Playlist"_q,
+			isRu
+				? u"\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043D\u043E\u0432\u043E\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0434\u043B\u044F \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0433\u043E \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0430"_q
+				: u"Enter a new name for this local playlist"_q,
+			&st::menuIconEdit);
+
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435"_q : u"Name"_q);
+		const auto card = Exd::Md3::AddCard(content, style::ConvertScale(12));
+		const auto field = card->add(
+			object_ptr<Ui::InputField>(
+				card,
+				st::defaultInputField,
+				rpl::single(isRu
+					? u"\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0430"_q
+					: u"Playlist name"_q),
+				initialName),
+			QMargins(
+				style::ConvertScale(14),
+				style::ConvertScale(4),
+				style::ConvertScale(14),
+				style::ConvertScale(8)));
 		box->setFocusCallback([=] {
 			field->setFocusFast();
 		});
@@ -367,6 +421,7 @@ void ShowRenamePlaylistBox(
 			}
 		};
 		field->submits() | rpl::on_next(submit, field->lifetime());
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_settings_save(), submit);
 		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 	}));
@@ -827,7 +882,9 @@ void PlayPlaylist(
 		int startIndex) {
 	const auto pl = Store::Instance().playlist(playlistId);
 	if (!pl || pl->tracks.empty()) {
-		controller->showToast(u"Playlist is empty"_q);
+		controller->showToast(IsRuLocale()
+			? u"\u041F\u043B\u0435\u0439\u043B\u0438\u0441\u0442 \u043F\u0443\u0441\u0442"_q
+			: u"Playlist is empty"_q);
 		return;
 	}
 
@@ -847,7 +904,9 @@ void PlayPlaylist(
 	}
 
 	if (resolved.empty()) {
-		controller->showToast(u"No playable tracks in this playlist"_q);
+		controller->showToast(IsRuLocale()
+			? u"\u0412 \u044D\u0442\u043E\u043C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0435 \u043D\u0435\u0442 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B\u0445 \u0442\u0440\u0435\u043A\u043E\u0432"_q
+			: u"No playable tracks in this playlist"_q);
 		return;
 	}
 	if (mappedStart < 0 || mappedStart >= int(resolved.size())) {
@@ -911,27 +970,59 @@ void ShowNewPlaylistBox(
 		not_null<Window::SessionController*> controller,
 		Fn<void(const LocalPlaylist&)> onCreated) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(rpl::single(u"New Playlist"_q));
-		const auto field = box->addRow(object_ptr<Ui::InputField>(
-			box,
-			st::defaultInputField,
-			rpl::single(u"Playlist name"_q)));
+		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u041D\u043E\u0432\u044B\u0439 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+			: u"New Playlist"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu
+				? u"\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+				: u"Create Playlist"_q,
+			isRu
+				? u"\u0421\u043E\u0431\u0435\u0440\u0438\u0442\u0435 \u043B\u044E\u0431\u0438\u043C\u044B\u0435 \u0442\u0440\u0435\u043A\u0438 \u0432 \u043E\u0434\u043D\u043E\u0439 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0439 \u043F\u043E\u0434\u0431\u043E\u0440\u043A\u0435"_q
+				: u"Collect your favorite audio tracks into a local playlist"_q,
+			&st::menuIconAddToFolder);
+
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435"_q : u"Name"_q);
+		const auto card = Exd::Md3::AddCard(content, style::ConvertScale(12));
+		const auto field = card->add(
+			object_ptr<Ui::InputField>(
+				card,
+				st::defaultInputField,
+				rpl::single(isRu
+					? u"\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0430"_q
+					: u"Playlist name"_q)),
+			QMargins(
+				style::ConvertScale(14),
+				style::ConvertScale(4),
+				style::ConvertScale(14),
+				style::ConvertScale(8)));
 		box->setFocusCallback([=] {
 			field->setFocusFast();
 		});
 		const auto submit = [=] {
 			auto name = field->getLastText().trimmed();
 			if (name.isEmpty()) {
-				name = u"Playlist"_q;
+				name = isRu ? u"\u041F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q : u"Playlist"_q;
 			}
 			const auto created = Store::Instance().createPlaylist(name);
-			controller->showToast(u"Playlist created"_q);
+			controller->showToast(isRu
+				? u"\u041F\u043B\u0435\u0439\u043B\u0438\u0441\u0442 \u0441\u043E\u0437\u0434\u0430\u043D"_q
+				: u"Playlist created"_q);
 			box->closeBox();
 			if (onCreated) {
 				onCreated(created);
 			}
 		};
 		field->submits() | rpl::on_next(submit, field->lifetime());
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_create_group_create(), submit);
 		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 	}));
@@ -943,55 +1034,95 @@ void ShowAddToPlaylistBox(
 		FullMsgId contextId) {
 	const auto item = PlaylistItem::FromDocument(document, contextId);
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(rpl::single(u"Add to Playlist"_q));
-		box->setWidth(std::max(st::boxWideWidth, style::ConvertScale(460)));
+		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0432 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+			: u"Add to Playlist"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
-		const auto container = box->verticalLayout();
-		Settings::AddButtonWithIcon(
-			container,
-			rpl::single(u"+ New Playlist"_q),
-			st::settingsButton,
-			{ &st::menuIconAddToFolder }
-		)->setClickedCallback([=] {
-			box->closeBox();
-			ShowNewPlaylistBox(controller, [=](const LocalPlaylist &pl) {
-				Store::Instance().addTrack(pl.id, item);
-				controller->showToast(u"Added to "_q + pl.name);
-			});
-		});
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			TrackDisplayTitle(item),
+			isRu
+				? u"\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442 \u0438\u043B\u0438 \u0441\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u043D\u043E\u0432\u044B\u0439"_q
+				: u"Choose a playlist or create a new one"_q,
+			&st::menuIconAddToFolder,
+			FormatDuration(item.duration));
 
-		Ui::AddDivider(container);
+		const auto createCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			createCard,
+			isRu
+				? u"\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u043D\u043E\u0432\u044B\u0439 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+				: u"New Playlist"_q,
+			isRu
+				? u"\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0438 \u0441\u0440\u0430\u0437\u0443 \u0434\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0442\u0440\u0435\u043A"_q
+				: u"Create a playlist and add this track"_q,
+			[=] {
+				box->closeBox();
+				ShowNewPlaylistBox(controller, [=](const LocalPlaylist &pl) {
+					Store::Instance().addTrack(pl.id, item);
+					controller->showToast((isRu
+						? u"\u0414\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u043E \u0432 "_q
+						: u"Added to "_q) + pl.name);
+				});
+			},
+			u"+"_q,
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconAddToFolder);
 
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu
+				? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u044B"_q
+				: u"Local Playlists"_q);
+		const auto listCard = Exd::Md3::AddCard(content);
 		const auto list = Store::Instance().playlists();
 		if (list.empty()) {
-			box->addRow(
+			listCard->add(
 				object_ptr<Ui::FlatLabel>(
-					box,
-					rpl::single(u"No local playlists yet."_q),
+					listCard,
+					rpl::single(isRu
+						? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0445 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442."_q
+						: u"No local playlists yet."_q),
 					st::boxLabel),
-				st::boxPadding);
+				QMargins(
+					style::ConvertScale(16),
+					style::ConvertScale(12),
+					style::ConvertScale(16),
+					style::ConvertScale(12)));
 		} else {
 			for (const auto &pl : list) {
 				const auto plId = pl.id;
 				const auto plName = pl.name;
-				const auto label = u"%1 (%2)"_q
-					.arg(pl.name)
-					.arg(pl.tracks.size());
-				Settings::AddButtonWithIcon(
-					container,
-					rpl::single(label),
-					st::settingsButton,
-					{ &st::menuIconFave }
-				)->setClickedCallback([=] {
-					const auto added = Store::Instance().addTrack(plId, item);
-					controller->showToast(added
-						? (u"Added to "_q + plName)
-						: u"Already in playlist"_q);
-					box->closeBox();
-				});
+				Exd::Md3::AddCardRow(
+					listCard,
+					pl.name,
+					TrackCountText(int(pl.tracks.size()), isRu),
+					[=] {
+						const auto added = Store::Instance().addTrack(plId, item);
+						controller->showToast(added
+							? ((isRu
+								? u"\u0414\u043E\u0431\u0430\u0432\u043B\u0435\u043D\u043E \u0432 "_q
+								: u"Added to "_q) + plName)
+							: (isRu
+								? u"\u0423\u0436\u0435 \u0432 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0435"_q
+								: u"Already in playlist"_q));
+						box->closeBox();
+					},
+					QString::number(pl.tracks.size()),
+					QColor(),
+					QColor(),
+					false,
+					&st::menuIconFave);
 			}
 		}
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 	}));
 }
@@ -1005,153 +1136,226 @@ void ShowPlaylistDetailsBox(
 	}
 	const auto pl = *maybe;
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(pl.name));
-		box->setWidth(st::boxWideWidth);
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
-		const auto container = box->verticalLayout();
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			pl.name,
+			TrackCountText(int(pl.tracks.size()), isRu),
+			&st::menuIconFave,
+			QString::number(pl.tracks.size()));
+
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u044F"_q : u"Actions"_q);
+		const auto actionsCard = Exd::Md3::AddCard(content);
 
 		if (!pl.tracks.empty()) {
-			Settings::AddButtonWithIcon(
-				container,
-				rpl::single(u"Play All (%1)"_q.arg(pl.tracks.size())),
-				st::settingsButton,
-				{ &st::menuIconFave }
-			)->setClickedCallback([=] {
-				PlayPlaylist(controller, playlistId, 0);
-				box->closeBox();
-			});
+			Exd::Md3::AddCardRow(
+				actionsCard,
+				isRu
+					? u"\u0412\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0441\u0442\u0438 \u0432\u0441\u0435"_q
+					: u"Play All"_q,
+				TrackCountText(int(pl.tracks.size()), isRu),
+				[=] {
+					PlayPlaylist(controller, playlistId, 0);
+					box->closeBox();
+				},
+				isRu ? u"\u0418\u0433\u0440\u0430\u0442\u044C"_q : u"Play"_q,
+				QColor(),
+				QColor(),
+				true,
+				&st::menuIconFave);
 		}
 
 		const auto weakBox = base::make_weak(box.get());
 		const auto weakController = base::make_weak(controller);
-		Settings::AddButtonWithIcon(
-			container,
-			rpl::single(u"Export .mplaylist (JSON)"_q),
-			st::settingsButton,
-			{ &st::menuIconSaveImage }
-		)->setClickedCallback([=] {
-			const auto current = Store::Instance().playlist(playlistId);
-			if (!current) {
-				return;
-			}
-			FileDialog::GetWritePath(
-				box.get(),
-				u"Export Playlist (.mplaylist)"_q,
-				u"MoltenGram Playlist (*.mplaylist)"_q,
-				SanitizeFileName(current->name) + u".mplaylist"_q,
-				[=](QString &&result) {
-					if (result.isEmpty()) {
-						return;
-					}
-					if (!result.endsWith(u".mplaylist"_q, Qt::CaseInsensitive)) {
-						result += u".mplaylist"_q;
-					}
-					const auto ok = ExportJson(*current, result);
-					if (const auto strong = weakController.get()) {
-						strong->showToast(ok
-							? u"Playlist exported"_q
-							: u"Failed to export playlist"_q);
-					}
-				});
-		});
-
-		Settings::AddButtonWithIcon(
-			container,
-			rpl::single(u"Export .m3u8"_q),
-			st::settingsButton,
-			{ &st::menuIconShare }
-		)->setClickedCallback([=] {
-			const auto current = Store::Instance().playlist(playlistId);
-			if (!current) {
-				return;
-			}
-			FileDialog::GetWritePath(
-				box.get(),
-				u"Export Playlist (.m3u8)"_q,
-				u"M3U8 Playlist (*.m3u8)"_q,
-				SanitizeFileName(current->name) + u".m3u8"_q,
-				[=](QString &&result) {
-					if (result.isEmpty()) {
-						return;
-					}
-					if (!result.endsWith(u".m3u8"_q, Qt::CaseInsensitive)) {
-						result += u".m3u8"_q;
-					}
-					const auto ok = ExportM3U8(*current, result);
-					if (const auto strong = weakController.get()) {
-						strong->showToast(ok
-							? u"Playlist exported"_q
-							: u"Failed to export playlist"_q);
-					}
-				});
-		});
-
-		Settings::AddButtonWithIcon(
-			container,
-			rpl::single(u"Rename Playlist"_q),
-			st::settingsButton,
-			{ &st::menuIconEdit }
-		)->setClickedCallback([=] {
-			const auto current = Store::Instance().playlist(playlistId);
-			if (!current) {
-				return;
-			}
-			box->closeBox();
-			ShowRenamePlaylistBox(controller, *current, [=] {
-				if (const auto strong = weakController.get()) {
-					ShowPlaylistDetailsBox(strong, playlistId);
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			isRu
+				? u"\u042D\u043A\u0441\u043F\u043E\u0440\u0442 .mplaylist (JSON)"_q
+				: u"Export .mplaylist (JSON)"_q,
+			isRu
+				? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0432 \u0444\u043E\u0440\u043C\u0430\u0442\u0435 MoltenGram"_q
+				: u"Save in MoltenGram JSON format"_q,
+			[=] {
+				const auto current = Store::Instance().playlist(playlistId);
+				if (!current) {
+					return;
 				}
-			});
-		});
+				FileDialog::GetWritePath(
+					box.get(),
+					isRu
+						? u"\u042D\u043A\u0441\u043F\u043E\u0440\u0442 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0430 (.mplaylist)"_q
+						: u"Export Playlist (.mplaylist)"_q,
+					u"MoltenGram Playlist (*.mplaylist)"_q,
+					SanitizeFileName(current->name) + u".mplaylist"_q,
+					[=](QString &&result) {
+						if (result.isEmpty()) {
+							return;
+						}
+						if (!result.endsWith(u".mplaylist"_q, Qt::CaseInsensitive)) {
+							result += u".mplaylist"_q;
+						}
+						const auto ok = ExportJson(*current, result);
+						if (const auto strong = weakController.get()) {
+							strong->showToast(ok
+								? (isRu
+									? u"\u041F\u043B\u0435\u0439\u043B\u0438\u0441\u0442 \u044D\u043A\u0441\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D"_q
+									: u"Playlist exported"_q)
+								: (isRu
+									? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u044D\u043A\u0441\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+									: u"Failed to export playlist"_q));
+						}
+					});
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconSaveImage);
 
-		Settings::AddButtonWithIcon(
-			container,
-			rpl::single(u"Delete Playlist"_q),
-			st::settingsButton,
-			{ &st::menuIconDelete }
-		)->setClickedCallback([=] {
-			controller->show(Ui::MakeConfirmBox({
-				.text = u"Delete playlist \"%1\"?"_q.arg(pl.name),
-				.confirmed = [=](Fn<void()> close) {
-					Store::Instance().deletePlaylist(playlistId);
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			isRu ? u"\u042D\u043A\u0441\u043F\u043E\u0440\u0442 .m3u8"_q : u"Export .m3u8"_q,
+			isRu
+				? u"\u0421\u043E\u0432\u043C\u0435\u0441\u0442\u0438\u043C\u044B\u0439 \u0441\u043F\u0438\u0441\u043E\u043A \u0432\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0434\u0435\u043D\u0438\u044F"_q
+				: u"Standard M3U8 playlist file"_q,
+			[=] {
+				const auto current = Store::Instance().playlist(playlistId);
+				if (!current) {
+					return;
+				}
+				FileDialog::GetWritePath(
+					box.get(),
+					isRu
+						? u"\u042D\u043A\u0441\u043F\u043E\u0440\u0442 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0430 (.m3u8)"_q
+						: u"Export Playlist (.m3u8)"_q,
+					u"M3U8 Playlist (*.m3u8)"_q,
+					SanitizeFileName(current->name) + u".m3u8"_q,
+					[=](QString &&result) {
+						if (result.isEmpty()) {
+							return;
+						}
+						if (!result.endsWith(u".m3u8"_q, Qt::CaseInsensitive)) {
+							result += u".m3u8"_q;
+						}
+						const auto ok = ExportM3U8(*current, result);
+						if (const auto strong = weakController.get()) {
+							strong->showToast(ok
+								? (isRu
+									? u"\u041F\u043B\u0435\u0439\u043B\u0438\u0441\u0442 \u044D\u043A\u0441\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D"_q
+									: u"Playlist exported"_q)
+								: (isRu
+									? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u044D\u043A\u0441\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+									: u"Failed to export playlist"_q));
+						}
+					});
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconShare);
+
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			isRu
+				? u"\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+				: u"Rename Playlist"_q,
+			QString(),
+			[=] {
+				const auto current = Store::Instance().playlist(playlistId);
+				if (!current) {
+					return;
+				}
+				box->closeBox();
+				ShowRenamePlaylistBox(controller, *current, [=] {
 					if (const auto strong = weakController.get()) {
-						strong->showToast(u"Playlist deleted"_q);
+						ShowPlaylistDetailsBox(strong, playlistId);
 					}
-					close();
-					if (weakBox) {
-						weakBox->closeBox();
-					}
-				},
-				.confirmText = tr::lng_box_delete(),
-				.confirmStyle = &st::attentionBoxButton,
-			}));
-		});
+				});
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconEdit);
 
-		Ui::AddDivider(container);
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			isRu
+				? u"\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+				: u"Delete Playlist"_q,
+			QString(),
+			[=] {
+				controller->show(Ui::MakeConfirmBox({
+					.text = isRu
+						? u"\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442 \"%1\"?"_q.arg(pl.name)
+						: u"Delete playlist \"%1\"?"_q.arg(pl.name),
+					.confirmed = [=](Fn<void()> close) {
+						Store::Instance().deletePlaylist(playlistId);
+						if (const auto strong = weakController.get()) {
+							strong->showToast(isRu
+								? u"\u041F\u043B\u0435\u0439\u043B\u0438\u0441\u0442 \u0443\u0434\u0430\u043B\u0451\u043D"_q
+								: u"Playlist deleted"_q);
+						}
+						close();
+						if (weakBox) {
+							weakBox->closeBox();
+						}
+					},
+					.confirmText = tr::lng_box_delete(),
+					.confirmStyle = &st::attentionBoxButton,
+				}));
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconDelete);
+
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u0422\u0440\u0435\u043A\u0438"_q : u"Tracks"_q);
+		const auto tracksCard = Exd::Md3::AddCard(content);
 
 		if (pl.tracks.empty()) {
-			box->addRow(
+			tracksCard->add(
 				object_ptr<Ui::FlatLabel>(
-					box,
-					rpl::single(u"No tracks in this playlist yet."_q),
+					tracksCard,
+					rpl::single(isRu
+						? u"\u0412 \u044D\u0442\u043E\u043C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0435 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442 \u0442\u0440\u0435\u043A\u043E\u0432."_q
+						: u"No tracks in this playlist yet."_q),
 					st::boxLabel),
-				st::boxPadding);
+				QMargins(
+					style::ConvertScale(16),
+					style::ConvertScale(12),
+					style::ConvertScale(16),
+					style::ConvertScale(12)));
 		} else {
 			for (auto i = 0; i != int(pl.tracks.size()); ++i) {
 				const auto index = i;
 				const auto &track = pl.tracks[i];
-				const auto text = u"%1. %2 (%3)"_q
-					.arg(i + 1)
-					.arg(TrackDisplayTitle(track))
-					.arg(FormatDuration(track.duration));
-				const auto btn = Settings::AddButtonWithIcon(
-					container,
-					rpl::single(text),
-					st::settingsButton);
-				btn->setClickedCallback([=] {
-					PlayPlaylist(controller, playlistId, index);
-					box->closeBox();
-				});
+				const auto title = track.title.isEmpty()
+					? (track.fileName.isEmpty() ? u"Audio"_q : track.fileName)
+					: track.title;
+				const auto subtitle = track.performer.isEmpty()
+					? (isRu ? u"\u041F\u041A\u041C \u2014 \u043C\u0435\u043D\u044E \u0442\u0440\u0435\u043A\u0430"_q : u"Right-click for options"_q)
+					: track.performer;
+				const auto btn = Exd::Md3::AddCardRow(
+					tracksCard,
+					u"%1. %2"_q.arg(i + 1).arg(title),
+					subtitle,
+					[=] {
+						PlayPlaylist(controller, playlistId, index);
+						box->closeBox();
+					},
+					FormatDuration(track.duration));
 				btn->setAcceptBoth();
 				btn->addClickHandler([=](Qt::MouseButton button) {
 					if (button != Qt::RightButton) {
@@ -1160,108 +1364,161 @@ void ShowPlaylistDetailsBox(
 					const auto menu = Ui::CreateChild<Ui::PopupMenu>(
 						box.get(),
 						st::popupMenuWithIcons);
-					menu->addAction(u"Play"_q, [=] {
-						PlayPlaylist(controller, playlistId, index);
-						box->closeBox();
-					}, &st::menuIconFave);
-					menu->addAction(u"Remove from Playlist"_q, [=] {
-						Store::Instance().removeTrack(playlistId, index);
-						box->closeBox();
-						ShowPlaylistDetailsBox(controller, playlistId);
-					}, &st::menuIconDelete);
+					menu->addAction(
+						isRu ? u"\u0412\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0441\u0442\u0438"_q : u"Play"_q,
+						[=] {
+							PlayPlaylist(controller, playlistId, index);
+							box->closeBox();
+						},
+						&st::menuIconFave);
+					menu->addAction(
+						isRu ? u"\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0438\u0437 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0430"_q : u"Remove from Playlist"_q,
+						[=] {
+							Store::Instance().removeTrack(playlistId, index);
+							box->closeBox();
+							ShowPlaylistDetailsBox(controller, playlistId);
+						},
+						&st::menuIconDelete);
 					menu->popup(QCursor::pos());
 				});
 			}
 		}
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
 
 void ShowPlaylistsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(rpl::single(u"My Playlists"_q));
-		box->setWidth(std::max(st::boxWideWidth, style::ConvertScale(480)));
+		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u041C\u043E\u0438 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u044B"_q
+			: u"My Playlists"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
-		const auto container = box->verticalLayout();
+		const auto content = box->verticalLayout();
+		const auto list = Store::Instance().playlists();
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu
+				? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u044B"_q
+				: u"Local Playlists"_q,
+			isRu
+				? u"\u0421\u043E\u0437\u0434\u0430\u0432\u0430\u0439\u0442\u0435, \u0438\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u0443\u0439\u0442\u0435 \u0438 \u0441\u043B\u0443\u0448\u0430\u0439\u0442\u0435 \u043F\u043E\u0434\u0431\u043E\u0440\u043A\u0438 \u0442\u0440\u0435\u043A\u043E\u0432"_q
+				: u"Create, import, and play custom audio queues"_q,
+			&st::menuIconFave,
+			QString::number(list.size()));
 
-		Settings::AddButtonWithIcon(
-			container,
-			rpl::single(u"+ New Playlist"_q),
-			st::settingsButton,
-			{ &st::menuIconAddToFolder }
-		)->setClickedCallback([=] {
-			box->closeBox();
-			ShowNewPlaylistBox(controller, [=](const LocalPlaylist &) {
-				ShowPlaylistsBox(controller);
-			});
-		});
+		const auto actionsCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			isRu ? u"\u041D\u043E\u0432\u044B\u0439 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q : u"New Playlist"_q,
+			isRu
+				? u"\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u043F\u0443\u0441\u0442\u043E\u0439 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+				: u"Create an empty local playlist"_q,
+			[=] {
+				box->closeBox();
+				ShowNewPlaylistBox(controller, [=](const LocalPlaylist &) {
+					ShowPlaylistsBox(controller);
+				});
+			},
+			u"+"_q,
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconAddToFolder);
 
 		const auto weakBox = base::make_weak(box.get());
 		const auto weakController = base::make_weak(controller);
-		Settings::AddButtonWithIcon(
-			container,
-			rpl::single(u"Import Playlist (.mplaylist / .m3u8)"_q),
-			st::settingsButton,
-			{ &st::menuIconDownload }
-		)->setClickedCallback([=] {
-			FileDialog::GetOpenPath(
-				box.get(),
-				u"Import Playlist"_q,
-				u"Playlists (*.mplaylist *.m3u8)"_q,
-				[=](FileDialog::OpenResult &&result) {
-					if (result.paths.isEmpty()) {
-						return;
-					}
-					const auto imported = ImportFile(result.paths.front());
-					const auto strongController = weakController.get();
-					if (imported) {
-						if (strongController) {
-							strongController->showToast(
-								u"Imported \"%1\" (%2 tracks)"_q
-									.arg(imported->name)
-									.arg(imported->tracks.size()));
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			isRu
+				? u"\u0418\u043C\u043F\u043E\u0440\u0442 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0430 (.mplaylist / .m3u8)"_q
+				: u"Import Playlist (.mplaylist / .m3u8)"_q,
+			isRu
+				? u"\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0438\u0437 \u0444\u0430\u0439\u043B\u0430 \u043D\u0430 \u0434\u0438\u0441\u043A\u0435"_q
+				: u"Load a playlist file from disk"_q,
+			[=] {
+				FileDialog::GetOpenPath(
+					box.get(),
+					isRu
+						? u"\u0418\u043C\u043F\u043E\u0440\u0442 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0430"_q
+						: u"Import Playlist"_q,
+					u"Playlists (*.mplaylist *.m3u8)"_q,
+					[=](FileDialog::OpenResult &&result) {
+						if (result.paths.isEmpty()) {
+							return;
 						}
-						if (weakBox) {
-							weakBox->closeBox();
+						const auto imported = ImportFile(result.paths.front());
+						const auto strongController = weakController.get();
+						if (imported) {
+							if (strongController) {
+								strongController->showToast(isRu
+									? u"\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D \"%1\" (%2)"_q
+										.arg(imported->name)
+										.arg(TrackCountText(int(imported->tracks.size()), true))
+									: u"Imported \"%1\" (%2)"_q
+										.arg(imported->name)
+										.arg(TrackCountText(int(imported->tracks.size()), false)));
+							}
+							if (weakBox) {
+								weakBox->closeBox();
+							}
+							if (strongController) {
+								ShowPlaylistDetailsBox(strongController, imported->id);
+							}
+						} else if (strongController) {
+							strongController->showToast(isRu
+								? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0438\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+								: u"Failed to import playlist"_q);
 						}
-						if (strongController) {
-							ShowPlaylistDetailsBox(strongController, imported->id);
-						}
-					} else if (strongController) {
-						strongController->showToast(u"Failed to import playlist"_q);
-					}
-				});
-		});
+					});
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconDownload);
 
-		Ui::AddDivider(container);
-
-		const auto list = Store::Instance().playlists();
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u041A\u043E\u043B\u043B\u0435\u043A\u0446\u0438\u044F"_q : u"Collection"_q);
+		const auto listCard = Exd::Md3::AddCard(content);
 		if (list.empty()) {
-			box->addRow(
+			listCard->add(
 				object_ptr<Ui::FlatLabel>(
-					box,
-					rpl::single(u"No local playlists yet."_q),
+					listCard,
+					rpl::single(isRu
+						? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0445 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442."_q
+						: u"No local playlists yet."_q),
 					st::boxLabel),
-				st::boxPadding);
+				QMargins(
+					style::ConvertScale(16),
+					style::ConvertScale(12),
+					style::ConvertScale(16),
+					style::ConvertScale(12)));
 		} else {
 			for (const auto &pl : list) {
 				const auto plId = pl.id;
-				const auto label = u"%1 (%2)"_q
-					.arg(pl.name)
-					.arg(pl.tracks.size());
-				Settings::AddButtonWithIcon(
-					container,
-					rpl::single(label),
-					st::settingsButton,
-					{ &st::menuIconFave }
-				)->setClickedCallback([=] {
-					box->closeBox();
-					ShowPlaylistDetailsBox(controller, plId);
-				});
+				Exd::Md3::AddCardRow(
+					listCard,
+					pl.name,
+					TrackCountText(int(pl.tracks.size()), isRu),
+					[=] {
+						box->closeBox();
+						ShowPlaylistDetailsBox(controller, plId);
+					},
+					QString::number(pl.tracks.size()),
+					QColor(),
+					QColor(),
+					false,
+					&st::menuIconFave);
 			}
 		}
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
@@ -1271,48 +1528,86 @@ void HandlePlaylistFileClick(
 		const QString &path,
 		const QString &fileName) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(rpl::single(
-			fileName.isEmpty() ? QFileInfo(path).fileName() : fileName));
-		box->setWidth(std::max(st::boxWideWidth, style::ConvertScale(460)));
+		const auto isRu = IsRuLocale();
+		const auto displayName = fileName.isEmpty()
+			? QFileInfo(path).fileName()
+			: fileName;
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(displayName));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
-		const auto container = box->verticalLayout();
-		Settings::AddButtonWithIcon(
-			container,
-			rpl::single(u"Import Playlist"_q),
-			st::settingsButton,
-			{ &st::menuIconDownload }
-		)->setClickedCallback([=] {
-			const auto pl = ImportFile(path);
-			if (pl) {
-				controller->showToast(
-					u"Imported \"%1\" (%2 tracks)"_q
-						.arg(pl->name)
-						.arg(pl->tracks.size()));
-			} else {
-				controller->showToast(u"Failed to import playlist"_q);
-			}
-			box->closeBox();
-		});
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			displayName,
+			isRu
+				? u"\u0424\u0430\u0439\u043B \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0430 MoltenGram / M3U8"_q
+				: u"MoltenGram / M3U8 playlist file"_q,
+			&st::menuIconFave);
 
-		Settings::AddButtonWithIcon(
-			container,
-			rpl::single(u"Import & Play"_q),
-			st::settingsButton,
-			{ &st::menuIconFave }
-		)->setClickedCallback([=] {
-			const auto pl = ImportFile(path);
-			if (pl) {
-				controller->showToast(
-					u"Imported \"%1\" (%2 tracks)"_q
-						.arg(pl->name)
-						.arg(pl->tracks.size()));
-				PlayPlaylist(controller, pl->id, 0);
-			} else {
-				controller->showToast(u"Failed to import playlist"_q);
-			}
-			box->closeBox();
-		});
+		const auto actionsCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			isRu ? u"\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q : u"Import Playlist"_q,
+			isRu
+				? u"\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0432 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0443\u044E \u043A\u043E\u043B\u043B\u0435\u043A\u0446\u0438\u044E"_q
+				: u"Save to your local collection"_q,
+			[=] {
+				const auto pl = ImportFile(path);
+				if (pl) {
+					controller->showToast(isRu
+						? u"\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D \"%1\" (%2)"_q
+							.arg(pl->name)
+							.arg(TrackCountText(int(pl->tracks.size()), true))
+						: u"Imported \"%1\" (%2)"_q
+							.arg(pl->name)
+							.arg(TrackCountText(int(pl->tracks.size()), false)));
+				} else {
+					controller->showToast(isRu
+						? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0438\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+						: u"Failed to import playlist"_q);
+				}
+				box->closeBox();
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconDownload);
 
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			isRu
+				? u"\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0438 \u0432\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0441\u0442\u0438"_q
+				: u"Import & Play"_q,
+			isRu
+				? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0438 \u0441\u0440\u0430\u0437\u0443 \u043D\u0430\u0447\u0430\u0442\u044C \u0432\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0434\u0435\u043D\u0438\u0435"_q
+				: u"Save and start playback immediately"_q,
+			[=] {
+				const auto pl = ImportFile(path);
+				if (pl) {
+					controller->showToast(isRu
+						? u"\u0418\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D \"%1\" (%2)"_q
+							.arg(pl->name)
+							.arg(TrackCountText(int(pl->tracks.size()), true))
+						: u"Imported \"%1\" (%2)"_q
+							.arg(pl->name)
+							.arg(TrackCountText(int(pl->tracks.size()), false)));
+					PlayPlaylist(controller, pl->id, 0);
+				} else {
+					controller->showToast(isRu
+						? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0438\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
+						: u"Failed to import playlist"_q);
+				}
+				box->closeBox();
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			true,
+			&st::menuIconFave);
+
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 	}));
 }

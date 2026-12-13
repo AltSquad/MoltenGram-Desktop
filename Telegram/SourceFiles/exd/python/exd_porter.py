@@ -189,7 +189,7 @@ def export_markdown():
     head = NL.join([
         "# MoltenGram plugins",
         "",
-        "MoltenGram runs exteraGram plugins (Python, SDK %s) on Windows, Linux and macOS. The plugin API is the "
+        "MoltenGram runs Python plugins (Python, SDK %s) on Windows, Linux and macOS. The plugin API is the "
         "same as on Android. Java, Android and Telegram classes are emulated, Android views are shown in client "
         "windows, and the hooks listed below fire on desktop client events. This document is generated from the "
         "client code and matches the current version." % version,

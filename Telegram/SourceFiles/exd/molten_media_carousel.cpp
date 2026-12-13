@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -8,11 +8,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/molten_media_carousel.h"
 
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "ui/painter.h"
 #include "ui/style/style_core.h"
 #include "styles/style_basic.h"
 
 #include <QtGui/QColor>
+#include <QtGui/QLinearGradient>
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
 #include <QtGui/QPen>
@@ -24,13 +26,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Exd::MediaCarousel {
 namespace {
 
-struct FloatCard {
-	int index = 0;
-	float64 x = 0.;
-	float64 width = 0.;
-	float64 focusWeight = 0.;
-	float64 dimOpacity = 0.;
-};
+constexpr float64 kCyclicDecay = 0.569;
+constexpr float64 kSpringStiffness = 285.0;
+constexpr float64 kSpringDampingRatio = 0.82;
 
 [[nodiscard]] QRect MirrorRect(const QRect &rect, int outerWidth) {
 	if (rect.isEmpty()) {
@@ -44,131 +42,106 @@ struct FloatCard {
 		outerWidth);
 }
 
-[[nodiscard]] std::vector<FloatCard> ComputeAnchorCards(
-		int width,
-		int height,
-		int itemCount,
-		int activeIndex) {
-	std::vector<FloatCard> cards;
-	if (width <= 0 || height <= 0 || itemCount <= 0) {
-		return cards;
+[[nodiscard]] int VisibleCardCount(float64 innerW, int itemCount) {
+	if (itemCount <= 1 || innerW < float64(style::ConvertScale(160))) {
+		return std::min(1, std::max(0, itemCount));
 	}
-
-	const auto active = std::clamp(activeIndex, 0, itemCount - 1);
-	const auto pad = float64(OuterPadding());
-	const auto gap = float64(style::ConvertScale(8));
-	const auto innerW = std::max(1., float64(width) - pad * 2.);
-
-	if (itemCount == 1 || innerW < style::ConvertScale(160)) {
-		cards.push_back({
-			.index = active,
-			.x = pad,
-			.width = innerW,
-			.focusWeight = 1.,
-			.dimOpacity = 0.,
-		});
-		return cards;
-	}
-
-	if (itemCount == 2) {
-		// TwoPhotoCarouselStrategy: balanced hero + generous peek (~76% / 24%).
-		const auto avail = std::max(2., innerW - gap);
-		const auto minPeek = float64(style::ConvertScale(56));
-		const auto minHero = float64(style::ConvertScale(110));
-		const auto peekW = (avail > minPeek + minHero)
-			? std::clamp(avail * 0.24, minPeek, avail - minHero)
-			: std::max(1., avail * 0.24);
-		const auto heroW = std::max(1., avail - peekW);
-		if (active == 0) {
-			cards.push_back({ 0, pad, heroW, 1., 0. });
-			cards.push_back({ 1, pad + heroW + gap, peekW, 0., 0.22 });
-		} else {
-			cards.push_back({ 0, pad, peekW, 0., 0.22 });
-			cards.push_back({ 1, pad + peekW + gap, heroW, 1., 0. });
-		}
-		return cards;
-	}
-
-	// Avoid narrow squished 10% slivers on standard desktop chat widths (~300-480px);
-	// show 3 cards on edges only when wide enough (e.g. wide channel posts).
-	const auto wideMode = (innerW >= style::ConvertScale(520));
-	const auto hasPrev = (active > 0);
-	const auto hasNext = (active + 1 < itemCount);
-
-	if (!hasPrev) {
-		if (wideMode && (active + 2 < itemCount)) {
-			const auto avail = std::max(3., innerW - gap * 2.);
-			const auto heroW = avail * 0.62;
-			const auto nextW = avail * 0.23;
-			const auto next2W = std::max(1., avail - heroW - nextW);
-			auto x = pad;
-			cards.push_back({ active, x, heroW, 1., 0. });
-			x += heroW + gap;
-			cards.push_back({ active + 1, x, nextW, 0., 0.18 });
-			x += nextW + gap;
-			cards.push_back({ active + 2, x, next2W, 0., 0.30 });
-		} else {
-			const auto avail = std::max(2., innerW - gap);
-			const auto minPeek = float64(style::ConvertScale(60));
-			const auto minHero = float64(style::ConvertScale(130));
-			const auto nextW = (avail > minPeek + minHero)
-				? std::clamp(avail * 0.26, minPeek, avail - minHero)
-				: std::max(1., avail * 0.26);
-			const auto heroW = std::max(1., avail - nextW);
-			cards.push_back({ active, pad, heroW, 1., 0. });
-			cards.push_back({ active + 1, pad + heroW + gap, nextW, 0., 0.20 });
-		}
-	} else if (!hasNext) {
-		if (wideMode && (active - 2 >= 0)) {
-			const auto avail = std::max(3., innerW - gap * 2.);
-			const auto heroW = avail * 0.62;
-			const auto prevW = avail * 0.23;
-			const auto prev2W = std::max(1., avail - heroW - prevW);
-			auto x = pad;
-			cards.push_back({ active - 2, x, prev2W, 0., 0.30 });
-			x += prev2W + gap;
-			cards.push_back({ active - 1, x, prevW, 0., 0.18 });
-			x += prevW + gap;
-			cards.push_back({ active, x, heroW, 1., 0. });
-		} else {
-			const auto avail = std::max(2., innerW - gap);
-			const auto minPeek = float64(style::ConvertScale(60));
-			const auto minHero = float64(style::ConvertScale(130));
-			const auto prevW = (avail > minPeek + minHero)
-				? std::clamp(avail * 0.26, minPeek, avail - minHero)
-				: std::max(1., avail * 0.26);
-			const auto heroW = std::max(1., avail - prevW);
-			cards.push_back({ active - 1, pad, prevW, 0., 0.20 });
-			cards.push_back({ active, pad + prevW + gap, heroW, 1., 0. });
-		}
-	} else {
-		const auto avail = std::max(3., innerW - gap * 2.);
-		const auto minSide = float64(style::ConvertScale(52));
-		const auto minHero = float64(style::ConvertScale(140));
-		const auto targetRatio = wideMode ? 0.17 : 0.165;
-		const auto sideW = (avail > minSide * 2. + minHero)
-			? std::clamp(avail * targetRatio, minSide, (avail - minHero) * 0.5)
-			: std::max(1., avail * targetRatio);
-		const auto heroW = std::max(1., avail - sideW * 2.);
-		auto x = pad;
-		cards.push_back({ active - 1, x, sideW, 0., 0.22 });
-		x += sideW + gap;
-		cards.push_back({ active, x, heroW, 1., 0. });
-		x += heroW + gap;
-		cards.push_back({ active + 1, x, sideW, 0., 0.22 });
-	}
-	return cards;
+	const auto maxVisible = (innerW < float64(style::ConvertScale(450))) ? 4 : 6;
+	return std::min(itemCount, maxVisible);
 }
 
-[[nodiscard]] std::optional<FloatCard> FindCard(
-		const std::vector<FloatCard> &cards,
-		int index) {
-	for (const auto &card : cards) {
-		if (card.index == index) {
-			return card;
+[[nodiscard]] int ResolveWindowStart(
+		int activeIndex,
+		int itemCount,
+		int visibleCount,
+		int prevWindowStart) {
+	if (visibleCount <= 0 || itemCount <= visibleCount) {
+		return 0;
+	}
+	const auto maxStart = itemCount - visibleCount;
+	auto start = std::clamp(prevWindowStart, 0, maxStart);
+	if (activeIndex < start) {
+		start = activeIndex;
+	} else if (activeIndex >= start + visibleCount) {
+		start = activeIndex - visibleCount + 1;
+	}
+	return std::clamp(start, 0, maxStart);
+}
+
+struct TargetDistribution {
+	int windowStart = 0;
+	int visibleCount = 0;
+	float64 availWidth = 0.;
+	float64 minCardWidth = 0.;
+	std::vector<int> indices;
+	std::vector<float64> widths;
+};
+
+[[nodiscard]] TargetDistribution ComputeTargetDistribution(
+		int width,
+		int itemCount,
+		int activeIndex,
+		int prevWindowStart) {
+	TargetDistribution out;
+	if (width <= 0 || itemCount <= 0) {
+		return out;
+	}
+	const auto pad = float64(OuterPadding());
+	const auto gap = float64(CardGap());
+	const auto innerW = std::max(1.0, float64(width) - pad * 2.0);
+	const auto active = std::clamp(activeIndex, 0, itemCount - 1);
+
+	const auto n = VisibleCardCount(innerW, itemCount);
+	out.visibleCount = n;
+	out.windowStart = ResolveWindowStart(active, itemCount, n, prevWindowStart);
+	out.availWidth = std::max(1.0, innerW - float64(std::max(0, n - 1)) * gap);
+	out.minCardWidth = std::min(
+		float64(style::ConvertScale(27)),
+		out.availWidth / float64(std::max(1, n)));
+
+	out.indices.resize(n);
+	out.widths.resize(n);
+	if (n == 1) {
+		out.indices[0] = active;
+		out.widths[0] = out.availWidth;
+		return out;
+	}
+
+	const auto activeSlot = std::clamp(active - out.windowStart, 0, n - 1);
+	float64 weightSum = 0.0;
+	for (int j = 0; j < n; ++j) {
+		weightSum += std::pow(kCyclicDecay, j);
+	}
+	const auto distributable = std::max(0.0, out.availWidth - float64(n) * out.minCardWidth);
+	for (int slot = 0; slot < n; ++slot) {
+		out.indices[slot] = out.windowStart + slot;
+		const auto k = (slot - activeSlot + n) % n;
+		out.widths[slot] = out.minCardWidth
+			+ distributable * (std::pow(kCyclicDecay, k) / std::max(1e-6, weightSum));
+	}
+	return out;
+}
+
+void NormalizeSlotWidths(
+		std::vector<float64> &widths,
+		float64 availWidth,
+		float64 minWidthFloor) {
+	if (widths.empty() || availWidth <= 0.0) {
+		return;
+	}
+	const auto n = int(widths.size());
+	const auto floorW = std::min(minWidthFloor, availWidth / float64(n));
+	float64 sum = 0.0;
+	for (auto &w : widths) {
+		w = std::max(floorW, w);
+		sum += w;
+	}
+	if (sum > 0.0 && std::abs(sum - availWidth) > 1e-4) {
+		const auto scale = availWidth / sum;
+		for (auto &w : widths) {
+			w *= scale;
 		}
 	}
-	return std::nullopt;
 }
 
 [[nodiscard]] QString CounterText(int activeIndex, int itemCount) {
@@ -179,236 +152,104 @@ struct FloatCard {
 		+ QString::number(safeCount);
 }
 
-} // namespace
-
-bool Enabled() {
-	return Config::Instance().boolValue(u"md3_media_carousel"_q);
-}
-
-int OuterPadding() {
-	return style::ConvertScale(4);
-}
-
-float64 ClampedCornerRadius(QSize rectSize, int cornerRadius) {
-	if (rectSize.width() <= 0 || rectSize.height() <= 0 || cornerRadius <= 0) {
-		return 0.;
-	}
-	return std::min(
-		float64(cornerRadius),
-		std::min(rectSize.width(), rectSize.height()) * 0.48);
-}
-
-int OptimalHeight(int width, int itemCount) {
-	if (width <= 0 || itemCount < 2) {
-		return 0;
-	}
-	const auto minH = style::ConvertScale(190);
-	const auto maxH = (width >= style::ConvertScale(520))
-		? style::ConvertScale(340)
-		: style::ConvertScale(290);
-	const auto ratio = (itemCount == 2) ? 0.72 : 0.66;
-	return std::clamp(int(std::lround(width * ratio)), minH, maxH);
-}
-
-int OptimalHeight(
-		int width,
-		int itemCount,
-		const std::vector<QSize> &itemSizes) {
-	if (width <= 0 || itemCount < 2) {
-		return 0;
-	}
-	std::vector<float64> ratios;
-	ratios.reserve(itemSizes.size());
-	for (const auto &sz : itemSizes) {
-		if (sz.width() > 0 && sz.height() > 0) {
-			const auto r = float64(sz.height()) / float64(sz.width());
-			if (std::isfinite(r) && r > 0.) {
-				ratios.push_back(std::clamp(r, 0.45, 1.85));
-			}
-		}
-	}
-	if (ratios.empty()) {
-		return OptimalHeight(width, itemCount);
-	}
-	std::sort(ratios.begin(), ratios.end());
-	const auto mid = ratios.size() / 2;
-	const auto medianAspect = (ratios.size() % 2 == 1)
-		? ratios[mid]
-		: (ratios[mid - 1] + ratios[mid]) * 0.5;
-
-	const auto pad = OuterPadding();
-	const auto innerW = std::max(1., float64(width) - pad * 2.);
-	const auto heroFraction = (itemCount == 2)
-		? 0.76
-		: (innerW >= style::ConvertScale(520) ? 0.62 : 0.68);
-	const auto approxHeroW = innerW * heroFraction;
-	const auto targetH = int(std::lround(approxHeroW * medianAspect)) + pad * 2;
-	const auto minH = style::ConvertScale(190);
-	const auto maxH = style::ConvertScale(420);
-	return std::clamp(targetH, minH, maxH);
-}
-
-Layout ComputeLayout(
+[[nodiscard]] Layout BuildLayoutFromSlots(
 		int width,
 		int height,
 		int itemCount,
 		int activeIndex,
-		int cornerRadiusOverride) {
-	return ComputeLayout(
-		width,
-		height,
-		itemCount,
-		float64(std::clamp(activeIndex, 0, std::max(0, itemCount - 1))),
-		cornerRadiusOverride);
-}
-
-Layout ComputeLayout(
-		int width,
-		int height,
-		int itemCount,
-		float64 scrollPosition,
+		const std::vector<int> &slotIndices,
+		const std::vector<float64> &slotWidths,
 		int cornerRadiusOverride) {
 	Layout result;
 	result.size = QSize(width, height);
 	result.cornerRadius = (cornerRadiusOverride > 0)
 		? cornerRadiusOverride
-		: style::ConvertScale(18);
+		: style::ConvertScale(24);
 	result.itemCount = itemCount;
 	result.scale = style::Scale();
 	result.rtl = style::RightToLeft();
-	if (width <= 0 || height <= 0 || itemCount <= 0) {
+	if (width <= 0 || height <= 0 || itemCount <= 0 || slotIndices.empty()) {
 		return result;
 	}
-	if (!std::isfinite(scrollPosition)) {
-		scrollPosition = 0.;
-	}
 
-	const auto clampedPos = std::clamp(
-		scrollPosition,
-		0.,
-		float64(itemCount - 1));
-	const auto active = std::clamp(
-		int(std::lround(clampedPos)),
-		0,
-		itemCount - 1);
 	const auto pad = OuterPadding();
-	const auto gap = float64(style::ConvertScale(8));
+	const auto gap = CardGap();
 	const auto innerW = std::max(1, width - pad * 2);
 	const auto innerH = std::max(1, height - pad * 2);
-	const auto top = pad;
-	const auto viewport = QRect(pad, top, innerW, innerH);
+	const auto viewport = QRect(pad, pad, innerW, innerH);
 	result.viewport = viewport;
 
-	const auto lo = std::clamp(int(std::floor(clampedPos)), 0, itemCount - 1);
-	const auto hi = std::clamp(lo + 1, 0, itemCount - 1);
-	const auto t = std::clamp(clampedPos - float64(lo), 0., 1.);
+	const auto n = int(std::min(slotIndices.size(), slotWidths.size()));
+	const auto active = std::clamp(activeIndex, 0, itemCount - 1);
+	const auto avail = std::max(1.0, float64(innerW) - float64(std::max(0, n - 1)) * float64(gap));
 
-	const auto loCards = ComputeAnchorCards(width, height, itemCount, lo);
-	const auto hiCards = (hi == lo)
-		? loCards
-		: ComputeAnchorCards(width, height, itemCount, hi);
-	if (loCards.empty() || hiCards.empty()) {
-		return result;
+	// Compute stable steady-state hero width for center-crop aspect-fill
+	const auto steady = ComputeTargetDistribution(width, itemCount, active, 0);
+	for (const auto w : steady.widths) {
+		result.heroWidth = std::max(result.heroWidth, int(std::lround(w)));
 	}
-
-	// Keep heroWidth stable across the entire album width class so cards do not
-	// re-rasterize on every animation frame between edge and middle anchors.
-	const auto sampleEdge = ComputeAnchorCards(width, height, itemCount, 0);
-	for (const auto &card : sampleEdge) {
-		if (card.focusWeight >= 0.5) {
-			result.heroWidth = std::max(
-				result.heroWidth,
-				int(std::lround(card.width)));
-		}
-	}
-	if (itemCount >= 3) {
-		const auto sampleMid = ComputeAnchorCards(width, height, itemCount, 1);
-		for (const auto &card : sampleMid) {
-			if (card.focusWeight >= 0.5) {
-				result.heroWidth = std::max(
-					result.heroWidth,
-					int(std::lround(card.width)));
-			}
-		}
-	}
-	for (const auto &card : loCards) {
-		if (card.focusWeight >= 0.5) {
-			result.heroWidth = std::max(
-				result.heroWidth,
-				int(std::lround(card.width)));
-		}
-	}
-	for (const auto &card : hiCards) {
-		if (card.focusWeight >= 0.5) {
-			result.heroWidth = std::max(
-				result.heroWidth,
-				int(std::lround(card.width)));
-		}
+	for (int s = 0; s < n; ++s) {
+		result.heroWidth = std::max(result.heroWidth, int(std::lround(slotWidths[s])));
 	}
 
-	const auto minIdx = std::min(loCards.front().index, hiCards.front().index);
-	const auto maxIdx = std::max(loCards.back().index, hiCards.back().index);
+	// Quantize widths to exact integer pixels while guaranteeing constant strip width
+	std::vector<int> intWidths(n, 1);
+	int sumInt = 0;
+	int widestSlot = 0;
+	float64 maxW = -1.0;
+	for (int s = 0; s < n; ++s) {
+		intWidths[s] = std::max(1, int(std::lround(slotWidths[s])));
+		sumInt += intWidths[s];
+		if (slotWidths[s] > maxW) {
+			maxW = slotWidths[s];
+			widestSlot = s;
+		}
+	}
+	const auto targetIntAvail = std::max(n, innerW - std::max(0, n - 1) * gap);
+	const auto diff = targetIntAvail - sumInt;
+	if (diff != 0 && widestSlot >= 0 && widestSlot < n) {
+		intWidths[widestSlot] = std::max(1, intWidths[widestSlot] + diff);
+	}
 
-	for (auto idx = minIdx; idx <= maxIdx; ++idx) {
-		const auto loOpt = FindCard(loCards, idx);
-		const auto hiOpt = FindCard(hiCards, idx);
-		if (!loOpt && !hiOpt) {
-			continue;
-		}
-		FloatCard a;
-		FloatCard b;
-		if (loOpt && hiOpt) {
-			a = *loOpt;
-			b = *hiOpt;
-		} else if (loOpt) {
-			a = *loOpt;
-			const auto w = loOpt->width;
-			const auto x = (idx < hiCards.front().index)
-				? (hiCards.front().x - gap - w)
-				: (hiCards.back().x + hiCards.back().width + gap);
-			b = { idx, x, w, 0., 0.32 };
-		} else {
-			b = *hiOpt;
-			const auto w = hiOpt->width;
-			const auto x = (idx < loCards.front().index)
-				? (loCards.front().x - gap - w)
-				: (loCards.back().x + loCards.back().width + gap);
-			a = { idx, x, w, 0., 0.32 };
-		}
-		const auto leftF = a.x + (b.x - a.x) * t;
-		const auto rightF = (a.x + a.width)
-			+ ((b.x + b.width) - (a.x + a.width)) * t;
-		const auto x = int(std::lround(leftF));
-		const auto right = int(std::lround(rightF));
-		const auto w = std::max(1, right - x);
-		const auto focusWeight = a.focusWeight + (b.focusWeight - a.focusWeight) * t;
-		const auto dimOpacity = a.dimOpacity + (b.dimOpacity - a.dimOpacity) * t;
+	const auto maxCardW = std::max(1.0, maxW);
+	auto curX = pad;
+	for (int s = 0; s < n; ++s) {
+		const auto idx = std::clamp(slotIndices[s], 0, itemCount - 1);
+		const auto w = intWidths[s];
+		const auto ratio = float64(w) / avail;
+		const auto focusWeight = std::clamp(float64(w) / maxCardW, 0.0, 1.0);
+		// Width-driven overlay threshold from visual_spec.md §2.3: [0.24, 0.37]
+		const auto overlayOpacity = (n == 1)
+			? 1.0
+			: std::clamp((ratio - 0.24) / 0.13, 0.0, 1.0);
+		const auto dimOpacity = (idx == active)
+			? 0.0
+			: std::clamp((1.0 - focusWeight) * 0.22, 0.0, 0.20);
 		result.cards.push_back({
 			.index = idx,
-			.rect = QRect(x, top, w, innerH),
+			.rect = QRect(curX, pad, w, innerH),
 			.focused = (idx == active),
 			.focusWeight = focusWeight,
 			.dimOpacity = dimOpacity,
+			.overlayOpacity = overlayOpacity,
 		});
+		curX += w + gap;
 	}
 
-	if (result.cards.empty()) {
-		return result;
-	}
-
+	// Resolve heroRect
 	auto heroRect = result.cards.front().rect;
-	auto bestWeight = -1.;
+	auto bestW = -1;
 	for (const auto &card : result.cards) {
-		if (card.focusWeight > bestWeight
-			|| (card.focusWeight == bestWeight && card.index == active)) {
-			bestWeight = card.focusWeight;
+		if (card.focused || card.rect.width() > bestW) {
+			bestW = card.rect.width();
 			heroRect = card.rect;
+			if (card.focused) {
+				break;
+			}
 		}
 	}
-
 	const auto anchoredHero = heroRect.intersected(viewport);
-	const auto chromeBounds = anchoredHero.isEmpty() ? viewport : anchoredHero;
-	result.heroRect = chromeBounds;
+	result.heroRect = anchoredHero.isEmpty() ? viewport : anchoredHero;
 
 	if (itemCount < 2) {
 		if (result.rtl) {
@@ -420,9 +261,7 @@ Layout ComputeLayout(
 		return result;
 	}
 
-	// Keep Prev / Next chevron X anchored relative to viewport edges so buttons
-	// sit consistently over side peek cards across slides 0..N-1 instead of
-	// jumping 41px away between edge and middle anchors on rapid clicks.
+	// Prev / Next chevron controls anchored cleanly at viewport edges
 	const auto btnSize = style::ConvertScale(30);
 	const auto btnMargin = style::ConvertScale(10);
 	const auto hitPad = style::ConvertScale(6);
@@ -471,6 +310,7 @@ Layout ComputeLayout(
 		style::ConvertScale(40),
 		st::semiboldFont->width(text) + style::ConvertScale(16));
 	const auto pillH = style::ConvertScale(22);
+	const auto &chromeBounds = result.heroRect;
 	if (chromeBounds.width() >= pillW + btnMargin * 2
 		&& chromeBounds.height() >= pillH + btnMargin * 2) {
 		const auto pillX = chromeBounds.right() + 1 - btnMargin - pillW;
@@ -498,46 +338,415 @@ Layout ComputeLayout(
 	return result;
 }
 
+} // namespace
+
+bool Enabled() {
+	return Exd::Md3::Enabled()
+		&& Config::Instance().boolValue(u"md3_media_carousel"_q);
+}
+
+int OuterPadding() {
+	return style::ConvertScale(4);
+}
+
+int CardGap() {
+	return style::ConvertScale(7);
+}
+
+float64 ClampedCornerRadius(QSize rectSize, int cornerRadius) {
+	if (rectSize.width() <= 0 || rectSize.height() <= 0 || cornerRadius <= 0) {
+		return 0.;
+	}
+	// Exact Rec 2 clamping: r = min(24px, w/2) forms smooth vertical pills on narrow cards
+	return std::min(
+		float64(cornerRadius),
+		std::min(rectSize.width(), rectSize.height()) * 0.5);
+}
+
+int OptimalHeight(int width, int itemCount) {
+	if (width <= 0 || itemCount < 2) {
+		return 0;
+	}
+	// Target 230px scaled card height (responsive range 200-260px respecting bubble width)
+	const auto defaultH = style::ConvertScale(230) + OuterPadding() * 2;
+	const auto minH = style::ConvertScale(200);
+	const auto maxH = style::ConvertScale(260);
+	return std::clamp(defaultH, minH, maxH);
+}
+
+int OptimalHeight(
+		int width,
+		int itemCount,
+		const std::vector<QSize> &itemSizes) {
+	if (width <= 0 || itemCount < 2) {
+		return 0;
+	}
+	std::vector<float64> ratios;
+	ratios.reserve(itemSizes.size());
+	for (const auto &sz : itemSizes) {
+		if (sz.width() > 0 && sz.height() > 0) {
+			const auto r = float64(sz.height()) / float64(sz.width());
+			if (std::isfinite(r) && r > 0.) {
+				ratios.push_back(std::clamp(r, 0.50, 1.65));
+			}
+		}
+	}
+	if (ratios.empty()) {
+		return OptimalHeight(width, itemCount);
+	}
+	std::sort(ratios.begin(), ratios.end());
+	const auto mid = ratios.size() / 2;
+	const auto medianAspect = (ratios.size() % 2 == 1)
+		? ratios[mid]
+		: (ratios[mid - 1] + ratios[mid]) * 0.5;
+
+	const auto dist = ComputeTargetDistribution(width, itemCount, 0, 0);
+	const auto approxHeroW = dist.widths.empty()
+		? float64(width) * 0.55
+		: dist.widths.front();
+	const auto aspectDriven = int(std::lround(approxHeroW * medianAspect)) + OuterPadding() * 2;
+	const auto rec2Base = style::ConvertScale(230) + OuterPadding() * 2;
+	// Blend toward Rec 2's 230px card height while respecting tall/wide photo ratios
+	const auto targetH = int(std::lround(rec2Base * 0.65 + float64(aspectDriven) * 0.35));
+	const auto minH = style::ConvertScale(200);
+	const auto maxH = style::ConvertScale(280);
+	return std::clamp(targetH, minH, maxH);
+}
+
+void SyncStateImmediate(
+		State &state,
+		int width,
+		int itemCount) {
+	if (width <= 0 || itemCount <= 0) {
+		state.slotItemIndices.clear();
+		state.slotWidths.clear();
+		state.slotVelocities.clear();
+		state.lastWidth = width;
+		state.lastItemCount = itemCount;
+		return;
+	}
+	state.activeIndex = std::clamp(state.activeIndex, 0, itemCount - 1);
+	const auto dist = ComputeTargetDistribution(
+		width,
+		itemCount,
+		state.activeIndex,
+		state.windowStart);
+	state.windowStart = dist.windowStart;
+	state.slotItemIndices = dist.indices;
+	state.slotWidths = dist.widths;
+	state.slotVelocities.assign(dist.widths.size(), 0.0);
+	state.lastWidth = width;
+	state.lastItemCount = itemCount;
+	state.lastTick = 0;
+}
+
+bool StepSpring(
+		State &state,
+		int width,
+		int itemCount,
+		crl::time now) {
+	if (width <= 0 || itemCount <= 0) {
+		return false;
+	}
+	state.activeIndex = std::clamp(state.activeIndex, 0, itemCount - 1);
+	const auto dist = ComputeTargetDistribution(
+		width,
+		itemCount,
+		state.activeIndex,
+		state.windowStart);
+	state.windowStart = dist.windowStart;
+
+	const auto n = dist.visibleCount;
+	if (n <= 0) {
+		return false;
+	}
+
+	const bool resized = (state.lastWidth != width || state.lastItemCount != itemCount);
+	const bool slotsChanged = (state.slotItemIndices != dist.indices)
+		|| (int(state.slotWidths.size()) != n)
+		|| (int(state.slotVelocities.size()) != n);
+
+	if (state.slotWidths.empty() || resized) {
+		state.slotItemIndices = dist.indices;
+		state.slotWidths = dist.widths;
+		state.slotVelocities.assign(n, 0.0);
+		state.lastWidth = width;
+		state.lastItemCount = itemCount;
+		state.lastTick = now;
+		return false;
+	}
+
+	if (slotsChanged) {
+		std::vector<float64> remappedW(n, dist.minCardWidth);
+		std::vector<float64> remappedV(n, 0.0);
+		for (int s = 0; s < n; ++s) {
+			const auto itemIdx = dist.indices[s];
+			for (int oldS = 0; oldS < int(state.slotItemIndices.size()); ++oldS) {
+				if (state.slotItemIndices[oldS] == itemIdx
+					&& oldS < int(state.slotWidths.size())) {
+					remappedW[s] = state.slotWidths[oldS];
+					if (oldS < int(state.slotVelocities.size())) {
+						remappedV[s] = state.slotVelocities[oldS];
+					}
+					break;
+				}
+			}
+		}
+		NormalizeSlotWidths(remappedW, dist.availWidth, dist.minCardWidth * 0.85);
+		state.slotItemIndices = dist.indices;
+		state.slotWidths = std::move(remappedW);
+		state.slotVelocities = std::move(remappedV);
+	}
+
+	const auto rawDt = (state.lastTick > 0 && now > state.lastTick)
+		? double(now - state.lastTick) / 1000.0
+		: (1.0 / 60.0);
+	state.lastTick = now;
+	const auto dt = std::clamp(rawDt, 0.001, 0.032);
+	const auto damping = 2.0 * kSpringDampingRatio * std::sqrt(kSpringStiffness);
+	const int subSteps = std::max(1, int(std::ceil(dt / 0.008)));
+	const auto h = dt / double(subSteps);
+
+	for (int step = 0; step < subSteps; ++step) {
+		for (int s = 0; s < n; ++s) {
+			const auto force = -kSpringStiffness * (state.slotWidths[s] - dist.widths[s])
+				- damping * state.slotVelocities[s];
+			state.slotVelocities[s] += force * h;
+			state.slotWidths[s] += state.slotVelocities[s] * h;
+		}
+		NormalizeSlotWidths(
+			state.slotWidths,
+			dist.availWidth,
+			dist.minCardWidth * 0.82);
+	}
+
+	bool stillMoving = false;
+	for (int s = 0; s < n; ++s) {
+		if (std::abs(state.slotWidths[s] - dist.widths[s]) > 0.25
+			|| std::abs(state.slotVelocities[s]) > 1.2) {
+			stillMoving = true;
+			break;
+		}
+	}
+
+	if (!stillMoving) {
+		state.slotWidths = dist.widths;
+		state.slotVelocities.assign(n, 0.0);
+		state.lastTick = 0;
+	}
+	return stillMoving;
+}
+
+Layout ComputeLayout(
+		int width,
+		int height,
+		int itemCount,
+		const State &state,
+		int cornerRadiusOverride) {
+	if (width <= 0 || height <= 0 || itemCount <= 0) {
+		return {};
+	}
+	const auto active = std::clamp(state.activeIndex, 0, itemCount - 1);
+	if (!state.slotItemIndices.empty()
+		&& state.slotItemIndices.size() == state.slotWidths.size()
+		&& state.lastWidth == width
+		&& state.lastItemCount == itemCount) {
+		return BuildLayoutFromSlots(
+			width,
+			height,
+			itemCount,
+			active,
+			state.slotItemIndices,
+			state.slotWidths,
+			cornerRadiusOverride);
+	}
+	const auto dist = ComputeTargetDistribution(
+		width,
+		itemCount,
+		active,
+		state.windowStart);
+	return BuildLayoutFromSlots(
+		width,
+		height,
+		itemCount,
+		active,
+		dist.indices,
+		dist.widths,
+		cornerRadiusOverride);
+}
+
+Layout ComputeLayout(
+		int width,
+		int height,
+		int itemCount,
+		int activeIndex,
+		int cornerRadiusOverride) {
+	State temp;
+	temp.activeIndex = std::clamp(activeIndex, 0, std::max(0, itemCount - 1));
+	SyncStateImmediate(temp, width, itemCount);
+	return ComputeLayout(width, height, itemCount, temp, cornerRadiusOverride);
+}
+
+Layout ComputeLayout(
+		int width,
+		int height,
+		int itemCount,
+		float64 scrollPosition,
+		int cornerRadiusOverride) {
+	if (width <= 0 || height <= 0 || itemCount <= 0) {
+		return {};
+	}
+	if (!std::isfinite(scrollPosition)) {
+		scrollPosition = 0.;
+	}
+	const auto clampedPos = std::clamp(
+		scrollPosition,
+		0.,
+		float64(itemCount - 1));
+	const auto lo = std::clamp(int(std::floor(clampedPos)), 0, itemCount - 1);
+	const auto hi = std::clamp(lo + 1, 0, itemCount - 1);
+	const auto t = std::clamp(clampedPos - float64(lo), 0., 1.);
+	const auto active = std::clamp(int(std::lround(clampedPos)), 0, itemCount - 1);
+
+	const auto distLo = ComputeTargetDistribution(width, itemCount, lo, 0);
+	if (hi == lo || t <= 0.001) {
+		return BuildLayoutFromSlots(
+			width,
+			height,
+			itemCount,
+			active,
+			distLo.indices,
+			distLo.widths,
+			cornerRadiusOverride);
+	}
+	const auto distHi = ComputeTargetDistribution(width, itemCount, hi, distLo.windowStart);
+	if (distLo.indices == distHi.indices && distLo.widths.size() == distHi.widths.size()) {
+		std::vector<float64> blended(distLo.widths.size());
+		for (size_t i = 0; i < blended.size(); ++i) {
+			blended[i] = distLo.widths[i] + (distHi.widths[i] - distLo.widths[i]) * t;
+		}
+		NormalizeSlotWidths(blended, distLo.availWidth, distLo.minCardWidth * 0.85);
+		return BuildLayoutFromSlots(
+			width,
+			height,
+			itemCount,
+			active,
+			distLo.indices,
+			blended,
+			cornerRadiusOverride);
+	}
+	const auto &chosen = (t < 0.5) ? distLo : distHi;
+	return BuildLayoutFromSlots(
+		width,
+		height,
+		itemCount,
+		active,
+		chosen.indices,
+		chosen.widths,
+		cornerRadiusOverride);
+}
+
 void PaintCardOverlay(
 		QPainter &p,
 		const CardLayout &card,
 		int cornerRadius,
 		bool dark,
-		bool selected) {
+		bool selected,
+		const QString &title,
+		const QString &subtitle) {
 	if (card.rect.isEmpty()) {
 		return;
 	}
 	auto hq = PainterHighQualityEnabler(p);
 	const auto radius = ClampedCornerRadius(card.rect.size(), cornerRadius);
+	QPainterPath cardPath;
+	cardPath.addRoundedRect(QRectF(card.rect), radius, radius);
 
-	// Reduce dark dim over selected peek cards so selection tint stays legible.
+	// Subtle dim on narrow unfocused cards (reduced when selected so selection tint stays clear)
 	const auto effectiveDim = selected
 		? (card.dimOpacity * 0.25)
 		: card.dimOpacity;
 	if (effectiveDim > 0.005) {
-		QPainterPath fillPath;
-		fillPath.addRoundedRect(QRectF(card.rect), radius, radius);
 		auto dim = QColor(0, 0, 0);
-		dim.setAlphaF(std::clamp(effectiveDim, 0., 0.6));
-		p.fillPath(fillPath, dim);
+		dim.setAlphaF(std::clamp(effectiveDim, 0., 0.5));
+		p.fillPath(cardPath, dim);
 	}
 
-	// Crisp half-pixel inset MD3 card outline.
-	const auto strokeW = std::max(1., style::ConvertFloatScale(1.));
-	const auto half = strokeW * 0.5;
-	const auto strokeRect = QRectF(card.rect).adjusted(half, half, -half, -half);
-	if (strokeRect.width() > 0. && strokeRect.height() > 0.) {
-		const auto strokeRadius = std::max(0., radius - half);
-		QPainterPath strokePath;
-		strokePath.addRoundedRect(strokeRect, strokeRadius, strokeRadius);
-		p.setBrush(Qt::NoBrush);
-		const auto border = selected
-			? QColor(255, 255, 255, dark ? 150 : 185)
-			: dark
-			? QColor(255, 255, 255, card.focused ? 48 : 26)
-			: QColor(0, 0, 0, card.focused ? 28 : 16);
-		p.setPen(QPen(border, strokeW));
-		p.drawPath(strokePath);
+	// Bottom linear black scrim (85px scaled, alpha 0.0 -> 0.72) fading smoothly
+	// across cardWidth / totalCardWidth in [0.24, 0.37] (hidden on narrow cards).
+	const auto overlayAlpha = std::clamp(card.overlayOpacity, 0., 1.);
+	const auto hasCaption = !title.isEmpty() || !subtitle.isEmpty();
+	if (overlayAlpha > 0.005) {
+		const auto scrimH = std::min(
+			float64(card.rect.height()) * 0.45,
+			float64(style::ConvertScale(85)));
+		if (scrimH > 4.0) {
+			const auto scrimTop = float64(card.rect.bottom() + 1) - scrimH;
+			const auto scrimBottom = float64(card.rect.bottom() + 1);
+			// Lighter scrim when no explicit caption text is drawn (keeps photos crisp
+			// while still guaranteeing WCAG AA contrast for bottom media badges/timestamps)
+			const auto strength = hasCaption ? 1.0 : 0.45;
+			QLinearGradient scrim(0., scrimTop, 0., scrimBottom);
+			scrim.setColorAt(0.00, QColor(0, 0, 0, 0));
+			scrim.setColorAt(0.47, QColor(0, 0, 0, int(std::lround(255.0 * 0.34 * overlayAlpha * strength))));
+			scrim.setColorAt(0.75, QColor(0, 0, 0, int(std::lround(255.0 * 0.54 * overlayAlpha * strength))));
+			scrim.setColorAt(1.00, QColor(0, 0, 0, int(std::lround(255.0 * 0.72 * overlayAlpha * strength))));
+			p.save();
+			p.setClipPath(cardPath, Qt::IntersectClip);
+			p.fillRect(
+				QRectF(card.rect.left(), scrimTop, card.rect.width(), scrimH),
+				scrim);
+
+			if (hasCaption) {
+				const auto padX = style::ConvertScale(16);
+				const auto maxTextW = card.rect.width() - padX * 2;
+				if (maxTextW > style::ConvertScale(24)) {
+					p.setOpacity(overlayAlpha);
+					const auto bottomY = card.rect.bottom() + 1;
+					if (!subtitle.isEmpty()) {
+						p.setFont(st::normalFont);
+						p.setPen(QColor(255, 255, 255, 204));
+						const auto subH = st::normalFont->height;
+						const auto subRect = QRect(
+							card.rect.left() + padX,
+							bottomY - style::ConvertScale(12) - subH,
+							maxTextW,
+							subH);
+						p.drawText(
+							subRect,
+							Qt::AlignLeft | Qt::AlignVCenter,
+							st::normalFont->elided(subtitle, maxTextW));
+					}
+					if (!title.isEmpty()) {
+						p.setFont(st::semiboldFont);
+						p.setPen(Qt::white);
+						const auto titleH = st::semiboldFont->height;
+						const auto titleBottomOffset = subtitle.isEmpty()
+							? style::ConvertScale(14)
+							: (style::ConvertScale(12) + st::normalFont->height + style::ConvertScale(4));
+						const auto titleRect = QRect(
+							card.rect.left() + padX,
+							bottomY - titleBottomOffset - titleH,
+							maxTextW,
+							titleH);
+						p.drawText(
+							titleRect,
+							Qt::AlignLeft | Qt::AlignVCenter,
+							st::semiboldFont->elided(title, maxTextW));
+					}
+				}
+			}
+			p.restore();
+		}
+	}
+
+	// Zero 1px border strokes around individual cards (anti-slop & Rec 2 spec).
+	// Subtle tonal selection overlay only when the item is actively selected.
+	if (selected) {
+		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+		auto selTint = tokens.primary;
+		selTint.setAlphaF(dark ? 0.18 : 0.14);
+		p.fillPath(cardPath, selTint);
 	}
 }
 
@@ -557,18 +766,32 @@ void PaintChrome(
 	}
 	const auto clampedActive = std::clamp(activeIndex, 0, itemCount - 1);
 	auto hq = PainterHighQualityEnabler(p);
-	const auto strokeW = std::max(1., style::ConvertFloatScale(1.));
-	const auto half = strokeW * 0.5;
+	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+	const auto useGlass = Exd::Md3::Enabled()
+		&& Exd::Bool(u"glass_enabled"_q)
+		&& Exd::Bool(u"glass_messages"_q);
 
 	// Counter pill ("1 / 5") at top-right (top-left in RTL) of focused hero card.
+	// Zero 1px borders; high-contrast WCAG AA badge.
 	if (!layout.counterPillRect.isEmpty()) {
-		const auto r = QRectF(layout.counterPillRect)
-			.adjusted(half, half, -half, -half);
-		p.setPen(QPen(QColor(255, 255, 255, 36), strokeW));
-		p.setBrush(QColor(0, 0, 0, dark ? 160 : 142));
-		p.drawRoundedRect(r, r.height() * 0.5, r.height() * 0.5);
+		const auto r = QRectF(layout.counterPillRect);
+		const auto pillRadius = r.height() * 0.5;
+		QColor pillBg = QColor(0, 0, 0, dark ? 172 : 162);
+		QColor pillFg = Qt::white;
+		if (useGlass) {
+			auto glassStyle = Exd::Md3::CurrentLiquidGlassStyle();
+			glassStyle.shadow = 0;
+			glassStyle.tint = QColor(0, 0, 0);
+			glassStyle.tintAmount = 48;
+			Exd::Md3::PaintLiquidGlass(p, r, pillRadius, glassStyle);
+			pillFg = Exd::Md3::EnsureWcagAaBody(Qt::white, QColor(20, 20, 24));
+		} else {
+			p.setPen(Qt::NoPen);
+			p.setBrush(pillBg);
+			p.drawRoundedRect(r, pillRadius, pillRadius);
+		}
 
-		p.setPen(Qt::white);
+		p.setPen(pillFg);
 		p.setFont(st::semiboldFont);
 		p.drawText(
 			layout.counterPillRect,
@@ -576,7 +799,6 @@ void PaintChrome(
 			CounterText(clampedActive, itemCount));
 
 		// Compact selected-items badge beside counter pill when items are selected
-		// (surfaces off-screen album selections without needing localized text).
 		if (selectedCount > 0) {
 			const auto selText = QString::number(
 				std::min(selectedCount, itemCount));
@@ -598,13 +820,13 @@ void PaintChrome(
 			if (layout.heroRect.isEmpty()
 				|| (selRect.left() >= layout.heroRect.left() + style::ConvertScale(6)
 					&& selRect.right() <= layout.heroRect.right() - style::ConvertScale(6))) {
-				const auto sr = QRectF(selRect)
-					.adjusted(half, half, -half, -half);
-				p.setPen(QPen(QColor(255, 255, 255, 64), strokeW));
-				p.setBrush(QColor(38, 132, 255, dark ? 220 : 210));
+				const auto sr = QRectF(selRect);
+				const auto selBg = tokens.primary;
+				const auto selFg = Exd::Md3::EnsureWcagAaBody(tokens.onPrimary, selBg);
+				p.setPen(Qt::NoPen);
+				p.setBrush(selBg);
 				p.drawRoundedRect(sr, sr.height() * 0.5, sr.height() * 0.5);
 
-				// Vector checkmark icon (avoids non-ASCII literal encoding issues).
 				const auto checkLeft = float64(selRect.left() + padX);
 				const auto checkCy = QRectF(selRect).center().y();
 				const auto unit = style::ConvertFloatScale(3.2);
@@ -614,14 +836,14 @@ void PaintChrome(
 				check.lineTo(checkLeft + unit * 2.6, checkCy - unit * 0.9);
 				p.setBrush(Qt::NoBrush);
 				p.setPen(QPen(
-					Qt::white,
+					selFg,
 					std::max(1.2, style::ConvertFloatScale(1.6)),
 					Qt::SolidLine,
 					Qt::RoundCap,
 					Qt::RoundJoin));
 				p.drawPath(check);
 
-				p.setPen(Qt::white);
+				p.setPen(selFg);
 				p.setFont(st::semiboldFont);
 				p.drawText(
 					QRect(
@@ -639,20 +861,26 @@ void PaintChrome(
 		return;
 	}
 
-	// Prev / Next chevron pills anchored consistently at viewport edges.
+	// Prev / Next chevron pills anchored cleanly at viewport edges (zero 1px border)
 	const auto drawChevron = [&](const QRect &rect, bool pointLeft, bool active) {
 		if (rect.isEmpty()) {
 			return;
 		}
-		const auto alpha = active ? 218 : (hovered ? 168 : 118);
-		const auto borderAlpha = active ? 110 : (hovered ? 56 : 32);
-		const auto ellipseRect = QRectF(rect)
-			.adjusted(half, half, -half, -half);
-		p.setPen(QPen(QColor(255, 255, 255, borderAlpha), strokeW));
-		p.setBrush(QColor(0, 0, 0, alpha));
-		p.drawEllipse(ellipseRect);
+		const auto alpha = active ? 216 : (hovered ? 168 : 112);
+		const auto ellipseRect = QRectF(rect);
+		if (useGlass && (hovered || active)) {
+			auto glassStyle = Exd::Md3::CurrentLiquidGlassStyle();
+			glassStyle.shadow = 0;
+			glassStyle.tint = QColor(0, 0, 0);
+			glassStyle.tintAmount = active ? 58 : 42;
+			Exd::Md3::PaintLiquidGlass(p, ellipseRect, ellipseRect.width() * 0.5, glassStyle);
+		} else {
+			p.setPen(Qt::NoPen);
+			p.setBrush(QColor(0, 0, 0, alpha));
+			p.drawEllipse(ellipseRect);
+		}
 
-		const auto center = QRectF(rect).center();
+		const auto center = ellipseRect.center();
 		const auto cx = center.x() + style::ConvertFloatScale(pointLeft ? -0.4 : 0.4);
 		const auto cy = center.y();
 		const auto arm = style::ConvertFloatScale(4.5);

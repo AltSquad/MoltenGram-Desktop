@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_navigation.h"
 #include "exd/exd_streamer.h"
 #include "exd/exd_plugins_ui.h"
+#include "exd/molten_chat_extras.h"
 #include "core/version.h"
 
 #include "api/api_news_feed.h"
@@ -607,7 +608,11 @@ void MainMenu::setupArchive() {
 		inner,
 		tr::lng_archived_name(),
 		MenuButtonSt(),
-		{ &st::menuIconArchiveOpen });
+		{
+			.icon = &st::menuIconArchiveOpen,
+			.m3ColorTop = QColor(0x86, 0x99, 0xAA),
+			.m3ColorBottom = QColor(0x6E, 0x83, 0x97),
+		});
 	inner->add(
 		MakeMenuDivider(inner),
 		{ st::mainMenuDividerInset, st::mainMenuSkip, st::mainMenuDividerInset, st::mainMenuSkip });
@@ -786,7 +791,11 @@ void MainMenu::setupMenu() {
 				_menu,
 				tr::lng_menu_my_profile(),
 				MenuButtonSt(),
-				{ &st::menuIconProfile })
+				{
+					.icon = &st::menuIconProfile,
+					.m3ColorTop = QColor(0x1C, 0xA5, 0xED),
+					.m3ColorBottom = QColor(0x14, 0x88, 0xE1),
+				})
 		)->setClickedCallback([=] {
 			controller->showSection(
 				Info::Stories::MakeMyProfile(controller->session().user()));
@@ -801,7 +810,11 @@ void MainMenu::setupMenu() {
 
 		AddMyChannelsBox(addAction(
 			tr::lng_create_group_title(),
-			{ &st::menuIconGroups }
+			{
+				.icon = &st::menuIconGroups,
+				.m3ColorTop = QColor(0x4F, 0x85, 0xF6),
+				.m3ColorBottom = QColor(0x35, 0x68, 0xE8),
+			}
 		), controller, true)->addClickHandler([=](Qt::MouseButton which) {
 			if (which == Qt::LeftButton) {
 				controller->showNewGroup();
@@ -811,7 +824,11 @@ void MainMenu::setupMenu() {
 
 		AddMyChannelsBox(addAction(
 			tr::lng_create_channel_title(),
-			{ &st::menuIconChannel }
+			{
+				.icon = &st::menuIconChannel,
+				.m3ColorTop = QColor(0x32, 0xC0, 0xCE),
+				.m3ColorBottom = QColor(0x1D, 0x9C, 0xC6),
+			}
 		), controller, false)->addClickHandler([=](Qt::MouseButton which) {
 			if (which == Qt::LeftButton) {
 				controller->showNewChannel();
@@ -821,29 +838,55 @@ void MainMenu::setupMenu() {
 
 		addAction(
 			tr::lng_menu_contacts(),
-			{ &st::menuIconUserShow }
+			{
+				.icon = &st::menuIconUserShow,
+				.m3ColorTop = QColor(0xF4, 0x52, 0x55),
+				.m3ColorBottom = QColor(0xDF, 0x39, 0x55),
+			}
 		)->setClickedCallback([=] {
 			controller->show(PrepareContactsBox(controller));
 		});
 		tag("contacts");
 		addAction(
 			tr::lng_menu_calls(),
-			{ &st::menuIconPhone }
+			{
+				.icon = &st::menuIconPhone,
+				.m3ColorTop = QColor(0x55, 0xCA, 0x47),
+				.m3ColorBottom = QColor(0x27, 0xB4, 0x34),
+			}
 		)->setClickedCallback([=] {
 			::Calls::ShowCallsBox(controller);
 		});
 		tag("calls");
 		addAction(
 			tr::lng_saved_messages(),
-			{ &st::menuIconSavedMessages }
+			{
+				.icon = &st::menuIconSavedMessages,
+				.m3ColorTop = QColor(0x1C, 0xA5, 0xED),
+				.m3ColorBottom = QColor(0x13, 0x87, 0xE1),
+			}
 		)->setClickedCallback([=] {
 			controller->showPeerHistory(controller->session().user());
 		});
 		tag("saved");
+		addAction(
+			tr::lng_molten_bookmarks(),
+			{
+				.icon = &st::menuIconSavedMessages,
+				.m3ColorTop = QColor(0xF0, 0x9F, 0x1B),
+				.m3ColorBottom = QColor(0xE1, 0x8A, 0x11),
+			}
+		)->setClickedCallback([=] {
+			Exd::ChatExtras::ShowBookmarksBox(controller);
+		});
 		if (Exd::Bool(u"feed_in_menu"_q)) {
 			const auto feed = addAction(
 				tr::lng_exd_feed(),
-				{ &st::exdMenuIconFeed });
+				{
+					.icon = &st::exdMenuIconFeed,
+					.m3ColorTop = QColor(0xF2, 0x8B, 0x31),
+					.m3ColorBottom = QColor(0xE2, 0x63, 0x14),
+				});
 			feed->setClickedCallback([=] {
 				Exd::ShowChannelFeed(controller);
 			});
@@ -882,7 +925,11 @@ void MainMenu::setupMenu() {
 		}
 		addAction(
 			tr::lng_exd_plugins(),
-			{ &st::exdIconPlugins }
+			{
+				.icon = &st::exdIconPlugins,
+				.m3ColorTop = QColor(0x55, 0xCA, 0x47),
+				.m3ColorBottom = QColor(0x27, 0xB4, 0x34),
+			}
 		)->setClickedCallback([=] {
 			Exd::Plugins::ShowPluginsWindow(controller);
 		});
@@ -890,7 +937,11 @@ void MainMenu::setupMenu() {
 		const auto session = &controller->session();
 		addBadgedAction(
 			tr::lng_wallet_menu(),
-			{ &st::walletMenuIcon },
+			{
+				.icon = &st::walletMenuIcon,
+				.m3ColorTop = QColor(0x1B, 0xA4, 0xED),
+				.m3ColorBottom = QColor(0x14, 0x88, 0xE1),
+			},
 			session->appConfig().value(
 			) | rpl::map([=] {
 				return session->appConfig().walletAvailable();
@@ -915,7 +966,11 @@ void MainMenu::setupMenu() {
 		};
 		const auto news = addBadgedAction(
 			tr::lng_menu_news(),
-			{ &st::menuIconNews },
+			{
+				.icon = &st::menuIconNews,
+				.m3ColorTop = QColor(0x32, 0xC0, 0xCE),
+				.m3ColorBottom = QColor(0x1D, 0x9C, 0xC6),
+			},
 			Api::NewsAvailableValue(session),
 			QDate(2026, 12, 3));
 		news->setClickedCallback([=] {
@@ -935,13 +990,21 @@ void MainMenu::setupMenu() {
 	} else {
 		addAction(
 			tr::lng_profile_add_contact(),
-			{ &st::menuIconProfile }
+			{
+				.icon = &st::menuIconProfile,
+				.m3ColorTop = QColor(0x1C, 0xA5, 0xED),
+				.m3ColorBottom = QColor(0x14, 0x88, 0xE1),
+			}
 		)->setClickedCallback([=] {
 			controller->showAddContact();
 		});
 		addAction(
 			rpl::single(u"Fix chats order"_q),
-			{ &st::menuIconPin }
+			{
+				.icon = &st::menuIconPin,
+				.m3ColorTop = QColor(0xF0, 0x9F, 0x1B),
+				.m3ColorBottom = QColor(0xE1, 0x8A, 0x11),
+			}
 		)->toggleOn(rpl::single(
 			_controller->session().settings().supportFixChatsOrder()
 		))->toggledChanges(
@@ -951,14 +1014,22 @@ void MainMenu::setupMenu() {
 		}, _menu->lifetime());
 		addAction(
 			rpl::single(u"Reload templates"_q),
-			{ &st::menuIconRestore }
+			{
+				.icon = &st::menuIconRestore,
+				.m3ColorTop = QColor(0x4F, 0x85, 0xF6),
+				.m3ColorBottom = QColor(0x35, 0x68, 0xE8),
+			}
 		)->setClickedCallback([=] {
 			_controller->session().supportTemplates().reload();
 		});
 	}
 	addAction(
 		tr::lng_menu_settings(),
-		{ &st::menuIconSettings }
+		{
+			.icon = &st::menuIconSettings,
+			.m3ColorTop = QColor(0x86, 0x99, 0xAA),
+			.m3ColorBottom = QColor(0x6E, 0x83, 0x97),
+		}
 	)->setClickedCallback([=] {
 		controller->showSettings();
 	});
@@ -966,7 +1037,11 @@ void MainMenu::setupMenu() {
 
 	const auto streamer = addAction(
 		tr::lng_exd_streamer_mode(),
-		{ &st::menuIconUserHide });
+		{
+			.icon = &st::menuIconUserHide,
+			.m3ColorTop = QColor(0x99, 0x3C, 0x38),
+			.m3ColorBottom = QColor(0x99, 0x3C, 0x38),
+		});
 	streamer->toggleOn(
 		Exd::Config::Instance().boolChanges(u"streamer_mode"_q)
 	)->toggledChanges(
@@ -986,7 +1061,11 @@ void MainMenu::setupMenu() {
 	if (Exd::Bool(u"ayu_features"_q)) {
 		addAction(
 			tr::lng_exd_ayu_ghost_mode(),
-			{ &st::menuIconStealth }
+			{
+				.icon = &st::menuIconStealth,
+				.m3ColorTop = QColor(0xC4, 0x6E, 0xF4),
+				.m3ColorBottom = QColor(0x9F, 0x55, 0xDF),
+			}
 		)->toggleOn(
 			Exd::GhostActiveValue()
 		)->toggledChanges(
@@ -1001,14 +1080,22 @@ void MainMenu::setupMenu() {
 	Exd::Plugins::AddDrawerMenuItems([&](QString text, Fn<void()> handler) {
 		const auto button = addAction(
 			rpl::single(std::move(text)),
-			{ &st::menuIconBotCommands });
+			{
+				.icon = &st::menuIconBotCommands,
+				.m3ColorTop = QColor(0x32, 0xC0, 0xCE),
+				.m3ColorBottom = QColor(0x1D, 0x9C, 0xC6),
+			});
 		button->setClickedCallback(std::move(handler));
 		button->setProperty("exd_plugin_item", true);
 	});
 
 	_nightThemeToggle = addAction(
 		tr::lng_menu_night_mode(),
-		{ &st::menuIconNightMode }
+		{
+			.icon = &st::menuIconNightMode,
+			.m3ColorTop = QColor(0x4F, 0x85, 0xF6),
+			.m3ColorBottom = QColor(0x35, 0x68, 0xE8),
+		}
 	)->toggleOn(_nightThemeSwitches.events_starting_with(
 		Window::Theme::IsNightMode()
 	));

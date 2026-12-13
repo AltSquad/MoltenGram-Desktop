@@ -32,6 +32,7 @@
 #include <QtGui/QPainterPath>
 #include <QtGui/QRegion>
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
@@ -62,7 +63,6 @@
 #include "boxes/translate_box.h"
 #include "data/data_user.h"
 #include "ui/wrap/slide_wrap.h"
-#include "exd/exd_config.h"
 #include "base/timer.h"
 #include "settings.h"
 #include "core/click_handler_types.h"
@@ -1882,12 +1882,21 @@ void PaintCardBackground(not_null<Ui::RpWidget*> card) {
 	card->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(card);
 		auto hq = PainterHighQualityEnabler(p);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::windowBgOver);
-		p.drawRoundedRect(
-			card->rect(),
-			st::exdInstallCardRadius,
-			st::exdInstallCardRadius);
+		if (Exd::Md3::Enabled()) {
+			const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+			Exd::Md3::PaintSquircle(
+				p,
+				QRectF(card->rect()),
+				tokens.surfaceContainerLow,
+				Exd::Md3::ShapeRadius(Exd::Md3::ShapeScale::Large));
+		} else {
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::windowBgOver);
+			p.drawRoundedRect(
+				card->rect(),
+				st::exdInstallCardRadius,
+				st::exdInstallCardRadius);
+		}
 	}, card->lifetime());
 }
 
@@ -2238,6 +2247,15 @@ void ShowThreatsBox(
 		box->setStyle(st::exdInstallBox);
 		box->setWidth(st::exdInstallWidth);
 		box->setNoContentMargin(true);
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			QFileInfo(path).fileName(),
+			tr::lng_exd_threats_section_danger(tr::now)
+				+ u" / "_q
+				+ tr::lng_exd_threats_section_attention(tr::now),
+			&st::exdInstallShield,
+			QString::number(threats.size()));
 		const auto sections = std::array{
 			std::pair{ ThreatLevel::Danger, tr::lng_exd_threats_section_danger(tr::now) },
 			std::pair{ ThreatLevel::Attention, tr::lng_exd_threats_section_attention(tr::now) },
@@ -2253,20 +2271,8 @@ void ShowThreatsBox(
 			if (list.empty()) {
 				continue;
 			}
-			box->addRow(
-				object_ptr<Ui::FlatLabel>(
-					box,
-					title,
-					st::exdThreatSectionTitle),
-				st::exdThreatSectionPadding);
-			const auto card = box->addRow(
-				object_ptr<Ui::VerticalLayout>(box),
-				style::margins(
-					st::exdInstallCardMargin.left(),
-					0,
-					st::exdInstallCardMargin.right(),
-					0));
-			PaintCardBackground(card);
+			Exd::Md3::AddSectionLabel(content, title);
+			const auto card = Exd::Md3::AddCard(content);
 			for (const auto &threat : list) {
 				const auto data = locations.value(threat.key).toObject();
 				const auto expandable = !data.value(u"lines"_q)
@@ -3695,12 +3701,22 @@ void ShowSourceBox(
 		}).toString();
 	}
 	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(rpl::single(QFileInfo(path).fileName()));
+		const auto fileName = QFileInfo(path).fileName();
+		box->setTitle(rpl::single(fileName));
 		box->setWidth(st::boxWideWidth * 3 / 2);
 		box->setMaxHeight(st::boxWideWidth * 2);
-		const auto label = box->addRow(
-			object_ptr<Ui::FlatLabel>(box, st::exdSourceText),
-			st::boxRowPadding);
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			fileName,
+			path,
+			&st::exdIconPlugins,
+			u"PY"_q);
+		const auto codeCard = Exd::Md3::AddCard(content, 8);
+		const auto label = codeCard->add(
+			object_ptr<Ui::FlatLabel>(codeCard, st::exdSourceText),
+			style::margins(style::ConvertScale(14), style::ConvertScale(6), style::ConvertScale(14), style::ConvertScale(6)));
 		if (source.isEmpty()) {
 			label->setText(tr::lng_exd_plugin_code_empty(tr::now));
 		} else {
@@ -3967,45 +3983,60 @@ void ShowBoxInPluginsWindow(
 
 void ShowGuardLevelBox(not_null<Window::SessionController*> controller) {
 	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
-		const auto current = Exd::Int(u"plugins_guard_level"_q);
-		SingleChoiceBox(box, {
-			.title = tr::lng_exd_guard_level_title(),
-			.options = {
-				tr::lng_exd_guard_level_max(tr::now),
-				tr::lng_exd_guard_level_standard(tr::now),
-				tr::lng_exd_guard_level_optimal(tr::now),
-			},
-			.initialSelection = std::clamp(current, 0, 2),
-			.callback = [=](int index) {
-				if (index <= Exd::Int(u"plugins_guard_level"_q)) {
-					Exd::Config::Instance().setInt(
-						u"plugins_guard_level"_q,
-						index);
-					return;
-				}
-				crl::on_main(controller, [=] {
-					ShowGuardLevelConfirm(controller, index);
-				});
-			},
-		});
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				rpl::single(tr::lng_exd_guard_level_max(tr::now)
-					+ u": "_q
-					+ tr::lng_exd_guard_level_max_about(tr::now)
-					+ u"\n"_q
-					+ tr::lng_exd_guard_level_standard(tr::now)
-					+ u": "_q
-					+ tr::lng_exd_guard_level_standard_about(tr::now)
-					+ u"\n"_q
-					+ tr::lng_exd_guard_level_optimal(tr::now)
-					+ u": "_q
-					+ tr::lng_exd_guard_level_optimal_about(tr::now)
-					+ u"\n\n"_q
-					+ tr::lng_exd_guard_level_about(tr::now)),
-				st::exdAbout),
-			st::boxRowPadding);
+		const auto current = std::clamp(Exd::Int(u"plugins_guard_level"_q), 0, 2);
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(tr::lng_exd_guard_level_title());
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			tr::lng_exd_guard_level_title(tr::now),
+			tr::lng_exd_guard_level_about(tr::now),
+			&st::exdInstallShield);
+
+		const auto levelsCard = Exd::Md3::AddCard(content);
+		struct LevelOption {
+			int index;
+			QString title;
+			QString about;
+		};
+		const auto options = std::array<LevelOption, 3>{{
+			{ 0, tr::lng_exd_guard_level_max(tr::now), tr::lng_exd_guard_level_max_about(tr::now) },
+			{ 1, tr::lng_exd_guard_level_standard(tr::now), tr::lng_exd_guard_level_standard_about(tr::now) },
+			{ 2, tr::lng_exd_guard_level_optimal(tr::now), tr::lng_exd_guard_level_optimal_about(tr::now) },
+		}};
+		const auto weakController = base::make_weak(controller);
+		for (const auto &opt : options) {
+			const auto isActive = (current == opt.index);
+			Exd::Md3::AddCardRow(
+				levelsCard,
+				opt.title,
+				opt.about,
+				[=] {
+					const auto index = opt.index;
+					if (index <= Exd::Int(u"plugins_guard_level"_q)) {
+						Exd::Config::Instance().setInt(
+							u"plugins_guard_level"_q,
+							index);
+						box->closeBox();
+						return;
+					}
+					box->closeBox();
+					if (const auto strong = weakController.get()) {
+						crl::on_main(strong, [=] {
+							ShowGuardLevelConfirm(strong, index);
+						});
+					}
+				},
+				isActive ? u"ON"_q : QString(),
+				QColor(),
+				QColor(),
+				isActive);
+		}
+
+		Ui::AddSkip(content, style::ConvertScale(8));
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
 
@@ -4991,12 +5022,9 @@ void OpenPortBox(
 				+ (info.model.isEmpty() ? QString() : (u" / "_q + info.model)),
 			st::exdInstallPuzzle,
 			[] { return st::windowActiveTextFg->c; });
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_port_title(),
-				st::exdThreatSectionTitle),
-			st::exdThreatSectionPadding);
+		Exd::Md3::AddSectionLabel(
+			box->verticalLayout(),
+			tr::lng_exd_port_title(tr::now));
 		const auto card = AddCard(box);
 		Ui::AddSkip(card, 6);
 		const auto views = std::make_shared<PortStepsView>();
@@ -5213,12 +5241,9 @@ void ShowPortSetupBox(
 			st::exdInstallTranslate,
 			[] { return st::windowActiveTextFg->c; });
 
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_port_setup_plan(),
-				st::exdThreatSectionTitle),
-			st::exdThreatSectionPadding);
+		Exd::Md3::AddSectionLabel(
+			box->verticalLayout(),
+			tr::lng_exd_port_setup_plan(tr::now));
 		const auto plan = AddCard(box);
 		Ui::AddSkip(plan, 6);
 		const auto hints = prepared.value(u"hints"_q).toArray();
@@ -5255,12 +5280,9 @@ void ShowPortSetupBox(
 			lines);
 		Ui::AddSkip(plan, 8);
 
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_port_setup_service(),
-				st::exdThreatSectionTitle),
-			st::exdThreatSectionPadding);
+		Exd::Md3::AddSectionLabel(
+			box->verticalLayout(),
+			tr::lng_exd_port_setup_service(tr::now));
 		const auto service = AddCard(box);
 		const auto provider = std::make_shared<rpl::variable<int>>(
 			std::max(Int(u"port_llm_provider"_q), 0));
@@ -5851,7 +5873,9 @@ struct PwTag {
 		});
 	}
 	if (entry.desktop) {
-		auto fg = QColor(0x5f, 0xbf, 0x7f);
+		auto fg = Exd::Md3::EnsureWcagAaBody(
+			QColor(0x5f, 0xbf, 0x7f),
+			st::windowBg->c);
 		auto bg = fg;
 		bg.setAlphaF(0.16);
 		result.push_back({ tr::lng_exd_pw_tag_desktop(tr::now), fg, bg });
@@ -5860,7 +5884,9 @@ struct PwTag {
 		result.push_back({ tr::lng_exd_pw_tag_ported(tr::now), sub, neutral });
 	}
 	if (entry.partial) {
-		auto fg = QColor(0xe0, 0xa8, 0x4a);
+		auto fg = Exd::Md3::EnsureWcagAaBody(
+			QColor(0xe0, 0xa8, 0x4a),
+			st::windowBg->c);
 		auto bg = fg;
 		bg.setAlphaF(0.16);
 		result.push_back({ tr::lng_exd_pw_tag_partial(tr::now), fg, bg });
@@ -6539,11 +6565,11 @@ void KpmFetch(
 		return;
 	}
 	const auto url = urls.takeFirst();
-	auto request = QNetworkRequest(QUrl(url));
+	auto request = QNetworkRequest{ QUrl(url) };
 	request.setRawHeader("User-Agent", "Mozilla/5.0");
 	request.setTransferTimeout(15000);
 	const auto reply = manager->get(request);
-	QObject::connect(reply, &QNetworkReply::finished, [=] {
+	QObject::connect(reply, &QNetworkReply::finished, reply, [=] {
 		reply->deleteLater();
 		const auto status = reply->attribute(
 			QNetworkRequest::HttpStatusCodeAttribute).toInt();

@@ -2,7 +2,9 @@
 #include "exd/exd_plugin_porter.h"
 
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "base/unixtime.h"
+#include "base/weak_ptr.h"
 #include "exd/exd_ai_chat_section.h"
 #include "exd/molten_ai_extras.h"
 #include "exd/molten_vosk.h"
@@ -17,14 +19,18 @@
 #include "ui/widgets/scroll_area.h"
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
+#include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QPointer>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
+#include <QtNetwork/QHttpMultiPart>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
@@ -93,12 +99,85 @@ State &Chat() {
 }
 
 [[nodiscard]] QString RolePrompt() {
+	const auto custom = String(u"ai_chat_system_prompt"_q).trimmed();
+	if (!custom.isEmpty()) {
+		return custom;
+	}
 	switch (Int(u"ai_chat_role"_q)) {
 	case 1: return u"You are a translator. Translate the user's text into Russian if it is in another language, otherwise into English. Reply with the translation only."_q;
 	case 2: return u"You are an editor. Fix spelling, grammar and style of the user's text and reply with the corrected text only."_q;
 	case 3: return u"You summarize the user's text in a few short sentences."_q;
 	}
 	return u"You are a helpful assistant."_q;
+}
+
+[[nodiscard]] int ReasoningEffortLevel() {
+	return std::clamp(Int(u"ai_chat_reasoning_effort"_q), 0, 3);
+}
+
+[[nodiscard]] QString WhisperApiKey() {
+	const auto llmKey = String(u"ai_chat_llm_key"_q).trimmed();
+	if (!llmKey.isEmpty()) {
+		return llmKey;
+	}
+	return String(u"ai_chat_key"_q).trimmed();
+}
+
+void TranscribeWhisper(
+		const QString &endpoint,
+		const QString &model,
+		const QString &apiKey,
+		const QByteArray &data,
+		const QString &mime,
+		Fn<void(QString text, bool ok)> done) {
+	auto &chat = Chat();
+	if (!chat.manager) {
+		chat.manager = new QNetworkAccessManager(qApp);
+	}
+	auto multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+	const auto filename = mime.contains(u"mp4"_q, Qt::CaseInsensitive)
+		? u"video.mp4"_q
+		: u"voice.ogg"_q;
+	QHttpPart filePart;
+	filePart.setHeader(
+		QNetworkRequest::ContentTypeHeader,
+		mime.isEmpty() ? u"audio/ogg"_q : mime);
+	filePart.setHeader(
+		QNetworkRequest::ContentDispositionHeader,
+		u"form-data; name=\"file\"; filename=\"%1\""_q.arg(filename));
+	filePart.setBody(data);
+	multiPart->append(filePart);
+
+	QHttpPart modelPart;
+	modelPart.setHeader(
+		QNetworkRequest::ContentDispositionHeader,
+		u"form-data; name=\"model\""_q);
+	modelPart.setBody(model.toUtf8());
+	multiPart->append(modelPart);
+
+	QHttpPart formatPart;
+	formatPart.setHeader(
+		QNetworkRequest::ContentDispositionHeader,
+		u"form-data; name=\"response_format\""_q);
+	formatPart.setBody("json");
+	multiPart->append(formatPart);
+
+	QNetworkRequest request{ QUrl(endpoint) };
+	request.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
+	const auto reply = chat.manager->post(request, multiPart);
+	multiPart->setParent(reply);
+	QObject::connect(reply, &QNetworkReply::finished, [=] {
+		reply->deleteLater();
+		const auto bytes = reply->readAll();
+		const auto object = QJsonDocument::fromJson(bytes).object();
+		const auto text = object.value(u"text"_q).toString().trimmed();
+		if (!text.isEmpty()) {
+			done(text, true);
+		} else {
+			const auto error = ErrorFrom(bytes);
+			done(error.isEmpty() ? reply->errorString() : error, false);
+		}
+	});
 }
 
 [[nodiscard]] int HistoryLimit() {
@@ -172,18 +251,33 @@ void Request(
 		});
 	}
 	const auto streaming = Bool(u"ai_chat_streaming"_q);
-	auto request = QNetworkRequest(QUrl(
+	const auto requestUrl = QString(
 		u"https://generativelanguage.googleapis.com/v1beta/models/"_q
 		+ ModelName()
 		+ (streaming
 			? u":streamGenerateContent?alt=sse"_q
-			: u":generateContent"_q)));
+			: u":generateContent"_q));
+	QNetworkRequest request{ QUrl(requestUrl) };
 	request.setHeader(
 		QNetworkRequest::ContentTypeHeader,
 		u"application/json"_q);
 	request.setRawHeader(
 		"x-goog-api-key",
 		String(u"ai_chat_key"_q).trimmed().toUtf8());
+	auto generationConfig = QJsonObject{
+		{ u"temperature"_q, Int(u"ai_chat_temperature"_q) / 10. },
+	};
+	const auto effort = ReasoningEffortLevel();
+	if (effort > 0) {
+		const auto budget = (effort == 1)
+			? 1024
+			: (effort == 2)
+			? 4096
+			: 16384;
+		generationConfig.insert(u"thinkingConfig"_q, QJsonObject{
+			{ u"thinkingBudget"_q, budget },
+		});
+	}
 	const auto body = QJsonDocument(QJsonObject{
 		{ u"contents"_q, contents },
 		{ u"systemInstruction"_q, QJsonObject{
@@ -191,9 +285,7 @@ void Request(
 				{ u"text"_q, RolePrompt() },
 			} } },
 		} },
-		{ u"generationConfig"_q, QJsonObject{
-			{ u"temperature"_q, Int(u"ai_chat_temperature"_q) / 10. },
-		} },
+		{ u"generationConfig"_q, generationConfig },
 	}).toJson(QJsonDocument::Compact);
 	const auto reply = chat.manager->post(request, body);
 	if (streaming) {
@@ -323,21 +415,137 @@ void LoadHistory() {
 
 void ShowKeyBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 		box->setTitle(tr::lng_exd_ai_key());
-		box->addRow(object_ptr<Ui::FlatLabel>(
-			box,
-			tr::lng_exd_ai_key_about(),
-			st::boxLabel));
-		const auto field = box->addRow(object_ptr<Ui::InputField>(
-			box,
-			st::defaultInputField,
-			tr::lng_exd_ai_key(),
-			String(u"ai_chat_key"_q)));
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+		const auto content = box->verticalLayout();
+
+		Exd::Md3::AddHeroHeader(
+			content,
+			tr::lng_exd_ai_key(tr::now),
+			tr::lng_exd_ai_key_about(tr::now),
+			&st::menuIconLock,
+			u"AI"_q);
+
+		Exd::Md3::AddSectionLabel(content, tr::lng_exd_ai_key(tr::now));
+		const auto keyCard = Exd::Md3::AddCard(content, 8);
+		const auto field = keyCard->add(
+			object_ptr<Ui::InputField>(
+				keyCard,
+				st::defaultInputField,
+				tr::lng_exd_ai_key(),
+				String(u"ai_chat_key"_q)),
+			style::margins(
+				style::ConvertScale(16),
+				style::ConvertScale(4),
+				style::ConvertScale(16),
+				style::ConvertScale(8)));
+
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu
+				? u"\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0439 \u043F\u0440\u043E\u043C\u043F\u0442 \u0438 \u0440\u0430\u0441\u0441\u0443\u0436\u0434\u0435\u043D\u0438\u044F"_q
+				: u"System Prompt & Reasoning"_q);
+		const auto promptCard = Exd::Md3::AddCard(content, 8);
+		const auto promptField = promptCard->add(
+			object_ptr<Ui::InputField>(
+				promptCard,
+				st::defaultInputField,
+				Ui::InputField::Mode::MultiLine,
+				rpl::single(isRu
+					? u"\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0439 \u043F\u0440\u043E\u043C\u043F\u0442 (\u043F\u0443\u0441\u0442\u043E = \u043F\u043E \u0440\u043E\u043B\u0438)"_q
+					: u"Custom system prompt (empty = use role preset)"_q),
+				String(u"ai_chat_system_prompt"_q)),
+			style::margins(
+				style::ConvertScale(16),
+				style::ConvertScale(4),
+				style::ConvertScale(16),
+				style::ConvertScale(8)));
+
+		const auto effortName = [=](int level) -> QString {
+			if (isRu) {
+				switch (level) {
+				case 1: return u"\u041D\u0438\u0437\u043A\u0438\u0439"_q;
+				case 2: return u"\u0421\u0440\u0435\u0434\u043D\u0438\u0439"_q;
+				case 3: return u"\u0412\u044B\u0441\u043E\u043A\u0438\u0439"_q;
+				default: return u"\u0410\u0432\u0442\u043E"_q;
+				}
+			}
+			switch (level) {
+			case 1: return u"Low"_q;
+			case 2: return u"Medium"_q;
+			case 3: return u"High"_q;
+			default: return u"Auto"_q;
+			}
+		};
+		const auto sttName = [=](int provider) -> QString {
+			switch (provider) {
+			case 1: return u"Gemini"_q;
+			case 2: return u"Groq Whisper"_q;
+			case 3: return u"OpenAI Whisper"_q;
+			default: return u"Telegram"_q;
+			}
+		};
+		const auto controlsWrap = promptCard->add(
+			object_ptr<Ui::VerticalLayout>(promptCard));
+		const auto weakControls = QPointer<Ui::VerticalLayout>(controlsWrap);
+		const auto weakBox = base::make_weak(box.get());
+		const auto rebuildControls = box->lifetime().make_state<Fn<void()>>();
+		*rebuildControls = [=] {
+			if (!weakControls || !weakBox) {
+				return;
+			}
+			weakControls->clear();
+			const auto curEffort = ReasoningEffortLevel();
+			Exd::Md3::AddCardRow(
+				weakControls,
+				isRu
+					? u"\u0413\u043B\u0443\u0431\u0438\u043D\u0430 \u0440\u0430\u0441\u0441\u0443\u0436\u0434\u0435\u043D\u0438\u0439"_q
+					: u"Reasoning Effort"_q,
+				isRu
+					? u"\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u0431\u044E\u0434\u0436\u0435\u0442\u0430 \u0440\u0430\u0437\u043C\u044B\u0448\u043B\u0435\u043D\u0438\u0439"_q
+					: u"Click to cycle thinking budget level"_q,
+				[=] {
+					Config::Instance().setInt(
+						u"ai_chat_reasoning_effort"_q,
+						(ReasoningEffortLevel() + 1) % 4);
+					if (weakBox && *rebuildControls) {
+						(*rebuildControls)();
+					}
+				},
+				effortName(curEffort));
+			const auto curStt = std::clamp(Int(u"transcribe_provider"_q), 0, 3);
+			Exd::Md3::AddCardRow(
+				weakControls,
+				isRu
+					? u"\u041F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440 \u0440\u0430\u0441\u0448\u0438\u0444\u0440\u043E\u0432\u043A\u0438 \u0433\u043E\u043B\u043E\u0441\u0430"_q
+					: u"Voice Transcription Provider"_q,
+				isRu
+					? u"Telegram, Gemini, Groq Whisper \u0438\u043B\u0438 OpenAI Whisper"_q
+					: u"Telegram, Gemini, Groq Whisper or OpenAI Whisper"_q,
+				[=] {
+					Config::Instance().setInt(
+						u"transcribe_provider"_q,
+						(std::clamp(Int(u"transcribe_provider"_q), 0, 3) + 1) % 4);
+					if (weakBox && *rebuildControls) {
+						(*rebuildControls)();
+					}
+				},
+				sttName(curStt));
+			weakControls->resizeToWidth(weakBox->width());
+		};
+		(*rebuildControls)();
+
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->setFocusCallback([=] { field->setFocusFast(); });
 		box->addButton(tr::lng_settings_save(), [=] {
 			Config::Instance().setString(
 				u"ai_chat_key"_q,
 				field->getLastText().trimmed());
+			Config::Instance().setString(
+				u"ai_chat_system_prompt"_q,
+				promptField->getLastText().trimmed());
 			box->closeBox();
 		});
 		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
@@ -348,8 +556,13 @@ bool CanTranscribe() {
 	if (Exd::Vosk::CanTranscribeOffline()) {
 		return true;
 	}
-	return (Int(u"transcribe_provider"_q) == 1)
-		&& !String(u"ai_chat_key"_q).trimmed().isEmpty();
+	const auto provider = Int(u"transcribe_provider"_q);
+	if (provider == 1) {
+		return !String(u"ai_chat_key"_q).trimmed().isEmpty();
+	} else if (provider == 2 || provider == 3) {
+		return !WhisperApiKey().isEmpty();
+	}
+	return false;
 }
 
 void Transcribe(
@@ -360,14 +573,35 @@ void Transcribe(
 		Exd::Vosk::TranscribeAudioBytes(data, std::move(done));
 		return;
 	}
+	const auto provider = Int(u"transcribe_provider"_q);
+	if (provider == 2) {
+		TranscribeWhisper(
+			u"https://api.groq.com/openai/v1/audio/transcriptions"_q,
+			u"whisper-large-v3-turbo"_q,
+			WhisperApiKey(),
+			data,
+			mime,
+			std::move(done));
+		return;
+	} else if (provider == 3) {
+		TranscribeWhisper(
+			u"https://api.openai.com/v1/audio/transcriptions"_q,
+			u"whisper-1"_q,
+			WhisperApiKey(),
+			data,
+			mime,
+			std::move(done));
+		return;
+	}
 	auto &chat = Chat();
 	if (!chat.manager) {
 		chat.manager = new QNetworkAccessManager(qApp);
 	}
-	auto request = QNetworkRequest(QUrl(
+	const auto requestUrl = QString(
 		u"https://generativelanguage.googleapis.com/v1beta/models/"_q
 		+ ModelName()
-		+ u":generateContent"_q));
+		+ u":generateContent"_q);
+	QNetworkRequest request{ QUrl(requestUrl) };
 	request.setHeader(
 		QNetworkRequest::ContentTypeHeader,
 		u"application/json"_q);

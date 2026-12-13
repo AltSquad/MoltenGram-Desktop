@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -14,24 +14,40 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 
 #include "base/weak_ptr.h"
+#include "exd/exd_ai_chat_section.h"
 #include "exd/exd_config.h"
+#include "exd/exd_feed.h"
+#include "exd/exd_full_player.h"
 #include "exd/exd_md3.h"
+#include "exd/exd_plugins_ui.h"
+#include "exd/exd_streamer.h"
 #include "exd/molten_ai_extras.h"
+#include "exd/molten_avatar_shapes.h"
 #include "exd/molten_backup.h"
 #include "exd/molten_badge_3d.h"
+#include "exd/molten_bot_sync.h"
+#include "exd/molten_chat_extras.h"
 #include "exd/molten_custom_commands.h"
+#include "exd/molten_device_spoof.h"
+#include "exd/molten_fab.h"
 #include "exd/molten_icon_packs.h"
 #include "exd/molten_inline_math.h"
+#include "exd/molten_nowplaying.h"
 #include "exd/molten_pillstack.h"
+#include "exd/molten_playlists.h"
 #include "exd/molten_plugin_store.h"
+#include "exd/molten_songrec.h"
 #include "exd/molten_tor.h"
+#include "exd/molten_voice_changer.h"
 #include "exd/molten_vosk.h"
 #include "lang/lang_keys.h"
+#include "settings/sections/settings_exd.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
 #include "ui/abstract_button.h"
 #include "ui/layers/generic_box.h"
+#include "ui/style/style_core_font.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
@@ -64,32 +80,88 @@ void AddConfigToggle(
 void OpenIndexedSetting(
 		not_null<Window::SessionController*> controller,
 		const QString &id) {
-	if (id == u"inline_math"_q) {
-		Exd::InlineMath::ShowSettingsBox(controller);
-	} else if (id == u"plugin_store"_q) {
-		Exd::PluginStore::ShowStoreBox(controller);
+	if (id == u"ui_style_preset"_q) {
+		Exd::Md3::ShowUiStylePresetBox(controller);
+	} else if (id == u"md3_settings"_q) {
+		Exd::Md3::ShowSettingsBox(controller);
+	} else if (id == u"monet"_q) {
+		Exd::Md3::ShowMonetColorBox(controller);
+	} else if (id == u"liquid_glass"_q) {
+		Exd::Md3::ShowLiquidGlassBox(controller);
+	} else if (id == u"controls_style"_q) {
+		Exd::Md3::ShowControlsStyleBox(controller);
+	} else if (id == u"avatar_shapes"_q) {
+		Exd::AvatarShapes::ShowSettingsBox(controller);
+	} else if (id == u"glass_bubbles"_q) {
+		Exd::GlassBubbles::ShowSettingsBox(controller);
+	} else if (id == u"chip_folders"_q) {
+		Exd::Md3::ShowChipFoldersBox(controller);
+	} else if (id == u"fab"_q) {
+		Exd::Fab::ShowSettingsBox(controller);
+	} else if (id == u"pillstack"_q) {
+		Exd::PillStack::ShowSettingsBox(controller);
+	} else if (id == u"custom_pills"_q) {
+		Exd::PillStack::ShowCustomPillsBox(controller);
+	} else if (id == u"voice_changer"_q) {
+		Exd::VoiceChanger::ShowSettingsBox(controller);
+	} else if (id == u"device_spoof"_q) {
+		Exd::DeviceSpoof::ShowSettingsBox(controller);
+	} else if (id == u"now_playing"_q) {
+		Exd::NowPlaying::ShowSettingsBox(controller);
+	} else if (id == u"songrec"_q) {
+		Exd::SongRec::ShowSettingsBox(controller);
+	} else if (id == u"playlists"_q) {
+		Exd::Playlists::ShowPlaylistsBox(controller);
+	} else if (id == u"full_player"_q) {
+		Exd::FullPlayer::ShowSettingsBox(controller);
+	} else if (id == u"bookmarks"_q) {
+		Exd::ChatExtras::ShowBookmarksBox(controller);
+	} else if (id == u"local_names"_q) {
+		Exd::ChatExtras::ShowLocalNamesManagerBox(controller);
+	} else if (id == u"regex_filters"_q) {
+		Exd::ChatExtras::ShowRegexFiltersBox(controller);
+	} else if (id == u"chat_extras"_q) {
+		Exd::ChatExtras::ShowSettingsBox(controller);
+	} else if (id == u"ghost_mode"_q) {
+		controller->showSettings(Settings::ExdPrivacyId());
+	} else if (id == u"streamer_mode"_q) {
+		Exd::Streamer::ShowSettings(controller);
+	} else if (id == u"tor"_q) {
+		Exd::Tor::ShowSettingsBox(controller);
 	} else if (id == u"backup"_q) {
 		Exd::MoltenBackup::ShowBackupBox(controller);
+	} else if (id == u"plugins"_q) {
+		Exd::Plugins::ShowPluginsWindow(controller);
+	} else if (id == u"plugin_store"_q) {
+		Exd::PluginStore::ShowStoreBox(controller);
+	} else if (id == u"ai_chat"_q) {
+		Exd::ShowAiChatSection(controller);
 	} else if (id == u"ai_catalog"_q) {
 		Exd::AiExtras::ShowAiCatalogBox(controller);
+	} else if (id == u"icon_packs"_q) {
+		Exd::IconPacks::ShowIconPacksBox(controller);
+	} else if (id == u"builtin_icon_packs"_q) {
+		Exd::Md3::ShowIconPacksBox(controller);
+	} else if (id == u"custom_font"_q) {
+		ShowCustomFontBox(controller);
+	} else if (id == u"profile_styling"_q) {
+		Exd::MoltenBotSync::ShowProfileStylingBox(controller);
+	} else if (id == u"channel_feed"_q) {
+		Exd::ShowFeedSettings(controller);
+	} else if (id == u"inline_math"_q) {
+		Exd::InlineMath::ShowSettingsBox(controller);
+	} else if (id == u"custom_commands"_q) {
+		Exd::MoltenCommands::ShowSettingsBox(controller);
+	} else if (id == u"vosk"_q) {
+		Exd::Vosk::ShowSettingsBox(controller);
+	} else if (id == u"badge_3d"_q) {
+		Exd::Badge3D::ShowBadgeSheet(controller, u"MoltenGram"_q, 1);
 	} else if (id == u"hide_elements"_q) {
 		ShowHideElementsBox(controller);
 	} else if (id == u"menus_buttons"_q) {
 		ShowMenusButtonsBox(controller);
 	} else if (id == u"whats_new"_q) {
 		ShowWhatsNewBox(controller);
-	} else if (id == u"badge_3d"_q) {
-		Exd::Badge3D::ShowBadgeSheet(controller, u"MoltenGram"_q, 1);
-	} else if (id == u"icon_packs"_q) {
-		Exd::IconPacks::ShowIconPacksBox(controller);
-	} else if (id == u"vosk"_q) {
-		Exd::Vosk::ShowSettingsBox(controller);
-	} else if (id == u"tor"_q) {
-		Exd::Tor::ShowSettingsBox(controller);
-	} else if (id == u"pillstack"_q) {
-		Exd::PillStack::ShowSettingsBox(controller);
-	} else if (id == u"custom_commands"_q) {
-		Exd::MoltenCommands::ShowSettingsBox(controller);
 	}
 }
 
@@ -97,19 +169,47 @@ void OpenIndexedSetting(
 
 std::vector<SettingIndexEntry> SettingsIndex() {
 	return {
-		{ u"inline_math"_q, u"Inline Math & Converters"_q, u"Инлайн-вычисления"_q, u"math calc currency unit timezone ="_q, true },
+		{ u"ui_style_preset"_q, u"UI Style Preset"_q, u"Пресет стиля интерфейса"_q, u"preset style md3 expressive liquid glass classic default telegram"_q, true },
+		{ u"md3_settings"_q, u"Material Design 3"_q, u"Material Design 3"_q, u"md3 material expressive switches sliders m3 list items"_q, false },
+		{ u"monet"_q, u"Monet Dynamic Colors"_q, u"Динамические цвета Monet"_q, u"monet palette theme accent amoled contrast color"_q, true },
+		{ u"liquid_glass"_q, u"Liquid Glass"_q, u"Liquid Glass (стекло)"_q, u"glass blur opacity refraction rim frosted"_q, true },
+		{ u"controls_style"_q, u"Switches, Sliders & Dividers"_q, u"Стиль переключателей и слайдеров"_q, u"switches sliders dividers controls seekbar"_q, false },
+		{ u"avatar_shapes"_q, u"MD3 Avatar Shapes"_q, u"Формы аватаров MD3"_q, u"avatar shapes squircle clover circle peer"_q, true },
+		{ u"glass_bubbles"_q, u"Glass Message Bubbles"_q, u"Стеклянные пузыри сообщений"_q, u"glass bubbles messages frosted blur"_q, false },
+		{ u"chip_folders"_q, u"Chip Folders"_q, u"Папки-чипы"_q, u"folders chips tabs sidebar startup"_q, false },
+		{ u"fab"_q, u"Floating Action Button (FAB)"_q, u"Плавающая кнопка (FAB)"_q, u"fab speed dial action button shape"_q, true },
+		{ u"pillstack"_q, u"PillStack Status Bar"_q, u"Панель статуса PillStack"_q, u"pillstack ping speed ram weather rates btc"_q, false },
+		{ u"custom_pills"_q, u"Custom HTTP/JSON Pills"_q, u"Кастомные HTTP/JSON пилюли"_q, u"pillstack custom json http api"_q, false },
+		{ u"voice_changer"_q, u"Voice Changer & Pitch Shifter"_q, u"Изменение голоса"_q, u"voice changer pitch dsp robot glitch echo"_q, false },
+		{ u"device_spoof"_q, u"Device & Session Spoofing"_q, u"Подмена устройства и сессии"_q, u"spoof device model system version mtproto"_q, false },
+		{ u"now_playing"_q, u"Now Playing & Last.fm Status"_q, u"Статус «Сейчас играет» и Last.fm"_q, u"music now playing lastfm bio status"_q, false },
+		{ u"songrec"_q, u"Song Recognition (Shazam / AudD)"_q, u"Распознавание музыки"_q, u"songrec shazam audd recognize music track"_q, false },
+		{ u"playlists"_q, u"Local Audio Playlists"_q, u"Локальные плейлисты"_q, u"playlists music audio tracks queue"_q, false },
+		{ u"full_player"_q, u"Full Audio Player & Lyrics"_q, u"Аудиоплеер и тексты песен"_q, u"player lyrics seekbar wavy cover sleep timer"_q, false },
+		{ u"bookmarks"_q, u"Local Message Bookmarks"_q, u"Закладки сообщений"_q, u"bookmarks saved messages pin"_q, true },
+		{ u"local_names"_q, u"Local Peer Names"_q, u"Локальные имена чатов"_q, u"local names rename alias contact peer"_q, true },
+		{ u"regex_filters"_q, u"Regex Message Filters"_q, u"Regex-фильтры сообщений"_q, u"regex filter spam hide collapse"_q, true },
+		{ u"chat_extras"_q, u"Double-Tap & Message Actions"_q, u"Двойной клик и действия в чате"_q, u"double tap reaction reply delete animation"_q, false },
+		{ u"ghost_mode"_q, u"Ghost Mode & Anti-Delete"_q, u"Режим призрака и история"_q, u"ghost privacy anti delete edit history offline typing"_q, false },
+		{ u"streamer_mode"_q, u"Streamer Mode"_q, u"Режим стримера"_q, u"streamer privacy hide blur capture hotkey"_q, false },
+		{ u"tor"_q, u"Built-in Tor Proxy"_q, u"Встроенный Tor-прокси"_q, u"tor socks5 proxy onion privacy port"_q, true },
+		{ u"backup"_q, u"Backup & Migration"_q, u"Бэкап и миграция"_q, u"backup export import aes migration db json"_q, true },
+		{ u"plugins"_q, u"Python Plugins Manager"_q, u"Менеджер Python-плагинов"_q, u"plugins python scripts guard safe mode"_q, false },
 		{ u"plugin_store"_q, u"Plugin Store & Repositories"_q, u"Магазин плагинов и репозитории"_q, u"plugins store repo channels risk guard"_q, true },
-		{ u"backup"_q, u"Backup & Migration"_q, u"Бэкап и миграция"_q, u"backup export import aes exteragram ayugram db"_q, true },
+		{ u"ai_chat"_q, u"AI Chat"_q, u"ИИ-чат"_q, u"ai chat assistant llm gpt claude gemini"_q, false },
 		{ u"ai_catalog"_q, u"AI Models Catalog & Providers"_q, u"Каталог ИИ-моделей"_q, u"ai gemini perplexity openrouter ollama think reasoning"_q, true },
-		{ u"hide_elements"_q, u"Hide UI Elements"_q, u"Скрытие элементов интерфейса"_q, u"hide stories archive reactions share phone status"_q, true },
-		{ u"menus_buttons"_q, u"Delete & Message Defaults"_q, u"Удаление и поведение сообщений"_q, u"delete revoke everyone toast send as"_q, true },
-		{ u"badge_3d"_q, u"3D Badge Viewer"_q, u"3D-просмотр бейджа"_q, u"badge 3d engraving supporter"_q, true },
-		{ u"icon_packs"_q, u"Custom SVG Icon Packs"_q, u"Кастомные SVG-иконпаки"_q, u"icons svg pack theme"_q, true },
-		{ u"vosk"_q, u"Offline Speech-to-Text (Vosk)"_q, u"Оффлайн-расшифровка (Vosk)"_q, u"vosk voice stt transcribe offline"_q, true },
-		{ u"tor"_q, u"Built-in Tor Proxy"_q, u"Встроенный Tor-прокси"_q, u"tor socks5 proxy onion privacy"_q, true },
-		{ u"whats_new"_q, u"What's New in MoltenGram"_q, u"Что нового в MoltenGram"_q, u"changelog release notes news"_q, true },
-		{ u"pillstack"_q, u"PillStack Status Bar"_q, u"PillStack панель"_q, u"ping speed ram weather rates"_q, false },
+		{ u"icon_packs"_q, u"Custom SVG Icon Packs"_q, u"Кастомные SVG-иконпаки"_q, u"icons svg pack theme custom"_q, true },
+		{ u"builtin_icon_packs"_q, u"Built-in Icon Style"_q, u"Встроенный стиль иконок"_q, u"icons default material md3"_q, false },
+		{ u"custom_font"_q, u"Custom Font Manager"_q, u"Пользовательский шрифт"_q, u"font ttf otf typography snow"_q, false },
+		{ u"profile_styling"_q, u"Profile Styling & Bot Sync"_q, u"Стиль профиля и бот-синхронизация"_q, u"profile color emoji status bot sync"_q, false },
+		{ u"channel_feed"_q, u"Channel Feed"_q, u"Лента каналов"_q, u"feed channels news timeline"_q, false },
+		{ u"inline_math"_q, u"Inline Math & Converters"_q, u"Инлайн-вычисления"_q, u"math calc currency unit timezone ="_q, true },
 		{ u"custom_commands"_q, u"Custom Commands"_q, u"Кастомные команды"_q, u"commands autocomplete prefix"_q, false },
+		{ u"vosk"_q, u"Offline Speech-to-Text (Vosk)"_q, u"Оффлайн-расшифровка (Vosk)"_q, u"vosk voice stt transcribe offline"_q, true },
+		{ u"badge_3d"_q, u"3D Badge Viewer"_q, u"3D-просмотр бейджа"_q, u"badge 3d engraving supporter"_q, true },
+		{ u"hide_elements"_q, u"Hide UI Elements"_q, u"Скрытие элементов интерфейса"_q, u"hide stories archive reactions share phone status gift fab ai"_q, true },
+		{ u"menus_buttons"_q, u"Delete & Message Defaults"_q, u"Удаление и поведение сообщений"_q, u"delete revoke everyone toast send as"_q, true },
+		{ u"whats_new"_q, u"What's New in MoltenGram"_q, u"Что нового в MoltenGram"_q, u"changelog release notes news"_q, true },
 	};
 }
 
@@ -126,10 +226,10 @@ void ShowHideElementsBox(not_null<Window::SessionController*> controller) {
 		Exd::Md3::AddHeroHeader(
 			content,
 			isRu ? u"Чистый интерфейс"_q : u"Clean Interface"_q,
-			isRu ? u"Отключите лишние элементы списка чатов и профиля"_q : u"Turn off extra elements in chat list and profile"_q,
+			isRu ? u"Отключите лишние элементы списка чатов, профиля и сообщений"_q : u"Turn off extra elements in chat list, profile, and messages"_q,
 			&st::exdIconAppearance);
 
-		Exd::Md3::AddSectionLabel(content, isRu ? u"Список чатов"_q : u"Chat list"_q);
+		Exd::Md3::AddSectionLabel(content, isRu ? u"Список чатов и навигация"_q : u"Chat list & navigation"_q);
 		const auto listCard = Exd::Md3::AddCard(content);
 		AddConfigToggle(listCard, u"hide_stories"_q, u"Скрыть истории"_q, u"Hide Stories"_q);
 		Exd::Md3::AddCardToggle(
@@ -144,19 +244,34 @@ void ShowHideElementsBox(not_null<Window::SessionController*> controller) {
 				}
 			});
 		AddConfigToggle(listCard, u"hide_all_chats"_q, u"Скрыть вкладку «Все чаты»"_q, u"Hide 'All Chats' folder"_q);
+		AddConfigToggle(listCard, u"chip_folders_hide_counter"_q, u"Скрыть счётчики на папках-чипах"_q, u"Hide counters on chip folders"_q);
+		AddConfigToggle(listCard, u"feed_hide_avatars"_q, u"Скрыть аватары в ленте каналов"_q, u"Hide avatars in Channel Feed"_q);
+		Exd::Md3::AddCardToggle(
+			listCard,
+			isRu ? u"Скрыть плавающую кнопку (FAB)"_q : u"Hide Floating Action Button (FAB)"_q,
+			!Exd::Bool(u"fab_enabled"_q),
+			[](bool hidden) {
+				Exd::Config::Instance().setBool(u"fab_enabled"_q, !hidden);
+				Exd::Md3::RepaintAll();
+			});
 
 		Exd::Md3::AddSectionLabel(content, isRu ? u"Профиль"_q : u"Profile"_q);
 		const auto profileCard = Exd::Md3::AddCard(content);
 		AddConfigToggle(profileCard, u"hide_phone"_q, u"Скрыть номер телефона"_q, u"Hide phone number"_q);
 		AddConfigToggle(profileCard, u"hide_status"_q, u"Скрыть эмодзи-статусы"_q, u"Hide emoji statuses"_q);
+		AddConfigToggle(profileCard, u"hide_spam_emoji_status"_q, u"Скрыть спам-эмодзи статусы"_q, u"Hide spam emoji statuses"_q);
 
-		Exd::Md3::AddSectionLabel(content, isRu ? u"Сообщения"_q : u"Messages"_q);
+		Exd::Md3::AddSectionLabel(content, isRu ? u"Сообщения и чат"_q : u"Messages & chat"_q);
 		const auto msgCard = Exd::Md3::AddCard(content);
 		AddConfigToggle(msgCard, u"hide_reactions_private"_q, u"Скрыть реакции в личных чатах"_q, u"Hide reactions in private chats"_q);
 		AddConfigToggle(msgCard, u"hide_reactions_groups"_q, u"Скрыть реакции в группах"_q, u"Hide reactions in groups"_q);
 		AddConfigToggle(msgCard, u"hide_reactions_channels"_q, u"Скрыть реакции в каналах"_q, u"Hide reactions in channels"_q);
 		AddConfigToggle(msgCard, u"hide_share_button"_q, u"Скрыть кнопку «Поделиться»"_q, u"Hide share button"_q);
 		AddConfigToggle(msgCard, u"hide_send_as"_q, u"Скрыть кнопку «Отправить от имени»"_q, u"Hide 'Send As' button"_q);
+		AddConfigToggle(msgCard, u"hide_gift_button"_q, u"Скрыть кнопку подарков"_q, u"Hide gift button"_q);
+		AddConfigToggle(msgCard, u"disable_greeting_sticker"_q, u"Отключить приветственный стикер"_q, u"Disable greeting sticker"_q);
+		AddConfigToggle(msgCard, u"disable_telegram_ai"_q, u"Отключить встроенный ИИ Telegram"_q, u"Disable Telegram built-in AI"_q);
+		AddConfigToggle(msgCard, u"disable_colorful_replies"_q, u"Отключить цветные ответы"_q, u"Disable colorful replies"_q);
 
 		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
@@ -316,6 +431,7 @@ void ApplyCustomFont() {
 	}
 	const auto families = QFontDatabase::applicationFontFamilies(fontId);
 	if (!families.isEmpty()) {
+		style::SetCustomFont(families.first());
 		auto f = QApplication::font();
 		f.setFamily(families.first());
 		QApplication::setFont(f);
@@ -358,6 +474,7 @@ void ShowCustomFontBox(not_null<Window::SessionController*> controller) {
 			QString(),
 			[=] {
 				Exd::Config::Instance().setString(u"custom_font_path"_q, QString());
+				style::SetCustomFont(QString());
 				controller->showToast(isRu ? u"Шрифт сброшен (перезапустите клиент)"_q : u"Font reset (restart to apply)"_q);
 				box->closeBox();
 			});

@@ -643,24 +643,28 @@ void PaintRow(
 			? 1.
 			: 0.;
 		if (exdOpacity > 0.) {
-			auto hq = PainterHighQualityEnabler(p);
-			p.setPen(Qt::NoPen);
-			p.setBrush(context.active ? bg : st::dialogsBgOver);
-			p.setOpacity(exdOpacity);
-			p.drawRoundedRect(highlight, activeRadius, activeRadius);
-			p.setOpacity(1.);
-			if (context.active && Exd::Bool(u"glass_dialogs"_q)) {
-				const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
-				if (glass.enabled) {
-					auto pillGlass = glass;
-					pillGlass.shadow = 0;
-					pillGlass.opacity = std::min(pillGlass.opacity, 38);
-					Exd::Md3::PaintLiquidGlass(
-						p,
-						highlight,
-						float64(activeRadius),
-						pillGlass);
-				}
+			const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+			const auto glassActive = context.active
+				&& glass.enabled
+				&& Exd::Bool(u"glass_dialogs"_q);
+			if (glassActive) {
+				auto pillGlass = glass;
+				pillGlass.shadow = 0;
+				pillGlass.opacity = std::min(pillGlass.opacity, 42);
+				pillGlass.tint = st::dialogsBgActive->c;
+				pillGlass.tintAmount = 45;
+				Exd::Md3::PaintLiquidGlass(
+					p,
+					highlight,
+					float64(activeRadius),
+					pillGlass);
+			} else {
+				auto hq = PainterHighQualityEnabler(p);
+				p.setPen(Qt::NoPen);
+				p.setBrush(context.active ? bg : st::dialogsBgOver);
+				p.setOpacity(exdOpacity);
+				p.drawRoundedRect(highlight, activeRadius, activeRadius);
+				p.setOpacity(1.);
 			}
 		}
 	} else {

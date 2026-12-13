@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -10,12 +10,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_authorizations.h"
 #include "apiwrap.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mtproto/mtp_instance.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
+#include "ui/abstract_button.h"
 #include "ui/layers/generic_box.h"
 #include "ui/toast/toast.h"
 #include "ui/vertical_list.h"
@@ -59,6 +61,10 @@ SpoofSnapshot &Snapshot() {
 
 [[nodiscard]] bool OnMainThread() {
 	return !qApp || (QThread::currentThread() == qApp->thread());
+}
+
+[[nodiscard]] bool IsRuLocale() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 }
 
 const std::vector<Preset> &PresetsList() {
@@ -981,36 +987,33 @@ void ApplyConnectionParameters(
 
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(rpl::single(u"Device & Session Spoofing"_q));
-		box->setWidth(st::boxWideWidth);
+		const auto isRu = IsRuLocale();
+		box->setTitle(rpl::single(isRu
+			? u"\u041F\u043E\u0434\u043C\u0435\u043D\u0430 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430 \u0438 \u0441\u0435\u0441\u0441\u0438\u0438"_q
+			: u"Device & Session Spoofing"_q));
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto container = box->verticalLayout();
 
-		Ui::AddSubsectionTitle(
+		Exd::Md3::AddHeroHeader(
 			container,
-			rpl::single(u"MTProto Device Information"_q));
+			isRu ? u"MTProto \u0434\u0430\u043D\u043D\u044B\u0435 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430"_q : u"MTProto Device Information"_q,
+			isRu
+				? u"\u041F\u043E\u0434\u043C\u0435\u043D\u044F\u0435\u0442 \u043C\u043E\u0434\u0435\u043B\u044C, \u0432\u0435\u0440\u0441\u0438\u044E \u041E\u0421 \u0438 \u043A\u043B\u0438\u0435\u043D\u0442\u0430 \u0432 MTProto initConnection"_q
+				: u"Spoofs outgoing device model, OS version, and client version in MTProto initConnection"_q,
+			&st::exdIconOther,
+			Enabled() ? u"ON"_q : u"OFF"_q);
 
-		Ui::AddSkip(container, 8);
-
-		const auto aboutLabel = container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(u"Spoofs your outgoing device model, OS version, and client version in MTProto initConnection. This changes how active sessions appear on other devices and on Telegram servers."_q),
-				st::boxLabel));
-
-		Ui::AddSkip(container, 16);
-
-		const auto enableCheckbox = container->add(
-			object_ptr<Ui::Checkbox>(
-				container,
-				u"Enable Device Spoofing"_q,
-				Enabled(),
-				st::defaultCheckbox));
-
-		Ui::AddSkip(container, 16);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Device Presets"_q));
-		Ui::AddSkip(container, 8);
+		const auto enabledState = box->lifetime().make_state<bool>(Enabled());
+		const auto toggleCard = Exd::Md3::AddCard(container);
+		Exd::Md3::AddCardToggle(
+			toggleCard,
+			isRu ? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043F\u043E\u0434\u043C\u0435\u043D\u0443 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430"_q : u"Enable Device Spoofing"_q,
+			*enabledState,
+			[=](bool checked) {
+				*enabledState = checked;
+			});
 
 		const auto &presets = AllPresets();
 		const auto currentId = SelectedPresetId();
@@ -1034,23 +1037,31 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		auto customFields = std::make_shared<CustomFields>();
 
 		QString lastGroup;
+		Ui::VerticalLayout *groupCard = nullptr;
 		for (int i = 0; i < int(presets.size()); ++i) {
 			const auto &preset = presets[i];
-			if (!preset.group.isEmpty() && preset.group != lastGroup) {
+			if (!groupCard || (!preset.group.isEmpty() && preset.group != lastGroup)) {
 				lastGroup = preset.group;
-				Ui::AddSkip(container, 16);
-				Ui::AddSubsectionTitle(container, rpl::single(preset.group));
-				Ui::AddSkip(container, 8);
+				const auto groupTitle = (preset.group == u"Custom"_q && isRu)
+					? u"\u0421\u0432\u043E\u0439 \u043F\u0440\u0435\u0441\u0435\u0442"_q
+					: (preset.group.isEmpty()
+						? (isRu ? u"\u041F\u0440\u0435\u0441\u0435\u0442\u044B \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432"_q : u"Device Presets"_q)
+						: preset.group);
+				Exd::Md3::AddSectionLabel(container, groupTitle);
+				groupCard = Exd::Md3::AddCard(container, 6);
 			}
-			const auto text = preset.title + u"\n"_q + preset.formattedSummary();
-			const auto btn = container->add(
+			const auto title = (preset.isCustom && isRu)
+				? u"\u0421\u0432\u043E\u0451 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430 \u0438 \u0432\u0435\u0440\u0441\u0438\u044F"_q
+				: preset.title;
+			const auto text = title + u"\n"_q + preset.formattedSummary();
+			const auto btn = groupCard->add(
 				object_ptr<Ui::Radiobutton>(
-					container,
+					groupCard,
 					radioGroup,
 					i,
-					text));
+					text),
+				style::margins(style::ConvertScale(14), style::ConvertScale(6), style::ConvertScale(14), style::ConvertScale(6)));
 			btn->setCheckAlignment(style::al_topleft);
-			Ui::AddSkip(container, 6);
 		}
 
 		// Custom fields wrapper
@@ -1058,34 +1069,47 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			object_ptr<Ui::VerticalLayout>(container));
 		customFields->wrap = customWrap;
 
-		Ui::AddSkip(customWrap, 16);
-		Ui::AddSubsectionTitle(customWrap, rpl::single(u"Custom Device Details"_q));
-		Ui::AddSkip(customWrap, 8);
+		Exd::Md3::AddSectionLabel(
+			customWrap,
+			isRu ? u"\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u0438\u0435 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B"_q : u"Custom Device Details"_q);
+		const auto customCard = Exd::Md3::AddCard(customWrap, 6);
+		const auto fieldMargins = style::margins(
+			style::ConvertScale(14),
+			style::ConvertScale(4),
+			style::ConvertScale(14),
+			style::ConvertScale(6));
 
-		const auto customModel = customWrap->add(
+		const auto customModel = customCard->add(
 			object_ptr<Ui::InputField>(
-				customWrap,
+				customCard,
 				st::defaultInputField,
-				rpl::single(u"Device Model (e.g. Pixel 11 / Mac Pro)"_q),
-				CustomDeviceModel()));
+				rpl::single(isRu
+					? u"\u041C\u043E\u0434\u0435\u043B\u044C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430 (\u043D\u0430\u043F\u0440. Pixel 11 / Mac Pro)"_q
+					: u"Device Model (e.g. Pixel 11 / Mac Pro)"_q),
+				CustomDeviceModel()),
+			fieldMargins);
 		customFields->modelField = customModel;
 
-		Ui::AddSkip(customWrap, 8);
-		const auto customSysVer = customWrap->add(
+		const auto customSysVer = customCard->add(
 			object_ptr<Ui::InputField>(
-				customWrap,
+				customCard,
 				st::defaultInputField,
-				rpl::single(u"OS / System Version (e.g. Android 16 / macOS 15.3)"_q),
-				CustomSystemVersion()));
+				rpl::single(isRu
+					? u"\u0412\u0435\u0440\u0441\u0438\u044F \u041E\u0421 (\u043D\u0430\u043F\u0440. Android 16 / macOS 15.3)"_q
+					: u"OS / System Version (e.g. Android 16 / macOS 15.3)"_q),
+				CustomSystemVersion()),
+			fieldMargins);
 		customFields->sysVerField = customSysVer;
 
-		Ui::AddSkip(customWrap, 8);
-		const auto customAppVer = customWrap->add(
+		const auto customAppVer = customCard->add(
 			object_ptr<Ui::InputField>(
-				customWrap,
+				customCard,
 				st::defaultInputField,
-				rpl::single(u"App Version (e.g. MoltenGram 7.4.4)"_q),
-				CustomAppVersion()));
+				rpl::single(isRu
+					? u"\u0412\u0435\u0440\u0441\u0438\u044F \u043A\u043B\u0438\u0435\u043D\u0442\u0430 (\u043D\u0430\u043F\u0440. MoltenGram 7.5.2)"_q
+					: u"App Version (e.g. MoltenGram 7.5.2)"_q),
+				CustomAppVersion()),
+			fieldMargins);
 		customFields->appVerField = customAppVer;
 
 		const auto selectedPresetIdFor = [=](int idx) -> QString {
@@ -1106,8 +1130,9 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			updateCustomVisibility();
 		});
 
-		box->addButton(rpl::single(u"Save & Apply"_q), [=] {
-			const auto enabled = enableCheckbox->checked();
+		Ui::AddSkip(container, style::ConvertScale(8));
+		box->addButton(rpl::single(isRu ? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0438 \u043F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C"_q : u"Save & Apply"_q), [=] {
+			const auto enabled = *enabledState;
 			const auto selectedId = selectedPresetIdFor(radioGroup->current());
 			SetEnabled(enabled);
 			SetSelectedPresetId(selectedId);
@@ -1120,8 +1145,8 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			controller->session().api().authorizations().reload();
 			controller->showToast(
 				enabled
-					? u"Device spoofing applied. Active connection reinitialized."_q
-					: u"Device spoofing disabled."_q);
+					? (isRu ? u"\u041F\u043E\u0434\u043C\u0435\u043D\u0430 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430 \u043F\u0440\u0438\u043C\u0435\u043D\u0435\u043D\u0430. \u0421\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u043F\u0435\u0440\u0435\u0438\u043D\u0438\u0446\u0438\u0430\u043B\u0438\u0437\u0438\u0440\u043E\u0432\u0430\u043D\u043E."_q : u"Device spoofing applied. Active connection reinitialized."_q)
+					: (isRu ? u"\u041F\u043E\u0434\u043C\u0435\u043D\u0430 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430 \u043E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u0430."_q : u"Device spoofing disabled."_q));
 			box->closeBox();
 		});
 
@@ -1134,12 +1159,19 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 void SetupSettings(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller) {
-	Ui::AddSubsectionTitle(container, rpl::single(u"Device & Session Spoofing"_q));
+	const auto isRu = IsRuLocale();
+	Ui::AddSubsectionTitle(
+		container,
+		rpl::single(isRu
+			? u"\u041F\u043E\u0434\u043C\u0435\u043D\u0430 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430 \u0438 \u0441\u0435\u0441\u0441\u0438\u0438"_q
+			: u"Device & Session Spoofing"_q));
 
 	const auto button = container->add(
 		object_ptr<Ui::SettingsButton>(
 			container,
-			rpl::single(u"Device Spoofing & Presets"_q),
+			rpl::single(isRu
+				? u"\u041F\u043E\u0434\u043C\u0435\u043D\u0430 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430 \u0438 \u043F\u0440\u0435\u0441\u0435\u0442\u044B"_q
+				: u"Device Spoofing & Presets"_q),
 			st::settingsButtonNoIcon));
 
 	button->setClickedCallback([=] {

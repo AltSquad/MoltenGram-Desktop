@@ -16,7 +16,9 @@ namespace Exd::UrlCleaner {
 
 [[nodiscard]] bool Enabled();
 [[nodiscard]] QString Clean(const QString &url);
+[[nodiscard]] QString CleanUrl(const QString &url);
 [[nodiscard]] QString CleanIfEnabled(const QString &url);
+[[nodiscard]] QString CleanTextUrls(const QString &text);
 
 } // namespace Exd::UrlCleaner
 

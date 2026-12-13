@@ -359,6 +359,17 @@ namespace {
 			effectiveAccent,
 			refBg,
 			targetRatio);
+	} else if (contrastLevel < 0) {
+		const auto soften = [](int a, int b) {
+			return int(a + (b - a) * 0.18);
+		};
+		effectiveAccent = Exd::Md3::EnsureContrastRatio(
+			QColor(
+				soften(effectiveAccent.red(), refBg.red()),
+				soften(effectiveAccent.green(), refBg.green()),
+				soften(effectiveAccent.blue(), refBg.blue())),
+			refBg,
+			3.0);
 	} else if (isCustomPalette) {
 		effectiveAccent = Exd::Md3::EnsureWcagAaLarge(
 			effectiveAccent,
@@ -371,6 +382,13 @@ namespace {
 			result.lightnessMin = (contrastLevel == 2) ? 128 : 92;
 		} else {
 			result.lightnessMax = (contrastLevel == 2) ? 96 : 128;
+		}
+		ApplyColorizerAccent(result, effectiveAccent);
+	} else if (contrastLevel < 0) {
+		if (isDark) {
+			result.lightnessMin = 48;
+		} else {
+			result.lightnessMax = 176;
 		}
 		ApplyColorizerAccent(result, effectiveAccent);
 	}
@@ -420,7 +438,7 @@ void EnsureMonetThemeHook() {
 			: (embedded.has_value() && IsDarkEmbeddedType(*embedded));
 		const auto needsRoles = (dark && Exd::Md3::MonetTrueAmoled())
 			|| Exd::Md3::MonetDynamic()
-			|| (Exd::Md3::MonetContrastLevel() > 0);
+			|| (Exd::Md3::MonetContrastLevel() != 0);
 		if (!needsRoles) {
 			return;
 		}
@@ -491,7 +509,7 @@ style::colorizer ColorizerForTheme(const QString &absolutePath) {
 	if (const auto accent = colors.get(i->type)) {
 		return BuildMonetColorizer(*i, *accent, false);
 	}
-	if (Exd::Md3::MonetContrastLevel() > 0) {
+	if (Exd::Md3::MonetContrastLevel() != 0) {
 		return BuildMonetColorizer(*i, i->accentColor, false);
 	}
 	return {};

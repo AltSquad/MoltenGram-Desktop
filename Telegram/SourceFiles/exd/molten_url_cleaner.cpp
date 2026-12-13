@@ -1,10 +1,12 @@
 #include "exd/molten_url_cleaner.h"
 
 #include "exd/exd_config.h"
+#include "lang/lang_keys.h"
 #include "ui/layers/show.h"
 #include "ui/text/text_entity.h"
 #include "ui/toast/toast.h"
 
+#include <QtCore/QRegularExpression>
 #include <QtCore/QUrl>
 #include <QtCore/QUrlQuery>
 #include <QtGui/QGuiApplication>
@@ -153,8 +155,55 @@ QString Clean(const QString &url) {
 	return QString::fromUtf8(parsed.toEncoded());
 }
 
+QString CleanUrl(const QString &url) {
+	return Clean(url);
+}
+
 QString CleanIfEnabled(const QString &url) {
 	return Enabled() ? Clean(url) : url;
+}
+
+QString CleanTextUrls(const QString &text) {
+	if (!text.contains(u"://"_q)) {
+		return text;
+	}
+	static const auto kUrlRe = QRegularExpression(
+		u"https?://[^\\s<>\"'\\]\\)]+"_q,
+		QRegularExpression::CaseInsensitiveOption);
+	auto result = QString();
+	auto lastEnd = qsizetype(0);
+	auto changed = false;
+	auto it = kUrlRe.globalMatch(text);
+	while (it.hasNext()) {
+		const auto m = it.next();
+		const auto start = m.capturedStart();
+		auto end = m.capturedEnd();
+		while (end > start) {
+			const auto ch = text[end - 1];
+			if (ch == '.' || ch == ',' || ch == ';' || ch == ':'
+				|| ch == '!' || ch == '?') {
+				--end;
+			} else {
+				break;
+			}
+		}
+		const auto candidate = text.mid(start, end - start);
+		const auto cleaned = CleanUrl(candidate);
+		if (cleaned != candidate) {
+			if (!changed) {
+				result.reserve(text.size());
+				changed = true;
+			}
+			result.append(QStringView(text).mid(lastEnd, start - lastEnd));
+			result.append(cleaned);
+			lastEnd = end;
+		}
+	}
+	if (!changed) {
+		return text;
+	}
+	result.append(QStringView(text).mid(lastEnd));
+	return result;
 }
 
 } // namespace Exd::UrlCleaner
@@ -270,7 +319,10 @@ void HandleColorUrlClick(
 		clipboard->setText(hex);
 	}
 	if (show && show->valid()) {
-		show->showToast(u"Color %1 copied"_q.arg(hex));
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		show->showToast(isRu
+			? u"\u0426\u0432\u0435\u0442 %1 \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D"_q.arg(hex)
+			: u"Color %1 copied"_q.arg(hex));
 	}
 }
 

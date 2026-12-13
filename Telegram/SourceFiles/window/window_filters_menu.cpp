@@ -146,16 +146,15 @@ void FiltersMenu::setup() {
 	_outer.paintRequest(
 	) | rpl::on_next([=](QRect clip) {
 		auto p = QPainter(&_outer);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::windowFiltersButton.textBg);
-		p.drawRect(clip);
-		if (Exd::Bool(u"glass_dialogs"_q)) {
-			const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
-			if (glass.enabled) {
-				auto railGlass = glass;
-				railGlass.shadow = 0;
-				Exd::Md3::PaintLiquidGlass(p, QRectF(_outer.rect()), 0., railGlass);
-			}
+		const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+		if (glass.enabled && Exd::Bool(u"glass_dialogs"_q)) {
+			auto railGlass = glass;
+			railGlass.shadow = 0;
+			Exd::Md3::PaintLiquidGlass(p, QRectF(_outer.rect()), 0., railGlass);
+		} else {
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::windowFiltersButton.textBg);
+			p.drawRect(clip);
 		}
 	}, _outer.lifetime());
 
@@ -512,7 +511,7 @@ void FiltersMenu::setupList() {
 
 	_list->paintRequest(
 	) | rpl::on_next([=](QRect) {
-		if (!Exd::Bool(u"chip_folders_enabled"_q)) {
+		if (!Exd::Md3::Enabled() || !Exd::Bool(u"chip_folders_enabled"_q)) {
 			return;
 		}
 		auto p = QPainter(_list);
@@ -522,6 +521,7 @@ void FiltersMenu::setupList() {
 		const auto radius = float64(style::ConvertScale(std::clamp(rawR > 0 ? rawR : 14, 4, 24)));
 		const auto useMd3 = Exd::Bool(u"chip_folders_md3_colors"_q);
 		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+		const auto globalGlass = Exd::Md3::CurrentLiquidGlassStyle();
 		const auto inset = style::ConvertScale(5);
 		for (const auto &[id, button] : _filters) {
 			if (!button || !button->isVisible()) {
@@ -533,11 +533,10 @@ void FiltersMenu::setupList() {
 			}
 			const auto active = (id == _activeFilterId);
 			const auto rad = std::min(radius, std::min(r.width(), r.height()) / 2.);
-			if (chipStyle == 2) {
-				auto glass = Exd::Md3::CurrentLiquidGlassStyle();
-				glass.enabled = true;
-				glass.shadow = active ? 18 : 0;
-				glass.opacity = active ? 48 : 22;
+			if (chipStyle == 2 && globalGlass.enabled) {
+				auto glass = globalGlass;
+				glass.shadow = 0;
+				glass.opacity = active ? std::max(globalGlass.opacity, 48) : std::min(globalGlass.opacity, 28);
 				Exd::Md3::PaintLiquidGlass(p, r, rad, glass);
 			} else if (chipStyle == 1) {
 				auto fill = active

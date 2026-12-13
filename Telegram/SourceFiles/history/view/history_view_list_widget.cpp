@@ -3364,7 +3364,29 @@ void ListWidget::revealItemsCallback() {
 int ListWidget::resizeGetHeight(int newWidth) {
 	update();
 	if (!_items.empty()) {
-		Exd::Flood::RefreshViews(_items.front()->history(), _items);
+		const auto history = _items.front()->history();
+		const auto accountId = history->session().userId().bare;
+		if (Exd::ChatExtras::HasRegexFilters(accountId)) {
+			auto floodViews = std::vector<not_null<HistoryView::Element*>>();
+			floodViews.reserve(_items.size());
+			const auto peerId = history->peer->id.value;
+			for (const auto &view : _items) {
+				const auto item = view->data();
+				if (item->isRegular()
+					&& !item->isService()
+					&& Exd::ChatExtras::MatchesRegexFilter(
+						peerId,
+						item->originalText().text,
+						accountId)) {
+					view->setExdCollapsed(true);
+				} else {
+					floodViews.push_back(view);
+				}
+			}
+			Exd::Flood::RefreshViews(history, floodViews);
+		} else {
+			Exd::Flood::RefreshViews(history, _items);
+		}
 	}
 
 	const auto resizeAllItems = (_itemsWidth != newWidth);

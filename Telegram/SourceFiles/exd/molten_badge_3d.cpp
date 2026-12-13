@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -42,7 +42,7 @@ constexpr auto kPi = 3.14159265358979323846;
 Widget::Widget(QWidget *parent, int badgeNumber, const QColor &accentColor)
 : Ui::RpWidget(parent)
 , _badgeNumber(badgeNumber)
-, _accentColor(accentColor.isValid() ? accentColor : QColor(0xE8, 0xA8, 0x92))
+, _accentColor(accentColor)
 , _timer([=] { tick(); }) {
 	setMinimumSize(220, 180);
 	setCursor(Qt::OpenHandCursor);
@@ -103,13 +103,17 @@ void Widget::paintEvent(QPaintEvent *) {
 	p.setRenderHint(QPainter::Antialiasing, true);
 	p.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
+	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+	const auto accent = _accentColor.isValid() ? _accentColor : tokens.primary;
+	const auto onAccent = Exd::Md3::EnsureWcagAaBody(tokens.onPrimary, accent);
+
 	const auto cx = width() * 0.5;
 	const auto cy = height() * 0.5;
 	const auto radius = std::min(width(), height()) * 0.36;
 
 	// Subtle ambient glow
 	QRadialGradient glow(cx, cy, radius * 1.45);
-	auto glowColor = _accentColor;
+	auto glowColor = accent;
 	glowColor.setAlpha(60);
 	glow.setColorAt(0.0, glowColor);
 	glowColor.setAlpha(0);
@@ -145,7 +149,7 @@ void Widget::paintEvent(QPaintEvent *) {
 	// Metallic 3D extruded rim
 	const auto rimPath = buildShieldPath(edgeShift, scaleX);
 	p.setPen(Qt::NoPen);
-	p.setBrush(_accentColor.darker(165));
+	p.setBrush(accent.darker(165));
 	p.drawPath(rimPath);
 
 	// Main lens face
@@ -156,11 +160,11 @@ void Widget::paintEvent(QPaintEvent *) {
 		cx + radius * scaleX,
 		cy + radius);
 	const auto lightBias = 0.5 + 0.5 * std::sin(_angleY + 0.6);
-	grad.setColorAt(0.0, _accentColor.lighter(int(120 + 25 * lightBias)));
-	grad.setColorAt(0.45, _accentColor);
-	grad.setColorAt(1.0, _accentColor.darker(145));
+	grad.setColorAt(0.0, accent.lighter(int(120 + 25 * lightBias)));
+	grad.setColorAt(0.45, accent);
+	grad.setColorAt(1.0, accent.darker(145));
 	p.setBrush(grad);
-	p.setPen(QPen(_accentColor.lighter(150), 1.5));
+	p.setPen(QPen(accent.lighter(150), 1.5));
 	p.drawPath(facePath);
 
 	// Specular sheen stripe
@@ -168,9 +172,13 @@ void Widget::paintEvent(QPaintEvent *) {
 	p.setClipPath(facePath);
 	const auto sheenX = cx + sinY * radius * 0.7;
 	QLinearGradient sheen(sheenX - 24, cy - radius, sheenX + 24, cy + radius);
-	sheen.setColorAt(0.0, QColor(255, 255, 255, 0));
-	sheen.setColorAt(0.5, QColor(255, 255, 255, 85));
-	sheen.setColorAt(1.0, QColor(255, 255, 255, 0));
+	auto sheenZero = onAccent;
+	sheenZero.setAlpha(0);
+	auto sheenMid = onAccent;
+	sheenMid.setAlpha(85);
+	sheen.setColorAt(0.0, sheenZero);
+	sheen.setColorAt(0.5, sheenMid);
+	sheen.setColorAt(1.0, sheenZero);
 	p.fillRect(rect(), sheen);
 	p.restore();
 
@@ -187,16 +195,20 @@ void Widget::paintEvent(QPaintEvent *) {
 			f.setBold(true);
 			f.setPixelSize(std::max(13, int(radius * 0.34)));
 			p.setFont(f);
-			p.setPen(_accentColor.darker(220));
+			p.setPen(Exd::Md3::EnsureWcagAaBody(accent.darker(220), accent));
 			p.drawText(QRectF(-radius, -radius * 0.3, radius * 2, radius * 0.6), Qt::AlignCenter, engraved);
-			p.setPen(QColor(255, 255, 255, 70));
+			auto bevel = onAccent;
+			bevel.setAlpha(70);
+			p.setPen(bevel);
 			p.drawText(QRectF(-radius + 1, -radius * 0.3 + 1, radius * 2, radius * 0.6), Qt::AlignCenter, engraved);
 		} else {
 			auto f = font();
 			f.setBold(true);
 			f.setPixelSize(std::max(18, int(radius * 0.52)));
 			p.setFont(f);
-			p.setPen(QColor(255, 255, 255, 225));
+			auto frontPen = onAccent;
+			frontPen.setAlpha(235);
+			p.setPen(frontPen);
 			p.drawText(QRectF(-radius, -radius * 0.38, radius * 2, radius * 0.65), Qt::AlignCenter, u"M"_q);
 		}
 		p.restore();
@@ -220,7 +232,7 @@ void ShowBadgeSheet(
 		const auto content = box->verticalLayout();
 		const auto stageCard = Exd::Md3::AddCard(content, 8);
 		stageCard->add(
-			object_ptr<Widget>(stageCard, badgeNumber, QColor(0xE8, 0xA8, 0x92)),
+			object_ptr<Widget>(stageCard, badgeNumber, QColor()),
 			style::margins(style::ConvertScale(10), 0, style::ConvertScale(10), 0));
 
 		const auto headline = ownerName.isEmpty()

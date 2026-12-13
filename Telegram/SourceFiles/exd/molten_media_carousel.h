@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QRect>
 #include <QtCore/QSize>
+#include <QtCore/QString>
 
 #include <vector>
 
@@ -24,6 +25,7 @@ struct CardLayout {
 	bool focused = false;
 	float64 focusWeight = 0.;
 	float64 dimOpacity = 0.;
+	float64 overlayOpacity = 0.;
 };
 
 struct Layout {
@@ -36,7 +38,7 @@ struct Layout {
 	QRect nextButtonRect;
 	QRect nextHitRect;
 	QRect counterPillRect;
-	int cornerRadius = 18;
+	int cornerRadius = 24;
 	int heroWidth = 0;
 	int itemCount = 0;
 	int scale = 0;
@@ -45,11 +47,20 @@ struct Layout {
 
 struct State {
 	int activeIndex = 0;
+	int windowStart = 0;
+	int lastWidth = 0;
+	int lastItemCount = 0;
+	crl::time lastTick = 0;
+	std::vector<int> slotItemIndices;
+	std::vector<float64> slotWidths;
+	std::vector<float64> slotVelocities;
 };
 
 [[nodiscard]] bool Enabled();
 
 [[nodiscard]] int OuterPadding();
+
+[[nodiscard]] int CardGap();
 
 [[nodiscard]] float64 ClampedCornerRadius(QSize rectSize, int cornerRadius);
 
@@ -59,6 +70,26 @@ struct State {
 	int width,
 	int itemCount,
 	const std::vector<QSize> &itemSizes);
+
+void SyncStateImmediate(
+	State &state,
+	int width,
+	int itemCount);
+
+// Advances the continuously interruptible per-card damped spring integrator.
+// Returns true while any card is still settling toward its cyclic target width.
+[[nodiscard]] bool StepSpring(
+	State &state,
+	int width,
+	int itemCount,
+	crl::time now);
+
+[[nodiscard]] Layout ComputeLayout(
+	int width,
+	int height,
+	int itemCount,
+	const State &state,
+	int cornerRadiusOverride = 0);
 
 [[nodiscard]] Layout ComputeLayout(
 	int width,
@@ -79,7 +110,9 @@ void PaintCardOverlay(
 	const CardLayout &card,
 	int cornerRadius,
 	bool dark,
-	bool selected = false);
+	bool selected = false,
+	const QString &title = QString(),
+	const QString &subtitle = QString());
 
 void PaintChrome(
 	QPainter &p,

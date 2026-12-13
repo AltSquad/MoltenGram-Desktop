@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -9,11 +9,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/random.h"
 #include "base/unixtime.h"
+#include "base/weak_ptr.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_session.h"
 #include "data/data_types.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "ffmpeg/ffmpeg_bytes_io_wrap.h"
 #include "ffmpeg/ffmpeg_utility.h"
 #include "lang/lang_keys.h"
@@ -22,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_instance.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "ui/image/image_location.h"
 #include "ui/layers/generic_box.h"
@@ -36,6 +39,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QMutex>
+#include <QtCore/QPointer>
 #include <QtCore/QThread>
 #include <rpl/rpl.h>
 #include <rpl/variable.h>
@@ -77,6 +81,10 @@ constexpr auto kDefaultFrequency = 48000;
 constexpr auto kWaveformSamplesCount = 100;
 
 inline constexpr double kPi = std::numbers::pi;
+
+[[nodiscard]] bool IsRuLocale() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+}
 
 // ============================================================================
 // DSP Audio Processors
@@ -1284,186 +1292,225 @@ void SetCustomParameters(const Parameters &params) {
 
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(rpl::single(u"Voice Changer & Pitch Shifter"_q));
+		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u0433\u043E\u043B\u043E\u0441\u0430 \u0438 \u044D\u0444\u0444\u0435\u043A\u0442\u044B"_q
+			: u"Voice Changer & Pitch Shifter"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
-		const auto container = box->verticalLayout();
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu
+				? u"\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u0433\u043E\u043B\u043E\u0441\u0430"_q
+				: u"Voice Changer & Effects"_q,
+			isRu
+				? u"\u041F\u0440\u0438\u043C\u0435\u043D\u044F\u0439\u0442\u0435 \u0442\u043E\u043D, \u0442\u0435\u043C\u043F, \u044D\u0445\u043E, \u0440\u043E\u0431\u043E\u0442-\u0444\u0438\u043B\u044C\u0442\u0440 \u0438 \u044D\u0444\u0444\u0435\u043A\u0442\u044B \u043A \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u044B\u043C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F\u043C"_q
+				: u"Apply pitch, tempo, robot, echo, and voice filters to recorded voice notes"_q,
+			&st::menuIconSoundOn,
+			Enabled()
+				? (isRu ? u"\u0412\u041A\u041B"_q : u"ON"_q)
+				: (isRu ? u"\u0412\u042B\u041A\u041B"_q : u"OFF"_q));
 
-		// Master Enable Checkbox
-		const auto enableCheckbox = container->add(
-			object_ptr<Ui::Checkbox>(
-				container,
-				u"Enable Voice Changer"_q,
-				Enabled(),
-				st::defaultCheckbox));
-		enableCheckbox->checkedChanges() | rpl::on_next([=](bool checked) {
-			SetEnabled(checked);
-		}, enableCheckbox->lifetime());
+		const auto mainCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardToggle(
+			mainCard,
+			isRu
+				? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u0433\u043E\u043B\u043E\u0441\u0430"_q
+				: u"Enable Voice Changer"_q,
+			Enabled(),
+			[](bool checked) { SetEnabled(checked); });
 
-		Ui::AddSkip(container, 4);
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				u"Apply pitch, tempo, robot, echo and voice filters to recorded voice notes."_q,
-				st::boxLabel));
+		Exd::Md3::AddCardToggle(
+			mainCard,
+			isRu
+				? u"\u041F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043B\u0443\u0448\u0438\u0432\u0430\u043D\u0438\u0435 \u044D\u0444\u0444\u0435\u043A\u0442\u043E\u0432 \u043F\u0435\u0440\u0435\u0434 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u043E\u0439"_q
+				: u"Show effects preview before sending"_q,
+			PreviewBeforeSend(),
+			[](bool checked) { SetPreviewBeforeSend(checked); });
 
-		Ui::AddSkip(container, st::settingsCheckboxesSkip);
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u041F\u0440\u0435\u0441\u0435\u0442\u044B \u0433\u043E\u043B\u043E\u0441\u0430"_q : u"Voice Effect Presets"_q);
+		const auto presetsCard = Exd::Md3::AddCard(content);
+		const auto weakBox = base::make_weak(box.get());
+		const auto weakPresets = QPointer<Ui::VerticalLayout>(presetsCard);
+		const auto rebuildPresets = box->lifetime().make_state<Fn<void()>>();
+		*rebuildPresets = [=] {
+			if (!weakBox || !weakPresets) {
+				return;
+			}
+			weakPresets->clear();
+			const auto cur = ActivePreset();
+			for (const auto preset : AllPresets()) {
+				const auto active = (cur == preset);
+				Exd::Md3::AddCardRow(
+					weakPresets,
+					PresetName(preset),
+					PresetDescription(preset),
+					[=] {
+						SetPreset(preset);
+						if (weakBox && *rebuildPresets) {
+							(*rebuildPresets)();
+						}
+					},
+					active ? (isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D"_q : u"Active"_q) : QString(),
+					QColor(),
+					QColor(),
+					active);
+			}
+			weakPresets->resizeToWidth(weakBox->width());
+		};
+		(*rebuildPresets)();
 
-		// Preview Before Send Checkbox
-		const auto previewCheckbox = container->add(
-			object_ptr<Ui::Checkbox>(
-				container,
-				u"Show Effects Preview Before Sending"_q,
-				PreviewBeforeSend(),
-				st::defaultCheckbox));
-		previewCheckbox->checkedChanges() | rpl::on_next([=](bool checked) {
-			SetPreviewBeforeSend(checked);
-		}, previewCheckbox->lifetime());
-
-		Ui::AddSkip(container, 4);
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				u"Open an effect selection dialog whenever you record a voice note to preview sounds."_q,
-				st::boxLabel));
-
-		Ui::AddSkip(container, st::settingsCheckboxesSkip);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Voice Effect Presets"_q));
-
-		const auto radioGroup = std::make_shared<Ui::RadiobuttonGroup>(
-			static_cast<int>(ActivePreset()));
-
-		for (const auto preset : AllPresets()) {
-			const auto name = PresetName(preset);
-			const auto desc = PresetDescription(preset);
-			const auto fullText = name + u"\n"_q + desc;
-
-			const auto btn = container->add(
-				object_ptr<Ui::Radiobutton>(
-					container,
-					radioGroup,
-					static_cast<int>(preset),
-					fullText));
-			btn->setCheckAlignment(style::al_topleft);
-			Ui::AddSkip(container, 4);
-		}
-
-		radioGroup->setChangedCallback([=](int val) {
-			SetPreset(static_cast<Preset>(val));
-		});
-
-		Ui::AddSkip(container, st::settingsCheckboxesSkip);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Custom Parameters Adjuster"_q));
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u0420\u0443\u0447\u043D\u044B\u0435 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B"_q : u"Custom Parameters"_q);
+		const auto customCard = Exd::Md3::AddCard(content, style::ConvertScale(10));
+		const auto labelPad = QMargins(
+			style::ConvertScale(16),
+			style::ConvertScale(8),
+			style::ConvertScale(16),
+			style::ConvertScale(4));
+		const auto sliderPad = QMargins(
+			style::ConvertScale(16),
+			style::ConvertScale(2),
+			style::ConvertScale(16),
+			style::ConvertScale(10));
 
 		auto currentCustom = ParametersForPreset(Preset::Custom);
 
-		// Pitch Slider (-12 .. +12)
-		const auto pitchLabel = container->add(
+		const auto pitchText = [=](int v) {
+			return isRu
+				? u"\u0421\u0434\u0432\u0438\u0433 \u0442\u043E\u043D\u0430: %1 \u043F\u043E\u043B\u0443\u0442."_q.arg(v)
+				: u"Pitch Shift: %1 semitones"_q.arg(v);
+		};
+		const auto pitchLabel = customCard->add(
 			object_ptr<Ui::FlatLabel>(
-				container,
-				u"Pitch Shift: "_q + QString::number(currentCustom.pitch) + u" semitones"_q,
+				customCard,
+				pitchText(currentCustom.pitch),
 				st::defaultSubsectionTitle),
-			st::defaultSubsectionTitlePadding);
-		const auto pitchSlider = container->add(
-			object_ptr<Ui::MediaSlider>(container, st::settingsScale),
-			st::boxRowPadding);
+			labelPad);
+		const auto pitchSlider = customCard->add(
+			object_ptr<Ui::MediaSlider>(customCard, st::settingsScale),
+			sliderPad);
 		pitchSlider->resize(st::settingsScale.seekSize);
 		pitchSlider->setPseudoDiscrete(
 			25,
 			[](int index) { return index - 12; },
 			currentCustom.pitch,
 			[=](int value) {
-				pitchLabel->setText(u"Pitch Shift: "_q + QString::number(value) + u" semitones"_q);
+				pitchLabel->setText(pitchText(value));
 				Config::Instance().setInt(kConfigVoiceChangerPitch, value);
 				ResetPcmStream();
 			});
 
-		Ui::AddSkip(container, 4);
-
-		// Tempo / Speed Slider (50% .. 200%)
 		const int initialTempoPercent = int(std::round(currentCustom.tempo * 100.0f));
-		const auto tempoLabel = container->add(
+		const auto tempoText = [=](int v) {
+			return isRu
+				? u"\u0422\u0435\u043C\u043F / \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u044C \u0440\u0435\u0447\u0438: %1%"_q.arg(v)
+				: u"Speech Tempo / Speed: %1%"_q.arg(v);
+		};
+		const auto tempoLabel = customCard->add(
 			object_ptr<Ui::FlatLabel>(
-				container,
-				u"Speech Tempo / Speed: "_q + QString::number(initialTempoPercent) + u"%"_q,
+				customCard,
+				tempoText(initialTempoPercent),
 				st::defaultSubsectionTitle),
-			st::defaultSubsectionTitlePadding);
-		const auto tempoSlider = container->add(
-			object_ptr<Ui::MediaSlider>(container, st::settingsScale),
-			st::boxRowPadding);
+			labelPad);
+		const auto tempoSlider = customCard->add(
+			object_ptr<Ui::MediaSlider>(customCard, st::settingsScale),
+			sliderPad);
 		tempoSlider->resize(st::settingsScale.seekSize);
 		tempoSlider->setPseudoDiscrete(
 			16,
 			[](int index) { return 50 + index * 10; },
 			initialTempoPercent,
 			[=](int value) {
-				tempoLabel->setText(u"Speech Tempo / Speed: "_q + QString::number(value) + u"%"_q);
+				tempoLabel->setText(tempoText(value));
 				Config::Instance().setInt(kConfigVoiceChangerTempo, value);
 				ResetPcmStream();
 			});
 
-		Ui::AddSkip(container, 4);
-
-		// Echo Delay Slider (0 .. 600 ms)
-		const auto echoDelayLabel = container->add(
+		const auto echoDelayText = [=](int v) {
+			return isRu
+				? u"\u0417\u0430\u0434\u0435\u0440\u0436\u043A\u0430 \u044D\u0445\u0430: %1 \u043C\u0441"_q.arg(v)
+				: u"Echo Delay: %1 ms"_q.arg(v);
+		};
+		const auto echoDelayLabel = customCard->add(
 			object_ptr<Ui::FlatLabel>(
-				container,
-				u"Echo Delay: "_q + QString::number(currentCustom.echoDelay) + u" ms"_q,
+				customCard,
+				echoDelayText(currentCustom.echoDelay),
 				st::defaultSubsectionTitle),
-			st::defaultSubsectionTitlePadding);
-		const auto echoDelaySlider = container->add(
-			object_ptr<Ui::MediaSlider>(container, st::settingsScale),
-			st::boxRowPadding);
+			labelPad);
+		const auto echoDelaySlider = customCard->add(
+			object_ptr<Ui::MediaSlider>(customCard, st::settingsScale),
+			sliderPad);
 		echoDelaySlider->resize(st::settingsScale.seekSize);
 		echoDelaySlider->setPseudoDiscrete(
 			25,
 			[](int index) { return index * 25; },
 			currentCustom.echoDelay,
 			[=](int value) {
-				echoDelayLabel->setText(u"Echo Delay: "_q + QString::number(value) + u" ms"_q);
+				echoDelayLabel->setText(echoDelayText(value));
 				Config::Instance().setInt(kConfigVoiceChangerEchoDelay, value);
 				ResetPcmStream();
 			});
 
-		Ui::AddSkip(container, 4);
-
-		// Echo Feedback Slider (0% .. 90%)
-		const auto echoFbLabel = container->add(
+		const auto echoFbText = [=](int v) {
+			return isRu
+				? u"\u041E\u0431\u0440\u0430\u0442\u043D\u0430\u044F \u0441\u0432\u044F\u0437\u044C \u044D\u0445\u0430: %1%"_q.arg(v)
+				: u"Echo Feedback: %1%"_q.arg(v);
+		};
+		const auto echoFbLabel = customCard->add(
 			object_ptr<Ui::FlatLabel>(
-				container,
-				u"Echo Feedback: "_q + QString::number(currentCustom.echoFeedback) + u"%"_q,
+				customCard,
+				echoFbText(currentCustom.echoFeedback),
 				st::defaultSubsectionTitle),
-			st::defaultSubsectionTitlePadding);
-		const auto echoFbSlider = container->add(
-			object_ptr<Ui::MediaSlider>(container, st::settingsScale),
-			st::boxRowPadding);
+			labelPad);
+		const auto echoFbSlider = customCard->add(
+			object_ptr<Ui::MediaSlider>(customCard, st::settingsScale),
+			sliderPad);
 		echoFbSlider->resize(st::settingsScale.seekSize);
 		echoFbSlider->setPseudoDiscrete(
 			19,
 			[](int index) { return index * 5; },
 			currentCustom.echoFeedback,
 			[=](int value) {
-				echoFbLabel->setText(u"Echo Feedback: "_q + QString::number(value) + u"%"_q);
+				echoFbLabel->setText(echoFbText(value));
 				Config::Instance().setInt(kConfigVoiceChangerEchoFeedback, value);
 				ResetPcmStream();
 			});
 
-		Ui::AddSkip(container, st::settingsCheckboxesSkip);
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u0421\u0431\u0440\u043E\u0441"_q : u"Reset"_q);
+		const auto resetCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			resetCard,
+			isRu
+				? u"\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E"_q
+				: u"Reset Voice Changer to Defaults"_q,
+			isRu
+				? u"\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u044D\u0444\u0444\u0435\u043A\u0442\u044B \u0438 \u0441\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0440\u0443\u0447\u043D\u044B\u0435 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B"_q
+				: u"Disable effects and restore default DSP parameters"_q,
+			[=] {
+				SetPreset(Preset::Normal);
+				SetEnabled(false);
+				SetPreviewBeforeSend(false);
+				SetCustomParameters(Parameters{});
+				box->closeBox();
+				Ui::Toast::Show(isRu
+					? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u0433\u043E\u043B\u043E\u0441\u0430 \u0441\u0431\u0440\u043E\u0448\u0435\u043D\u044B."_q
+					: u"Voice changer reset to default settings."_q);
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconDelete);
 
-		// Reset to Defaults Button
-		const auto resetBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Reset Voice Changer to Defaults"_q),
-				st::settingsButtonNoIcon));
-		resetBtn->setClickedCallback([=] {
-			SetPreset(Preset::Normal);
-			SetEnabled(false);
-			SetPreviewBeforeSend(false);
-			SetCustomParameters(Parameters{});
-			box->closeBox();
-			Ui::Toast::Show(u"Voice changer reset to default settings."_q);
-		});
-
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
@@ -1471,26 +1518,26 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 void SetupSettings(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller) {
-	Ui::AddSubsectionTitle(container, rpl::single(u"Audio & Voice Effects"_q));
-
-	const auto toggleBtn = container->add(
-		object_ptr<Ui::SettingsButton>(
-			container,
-			rpl::single(u"Voice Changer & Pitch Shifter"_q),
-			st::settingsButtonNoIcon));
-	toggleBtn->toggleOn(rpl::single(Enabled()));
-	toggleBtn->toggledChanges() | rpl::on_next([](bool enabled) {
-		SetEnabled(enabled);
-	}, toggleBtn->lifetime());
-
-	const auto settingsBtn = container->add(
-		object_ptr<Ui::SettingsButton>(
-			container,
-			rpl::single(u"Voice Effects & Presets Settings"_q),
-			st::settingsButtonNoIcon));
-	settingsBtn->setClickedCallback([=] {
-		ShowSettingsBox(controller);
-	});
+	const auto isRu = IsRuLocale();
+	Exd::Md3::AddSectionLabel(
+		container,
+		isRu ? u"\u0410\u0443\u0434\u0438\u043E \u0438 \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u044B\u0435 \u044D\u0444\u0444\u0435\u043A\u0442\u044B"_q : u"Audio & Voice Effects"_q);
+	const auto card = Exd::Md3::AddCard(container);
+	Exd::Md3::AddCardToggle(
+		card,
+		isRu ? u"\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u0433\u043E\u043B\u043E\u0441\u0430 \u0438 \u0442\u043E\u043D\u0430"_q : u"Voice Changer & Pitch Shifter"_q,
+		Enabled(),
+		[](bool enabled) { SetEnabled(enabled); });
+	Exd::Md3::AddCardRow(
+		card,
+		isRu ? u"\u041F\u0440\u0435\u0441\u0435\u0442\u044B \u0438 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u044D\u0444\u0444\u0435\u043A\u0442\u043E\u0432"_q : u"Voice Effects & Presets Settings"_q,
+		PresetName(ActivePreset()),
+		[=] { ShowSettingsBox(controller); },
+		QString(),
+		QColor(),
+		QColor(),
+		false,
+		&st::menuIconSoundOn);
 }
 
 // ============================================================================
@@ -1511,44 +1558,26 @@ void ShowVoiceChangerDialog(
 	}
 
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(rpl::single(u"Voice Changer - Effect Preview"_q));
+		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u0433\u043E\u043B\u043E\u0441\u0430 \u2014 \u043F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043B\u0443\u0448\u0438\u0432\u0430\u043D\u0438\u0435"_q
+			: u"Voice Changer - Effect Preview"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
-		const auto container = box->verticalLayout();
-
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				u"Select a voice preset below. You can preview the processed voice before sending."_q,
-				st::boxLabel));
-
-		Ui::AddSkip(container, st::settingsCheckboxesSkip);
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu
+				? u"\u041F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043B\u0443\u0448\u0438\u0432\u0430\u043D\u0438\u0435 \u044D\u0444\u0444\u0435\u043A\u0442\u0430"_q
+				: u"Effect Preview"_q,
+			isRu
+				? u"\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u0435\u0441\u0435\u0442 \u0438 \u043F\u0440\u043E\u0441\u043B\u0443\u0448\u0430\u0439\u0442\u0435 \u043E\u0431\u0440\u0430\u0431\u043E\u0442\u0430\u043D\u043D\u0443\u044E \u0437\u0430\u043F\u0438\u0441\u044C \u043F\u0435\u0440\u0435\u0434 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u043E\u0439"_q
+				: u"Select a voice preset below and preview the processed voice before sending"_q,
+			&st::menuIconSoundOn);
 
 		const auto selectedPreset = std::make_shared<Preset>(ActivePreset());
-		const auto radioGroup = std::make_shared<Ui::RadiobuttonGroup>(
-			static_cast<int>(*selectedPreset));
 
-		for (const auto preset : AllPresets()) {
-			const auto name = PresetName(preset);
-			const auto desc = PresetDescription(preset);
-			const auto fullText = name + u"\n"_q + desc;
-
-			const auto btn = container->add(
-				object_ptr<Ui::Radiobutton>(
-					container,
-					radioGroup,
-					static_cast<int>(preset),
-					fullText));
-			btn->setCheckAlignment(style::al_topleft);
-			Ui::AddSkip(container, 4);
-		}
-
-		radioGroup->setChangedCallback([=](int val) {
-			*selectedPreset = static_cast<Preset>(val);
-		});
-
-		Ui::AddSkip(container, st::settingsCheckboxesSkip);
-
-		// Playback preview state
 		struct PreviewState {
 			bool isPlaying = false;
 			ProcessResult processedData;
@@ -1556,63 +1585,111 @@ void ShowVoiceChangerDialog(
 			DocumentData *document = nullptr;
 		};
 		const auto state = std::make_shared<PreviewState>();
-
-		const auto previewBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Play / Stop Audio Preview"_q),
-				st::settingsButtonNoIcon));
-
+		const auto weakBox = base::make_weak(box.get());
 		const auto weakController = base::make_weak(controller);
-		previewBtn->setClickedCallback([=] {
-			using namespace ::Media::Player;
-			if (state->isPlaying) {
-				instance()->stop(AudioMsgId::Type::Voice, true);
-				state->isPlaying = false;
-				Ui::Toast::Show(u"Preview stopped."_q);
-				return;
-			}
 
-			const auto strong = weakController.get();
-			if (!strong) {
-				return;
-			}
-
-			// Generate processed audio if not already generated for this preset
-			if (state->processedData.bytes.isEmpty() || state->lastProcessedPreset != *selectedPreset) {
-				if (*selectedPreset == Preset::Normal) {
-					state->processedData = {
-						.bytes = recordedOpus,
-						.waveform = originalWaveform,
-						.duration = originalDuration,
-					};
-				} else {
-					state->processedData = ProcessVoiceBytes(recordedOpus, *selectedPreset);
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u041F\u0440\u043E\u0441\u043B\u0443\u0448\u0438\u0432\u0430\u043D\u0438\u0435"_q : u"Preview"_q);
+		const auto previewCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			previewCard,
+			isRu
+				? u"\u0412\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0441\u0442\u0438 / \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u043F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043B\u0443\u0448\u0438\u0432\u0430\u043D\u0438\u0435"_q
+				: u"Play / Stop Audio Preview"_q,
+			isRu
+				? u"\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0439 \u044D\u0444\u0444\u0435\u043A\u0442 \u043D\u0430 \u0442\u0435\u043A\u0443\u0449\u0435\u0439 \u0437\u0430\u043F\u0438\u0441\u0438"_q
+				: u"Listen to the selected preset applied to this recording"_q,
+			[=] {
+				using namespace ::Media::Player;
+				if (state->isPlaying) {
+					instance()->stop(AudioMsgId::Type::Voice, true);
+					state->isPlaying = false;
+					Ui::Toast::Show(isRu
+						? u"\u041F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043B\u0443\u0448\u0438\u0432\u0430\u043D\u0438\u0435 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E."_q
+						: u"Preview stopped."_q);
+					return;
 				}
-				state->lastProcessedPreset = *selectedPreset;
-			}
 
-			if (state->processedData.bytes.isEmpty()) {
-				Ui::Toast::Show(u"Unable to process audio preview."_q);
+				const auto strong = weakController.get();
+				if (!strong) {
+					return;
+				}
+
+				if (state->processedData.bytes.isEmpty() || state->lastProcessedPreset != *selectedPreset) {
+					if (*selectedPreset == Preset::Normal) {
+						state->processedData = {
+							.bytes = recordedOpus,
+							.waveform = originalWaveform,
+							.duration = originalDuration,
+						};
+					} else {
+						state->processedData = ProcessVoiceBytes(recordedOpus, *selectedPreset);
+					}
+					state->lastProcessedPreset = *selectedPreset;
+				}
+
+				if (state->processedData.bytes.isEmpty()) {
+					Ui::Toast::Show(isRu
+						? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0431\u0440\u0430\u0431\u043E\u0442\u0430\u0442\u044C \u0430\u0443\u0434\u0438\u043E \u0434\u043B\u044F \u043F\u0440\u043E\u0441\u043B\u0443\u0448\u0438\u0432\u0430\u043D\u0438\u044F."_q
+						: u"Unable to process audio preview."_q);
+					return;
+				}
+
+				if (!state->document) {
+					state->document = CreatePreviewDocument(
+						&strong->session().data(),
+						originalDuration);
+				}
+				const auto mediaView = state->document->createMediaView();
+				mediaView->setBytes(state->processedData.bytes);
+				state->document->size = state->processedData.bytes.size();
+				state->document->type = VoiceDocument;
+
+				instance()->play({ state->document, FullMsgId() });
+				state->isPlaying = true;
+				Ui::Toast::Show(isRu
+					? u"\u0412\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0434\u0435\u043D\u0438\u0435 \u043F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043B\u0443\u0448\u0438\u0432\u0430\u043D\u0438\u044F..."_q
+					: u"Playing effect preview..."_q);
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			true,
+			&st::menuIconSoundOn);
+
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u041F\u0440\u0435\u0441\u0435\u0442\u044B"_q : u"Presets"_q);
+		const auto presetsCard = Exd::Md3::AddCard(content);
+		const auto weakPresets = QPointer<Ui::VerticalLayout>(presetsCard);
+		const auto rebuildPresets = box->lifetime().make_state<Fn<void()>>();
+		*rebuildPresets = [=] {
+			if (!weakBox || !weakPresets) {
 				return;
 			}
-
-			if (!state->document) {
-				state->document = CreatePreviewDocument(
-					&strong->session().data(),
-					originalDuration);
+			weakPresets->clear();
+			for (const auto preset : AllPresets()) {
+				const auto active = (*selectedPreset == preset);
+				Exd::Md3::AddCardRow(
+					weakPresets,
+					PresetName(preset),
+					PresetDescription(preset),
+					[=] {
+						*selectedPreset = preset;
+						if (weakBox && *rebuildPresets) {
+							(*rebuildPresets)();
+						}
+					},
+					active ? (isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D"_q : u"Selected"_q) : QString(),
+					QColor(),
+					QColor(),
+					active);
 			}
-			const auto mediaView = state->document->createMediaView();
-			mediaView->setBytes(state->processedData.bytes);
-			state->document->size = state->processedData.bytes.size();
-			state->document->type = VoiceDocument;
+			weakPresets->resizeToWidth(weakBox->width());
+		};
+		(*rebuildPresets)();
 
-			instance()->play({ state->document, FullMsgId() });
-			state->isPlaying = true;
-			Ui::Toast::Show(u"Playing effect preview..."_q);
-		});
-
-		// Clean up playback when box is destroyed
 		box->lifetime().add([=] {
 			if (state->isPlaying) {
 				::Media::Player::instance()->stop(AudioMsgId::Type::Voice, true);
@@ -1620,43 +1697,50 @@ void ShowVoiceChangerDialog(
 			}
 		});
 
-		// Apply & Send Button
-		box->addButton(rpl::single(u"Apply & Send"_q), [=] {
-			if (state->isPlaying) {
-				::Media::Player::instance()->stop(AudioMsgId::Type::Voice, true);
-				state->isPlaying = false;
-			}
-			auto result = (*selectedPreset == Preset::Normal)
-				? ProcessResult{
-					.bytes = recordedOpus,
-					.waveform = originalWaveform,
-					.duration = originalDuration,
+		Ui::AddSkip(content, style::ConvertScale(8));
+		box->addButton(
+			rpl::single(isRu
+				? u"\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C \u0438 \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C"_q
+				: u"Apply & Send"_q),
+			[=] {
+				if (state->isPlaying) {
+					::Media::Player::instance()->stop(AudioMsgId::Type::Voice, true);
+					state->isPlaying = false;
 				}
-				: (state->lastProcessedPreset == *selectedPreset && !state->processedData.bytes.isEmpty())
-				? std::move(state->processedData)
-				: ProcessVoiceBytes(recordedOpus, *selectedPreset);
+				auto result = (*selectedPreset == Preset::Normal)
+					? ProcessResult{
+						.bytes = recordedOpus,
+						.waveform = originalWaveform,
+						.duration = originalDuration,
+					}
+					: (state->lastProcessedPreset == *selectedPreset && !state->processedData.bytes.isEmpty())
+					? std::move(state->processedData)
+					: ProcessVoiceBytes(recordedOpus, *selectedPreset);
 
-			box->closeBox();
-			if (onApply) {
-				onApply(std::move(result));
-			}
-		});
+				box->closeBox();
+				if (onApply) {
+					onApply(std::move(result));
+				}
+			});
 
-		// Send Original Button
-		box->addButton(rpl::single(u"Send Original"_q), [=] {
-			if (state->isPlaying) {
-				::Media::Player::instance()->stop(AudioMsgId::Type::Voice, true);
-				state->isPlaying = false;
-			}
-			box->closeBox();
-			if (onApply) {
-				onApply(ProcessResult{
-					.bytes = recordedOpus,
-					.waveform = originalWaveform,
-					.duration = originalDuration,
-				});
-			}
-		});
+		box->addButton(
+			rpl::single(isRu
+				? u"\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u043E\u0440\u0438\u0433\u0438\u043D\u0430\u043B"_q
+				: u"Send Original"_q),
+			[=] {
+				if (state->isPlaying) {
+					::Media::Player::instance()->stop(AudioMsgId::Type::Voice, true);
+					state->isPlaying = false;
+				}
+				box->closeBox();
+				if (onApply) {
+					onApply(ProcessResult{
+						.bytes = recordedOpus,
+						.waveform = originalWaveform,
+						.duration = originalDuration,
+					});
+				}
+			});
 
 		box->addButton(tr::lng_cancel(), [=] {
 			if (state->isPlaying) {

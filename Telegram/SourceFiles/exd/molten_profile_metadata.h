@@ -44,7 +44,7 @@ struct Metadata {
 		const Metadata &) = default;
 };
 
-// Feature config accessors (safe defaults even before extera_config glue).
+// Feature config accessors (safe defaults even before exd_config glue).
 [[nodiscard]] bool CustomEmojiStatusEnabled();
 [[nodiscard]] bool FreeProfileAppearanceEnabled();
 [[nodiscard]] bool BotProfileSyncEnabled();

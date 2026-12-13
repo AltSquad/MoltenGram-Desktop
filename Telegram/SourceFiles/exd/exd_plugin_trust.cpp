@@ -11,6 +11,7 @@
 
 #include "settings.h"
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDateTime>
 #include <QtCore/QFile>
@@ -109,7 +110,7 @@ void KpmLoadCache() {
 void KpmFetchStore(QStringList urls) {
 	static auto manager = (QNetworkAccessManager*)nullptr;
 	if (!manager) {
-		manager = new QNetworkAccessManager();
+		manager = new QNetworkAccessManager(qApp);
 	}
 	const auto finish = [] {
 		auto &cache = Kpm();
@@ -122,11 +123,11 @@ void KpmFetchStore(QStringList urls) {
 		finish();
 		return;
 	}
-	auto request = QNetworkRequest(QUrl(urls.takeFirst()));
+	auto request = QNetworkRequest{ QUrl(urls.takeFirst()) };
 	request.setRawHeader("User-Agent", "Mozilla/5.0");
 	request.setTransferTimeout(15000);
 	const auto reply = manager->get(request);
-	QObject::connect(reply, &QNetworkReply::finished, [=] {
+	QObject::connect(reply, &QNetworkReply::finished, reply, [=] {
 		reply->deleteLater();
 		const auto data = (reply->error() == QNetworkReply::NoError)
 			? reply->readAll()

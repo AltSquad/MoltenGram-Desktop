@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -96,6 +96,8 @@ inline constexpr int kShapesCount = 44;
 
 [[nodiscard]] int ShapeForPeerType(PeerType type);
 void SetShapeForPeerType(PeerType type, int shapeId);
+[[nodiscard]] bool ShapesByIdEnabled();
+void SetShapesByIdEnabled(bool enabled);
 [[nodiscard]] int ActiveShapeId();
 [[nodiscard]] int ShapeForPeer(not_null<const PeerData*> peer);
 

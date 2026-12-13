@@ -11,12 +11,14 @@
 #include "data/data_user.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "info/profile/info_profile_emoji_status_panel.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
+#include "ui/abstract_button.h"
 #include "ui/layers/generic_box.h"
 #include "ui/painter.h"
 #include "ui/vertical_list.h"
@@ -43,6 +45,10 @@ constexpr auto kMaxConcurrentFetches = 2;
 
 [[nodiscard]] int64 NowMs() {
 	return QDateTime::currentMSecsSinceEpoch();
+}
+
+[[nodiscard]] bool IsRuLocale() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 }
 
 [[nodiscard]] QString PrefBotIdKey(uint64 ownerUserId) {
@@ -735,27 +741,28 @@ not_null<Ui::RpWidget*> AddColorSwatchRow(
 	const auto row = container->add(
 		object_ptr<Ui::RpWidget>(container));
 	const auto selected = row->lifetime().make_state<int>(initialIndex);
-	const auto swatchSize = 32;
-	const auto gap = 8;
-	row->resize(container->width(), swatchSize + 12);
+	const auto swatchSize = style::ConvertScale(32);
+	const auto gap = style::ConvertScale(8);
+	row->resize(container->width(), swatchSize + style::ConvertScale(12));
 	row->setCursor(style::cur_pointer);
 
 	row->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(row);
 		PainterHighQualityEnabler hq(p);
+		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 		const auto totalWidth = (count + 1) * swatchSize + count * gap;
-		const auto startX = std::max(4, (row->width() - totalWidth) / 2);
-		const auto y = 6;
+		const auto startX = std::max(style::ConvertScale(4), (row->width() - totalWidth) / 2);
+		const auto y = style::ConvertScale(6);
 		// Index -1 = Default/Clear button at position 0.
 		for (int i = -1; i < count; ++i) {
 			const auto slot = i + 1;
 			const auto x = startX + slot * (swatchSize + gap);
 			const auto rect = QRect(x, y, swatchSize, swatchSize);
 			if (i < 0) {
-				p.setPen(QPen(st::windowSubTextFg->c, 1.8));
+				p.setPen(QPen(tokens.onSurfaceVariant, 1.8));
 				p.setBrush(Qt::NoBrush);
 				p.drawEllipse(rect.adjusted(2, 2, -2, -2));
-				p.drawLine(rect.topLeft() + QPoint(8, 8), rect.bottomRight() - QPoint(8, 8));
+				p.drawLine(rect.topLeft() + QPoint(style::ConvertScale(8), style::ConvertScale(8)), rect.bottomRight() - QPoint(style::ConvertScale(8), style::ConvertScale(8)));
 			} else {
 				const auto &color = kSwatchColors[size_t(i) % kSwatchColors.size()];
 				p.setPen(Qt::NoPen);
@@ -763,7 +770,7 @@ not_null<Ui::RpWidget*> AddColorSwatchRow(
 				p.drawEllipse(rect.adjusted(2, 2, -2, -2));
 			}
 			if (*selected == i) {
-				p.setPen(QPen(st::windowBgActive->c, 2.5));
+				p.setPen(QPen(tokens.primary, 2.5));
 				p.setBrush(Qt::NoBrush);
 				p.drawEllipse(rect.adjusted(-2, -2, 2, 2));
 			}
@@ -776,7 +783,7 @@ not_null<Ui::RpWidget*> AddColorSwatchRow(
 		}
 		const auto me = static_cast<QMouseEvent*>(e.get());
 		const auto totalWidth = (count + 1) * swatchSize + count * gap;
-		const auto startX = std::max(4, (row->width() - totalWidth) / 2);
+		const auto startX = std::max(style::ConvertScale(4), (row->width() - totalWidth) / 2);
 		const auto relX = int(me->pos().x()) - startX;
 		if (relX >= 0) {
 			const auto slot = relX / (swatchSize + gap);
@@ -795,21 +802,32 @@ not_null<Ui::RpWidget*> AddColorSwatchRow(
 } // namespace
 
 QString BotSetupResult::formatUserMessage() const {
+	const auto isRu = IsRuLocale();
 	switch (errorType) {
 	case ErrorType::BotLimitExceeded:
-		return u"Bot limit reached (max 20 bots on @BotFather). Delete an unused bot and try again."_q;
+		return isRu
+			? u"\u0414\u043E\u0441\u0442\u0438\u0433\u043D\u0443\u0442 \u043B\u0438\u043C\u0438\u0442 \u0431\u043E\u0442\u043E\u0432 (\u043C\u0430\u043A\u0441. 20 \u0432 @BotFather). \u0423\u0434\u0430\u043B\u0438\u0442\u0435 \u043D\u0435\u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0435\u043C\u043E\u0433\u043E \u0431\u043E\u0442\u0430 \u0438 \u043F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0441\u043D\u043E\u0432\u0430."_q
+			: u"Bot limit reached (max 20 bots on @BotFather). Delete an unused bot and try again."_q;
 	case ErrorType::SpamBlock:
-		return u"Unable to message @BotFather due to account spam restrictions."_q;
+		return isRu
+			? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043D\u0430\u043F\u0438\u0441\u0430\u0442\u044C @BotFather \u0438\u0437-\u0437\u0430 \u0441\u043F\u0430\u043C-\u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u0439 \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u0430."_q
+			: u"Unable to message @BotFather due to account spam restrictions."_q;
 	case ErrorType::BotFatherBlocked:
-		return u"@BotFather is blocked. Unblock @BotFather and try again."_q;
+		return isRu
+			? u"@BotFather \u0437\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u0430\u043D. \u0420\u0430\u0437\u0431\u043B\u043E\u043A\u0438\u0440\u0443\u0439\u0442\u0435 @BotFather \u0438 \u043F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0441\u043D\u043E\u0432\u0430."_q
+			: u"@BotFather is blocked. Unblock @BotFather and try again."_q;
 	case ErrorType::FloodWait:
-		return u"Rate limited by Telegram ("_q
+		return (isRu
+			? u"\u041E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u0435 \u0447\u0430\u0441\u0442\u043E\u0442\u044B Telegram ("_q
+			: u"Rate limited by Telegram ("_q)
 			+ (rawDetail.isEmpty() ? u"FLOOD_WAIT"_q : rawDetail)
-			+ u"). Please try again later."_q;
+			+ (isRu ? u"). \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u043F\u043E\u0437\u0436\u0435."_q : u"). Please try again later."_q);
 	case ErrorType::None:
 		return QString();
 	default:
-		return u"Bot sync setup failed: "_q
+		return (isRu
+			? u"\u041E\u0448\u0438\u0431\u043A\u0430 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u0431\u043E\u0442\u0430 \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u0438: "_q
+			: u"Bot sync setup failed: "_q)
 			+ (rawDetail.isEmpty() ? u"UNKNOWN_ERROR"_q : rawDetail);
 	}
 }
@@ -1109,12 +1127,15 @@ void EnsureBotReady(
 
 void ShowProfileStylingBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto isRu = IsRuLocale();
 		const auto session = &controller->session();
 		const auto self = session->user();
 		const auto ownerId = peerToUser(self->id).bare;
 
-		box->setWidth(st::boxWideWidth);
-		box->setTitle(rpl::single(u"Profile Styling & Custom Emoji Status"_q));
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u0421\u0442\u0438\u043B\u044C \u043F\u0440\u043E\u0444\u0438\u043B\u044F \u0438 \u044D\u043C\u043E\u0434\u0437\u0438-\u0441\u0442\u0430\u0442\u0443\u0441"_q
+			: u"Profile Styling & Custom Emoji Status"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto container = box->verticalLayout();
@@ -1127,33 +1148,51 @@ void ShowProfileStylingBox(not_null<Window::SessionController*> controller) {
 		const auto state = box->lifetime().make_state<State>();
 		state->meta = MoltenProfile::GetSelfMetadataSnapshot(self);
 
-		// 1. Companion Bot Sync Section
-		Ui::AddSubsectionTitle(container, rpl::single(u"Companion Sync Bot"_q));
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(u"Synchronizes your custom appearance and emoji status across devices via @BotFather."_q),
-				st::boxDividerLabel));
+		Exd::Md3::AddHeroHeader(
+			container,
+			isRu ? u"\u041E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u0438\u0435 \u043F\u0440\u043E\u0444\u0438\u043B\u044F"_q : u"Profile Appearance"_q,
+			isRu
+				? u"\u0412\u0438\u0434\u043D\u043E \u0432\u0441\u0435\u043C \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044F\u043C MoltenGram \u0431\u0435\u0437 Telegram Premium"_q
+				: u"Visible to all MoltenGram users without Telegram Premium"_q,
+			&st::exdIconAppearance);
 
-		Ui::AddSkip(container, 8);
+		// 1. Companion Bot Sync Section
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"\u0411\u043E\u0442-\u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044F"_q : u"Companion Sync Bot"_q);
+		const auto botCard = Exd::Md3::AddCard(container);
+		botCard->add(
+			object_ptr<Ui::FlatLabel>(
+				botCard,
+				rpl::single(isRu
+					? u"\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0438\u0440\u0443\u0435\u0442 \u0441\u0442\u0438\u043B\u044C \u043F\u0440\u043E\u0444\u0438\u043B\u044F \u0438 \u044D\u043C\u043E\u0434\u0437\u0438-\u0441\u0442\u0430\u0442\u0443\u0441 \u043C\u0435\u0436\u0434\u0443 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430\u043C\u0438 \u0447\u0435\u0440\u0435\u0437 @BotFather."_q
+					: u"Synchronizes your custom appearance and emoji status across devices via @BotFather."_q),
+				st::boxDividerLabel),
+			style::margins(style::ConvertScale(16), style::ConvertScale(8), style::ConvertScale(16), style::ConvertScale(6)));
 
 		const auto botStatusText = [=] {
 			const auto botUser = GetSavedSelfBotUsername(ownerId);
 			if (MoltenProfile::BotProfileSyncEnabled() && !botUser.isEmpty()) {
-				return u"Companion Bot: @"_q + botUser + u" (Active & Synced)"_q;
+				return (isRu ? u"\u0411\u043E\u0442: @"_q : u"Companion Bot: @"_q)
+					+ botUser
+					+ (isRu ? u" (\u0430\u043A\u0442\u0438\u0432\u0435\u043D)"_q : u" (Active & Synced)"_q);
 			}
-			return u"Set up Sync Bot via @BotFather"_q;
+			return isRu
+				? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C \u0431\u043E\u0442\u0430 \u0447\u0435\u0440\u0435\u0437 @BotFather"_q
+				: u"Set up Sync Bot via @BotFather"_q;
 		};
 		const auto botButtonText = box->lifetime().make_state<rpl::variable<QString>>(
 			botStatusText());
-		const auto botButton = container->add(
+		const auto botButton = botCard->add(
 			object_ptr<Ui::SettingsButton>(
-				container,
+				botCard,
 				botButtonText->value(),
 				st::settingsButtonNoIcon));
 		const auto weakController = base::make_weak(controller);
 		botButton->setClickedCallback([=] {
-			controller->showToast(u"Setting up MoltenGram Sync bot via @BotFather..."_q);
+			controller->showToast(isRu
+				? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 \u0431\u043E\u0442\u0430 \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u0438 \u0447\u0435\u0440\u0435\u0437 @BotFather..."_q
+				: u"Setting up MoltenGram Sync bot via @BotFather..."_q);
 			EnsureBotReady(session, true, crl::guard(box, [=](BotSetupResult res) {
 				const auto strong = weakController.get();
 				if (res.success) {
@@ -1162,7 +1201,9 @@ void ShowProfileStylingBox(not_null<Window::SessionController*> controller) {
 					MoltenProfile::ResyncSelfMetadata(session, nullptr);
 					if (strong) {
 						strong->showToast(
-							u"Companion bot @"_q + res.botUsername + u" ready!"_q);
+							(isRu ? u"\u0411\u043E\u0442 @"_q : u"Companion bot @"_q)
+							+ res.botUsername
+							+ (isRu ? u" \u0433\u043E\u0442\u043E\u0432!"_q : u" ready!"_q));
 					}
 				} else if (res.errorType != ErrorType::AlreadyInProgress && strong) {
 					strong->showToast(res.formatUserMessage());
@@ -1171,20 +1212,25 @@ void ShowProfileStylingBox(not_null<Window::SessionController*> controller) {
 		});
 
 		// 2. Free Custom Emoji Status picker
-		Ui::AddSkip(container, 16);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Free Custom Emoji Status"_q));
-		container->add(
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"\u0411\u0435\u0441\u043F\u043B\u0430\u0442\u043D\u044B\u0439 \u044D\u043C\u043E\u0434\u0437\u0438-\u0441\u0442\u0430\u0442\u0443\u0441"_q : u"Free Custom Emoji Status"_q);
+		const auto statusCard = Exd::Md3::AddCard(container);
+		statusCard->add(
 			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(u"Set an animated emoji status next to your name without Telegram Premium."_q),
-				st::boxDividerLabel));
+				statusCard,
+				rpl::single(isRu
+					? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0430\u043D\u0438\u043C\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0439 \u044D\u043C\u043E\u0434\u0437\u0438-\u0441\u0442\u0430\u0442\u0443\u0441 \u0440\u044F\u0434\u043E\u043C \u0441 \u0438\u043C\u0435\u043D\u0435\u043C \u0431\u0435\u0437 Telegram Premium."_q
+					: u"Set an animated emoji status next to your name without Telegram Premium."_q),
+				st::boxDividerLabel),
+			style::margins(style::ConvertScale(16), style::ConvertScale(8), style::ConvertScale(16), style::ConvertScale(6)));
 
-		Ui::AddSkip(container, 8);
-
-		const auto statusButton = container->add(
+		const auto statusButton = statusCard->add(
 			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Choose Custom Emoji Status..."_q),
+				statusCard,
+				rpl::single(isRu
+					? u"\u0412\u044B\u0431\u0440\u0430\u0442\u044C \u044D\u043C\u043E\u0434\u0437\u0438-\u0441\u0442\u0430\u0442\u0443\u0441..."_q
+					: u"Choose Custom Emoji Status..."_q),
 				st::settingsButtonNoIcon));
 
 		const auto preview = Ui::CreateChild<Ui::RpWidget>(statusButton);
@@ -1238,52 +1284,59 @@ void ShowProfileStylingBox(not_null<Window::SessionController*> controller) {
 			refreshStatusPreview();
 		}, box->lifetime());
 
-		Ui::AddSkip(container, 8);
-		const auto clearStatusBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Reset Emoji Status to None"_q),
-				st::settingsButtonNoIcon));
-		clearStatusBtn->setClickedCallback([=] {
-			state->meta.emojiStatusDocId = 0;
-			state->meta.emojiStatusCollectible = false;
-			refreshStatusPreview();
-		});
+		Exd::Md3::AddCardRow(
+			statusCard,
+			isRu ? u"\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u044D\u043C\u043E\u0434\u0437\u0438-\u0441\u0442\u0430\u0442\u0443\u0441"_q : u"Reset Emoji Status to None"_q,
+			QString(),
+			[=] {
+				state->meta.emojiStatusDocId = 0;
+				state->meta.emojiStatusCollectible = false;
+				refreshStatusPreview();
+			});
 
 		// 3. Name Color picker
-		Ui::AddSkip(container, 16);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Name & Reply Accent Color"_q));
-		container->add(
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"\u0426\u0432\u0435\u0442 \u0438\u043C\u0435\u043D\u0438 \u0438 \u043E\u0442\u0432\u0435\u0442\u043E\u0432"_q : u"Name & Reply Accent Color"_q);
+		const auto nameColorCard = Exd::Md3::AddCard(container, 8);
+		nameColorCard->add(
 			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(u"Accent color for your name in chat headers and message replies."_q),
-				st::boxDividerLabel));
-
-		Ui::AddSkip(container, 8);
-		AddColorSwatchRow(container, 7, state->meta.nameColorId, [=](int idx) {
+				nameColorCard,
+				rpl::single(isRu
+					? u"\u0410\u043A\u0446\u0435\u043D\u0442\u043D\u044B\u0439 \u0446\u0432\u0435\u0442 \u0432\u0430\u0448\u0435\u0433\u043E \u0438\u043C\u0435\u043D\u0438 \u0432 \u0447\u0430\u0442\u0430\u0445 \u0438 \u0446\u0438\u0442\u0430\u0442\u0430\u0445."_q
+					: u"Accent color for your name in chat headers and message replies."_q),
+				st::boxDividerLabel),
+			style::margins(style::ConvertScale(16), style::ConvertScale(4), style::ConvertScale(16), style::ConvertScale(6)));
+		AddColorSwatchRow(nameColorCard, 7, state->meta.nameColorId, [=](int idx) {
 			state->meta.nameColorId = idx;
 		});
 
 		// 4. Profile Color picker
-		Ui::AddSkip(container, 16);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Profile Header Backdrop Color"_q));
-		container->add(
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"\u0426\u0432\u0435\u0442 \u0448\u0430\u043F\u043A\u0438 \u043F\u0440\u043E\u0444\u0438\u043B\u044F"_q : u"Profile Header Backdrop Color"_q);
+		const auto profileColorCard = Exd::Md3::AddCard(container, 8);
+		profileColorCard->add(
 			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(u"Backdrop color for your profile banner."_q),
-				st::boxDividerLabel));
-
-		Ui::AddSkip(container, 8);
-		AddColorSwatchRow(container, 8, state->meta.profileColorId, [=](int idx) {
+				profileColorCard,
+				rpl::single(isRu
+					? u"\u0424\u043E\u043D\u043E\u0432\u044B\u0439 \u0446\u0432\u0435\u0442 \u0431\u0430\u043D\u043D\u0435\u0440\u0430 \u0432\u0430\u0448\u0435\u0433\u043E \u043F\u0440\u043E\u0444\u0438\u043B\u044F."_q
+					: u"Backdrop color for your profile banner."_q),
+				st::boxDividerLabel),
+			style::margins(style::ConvertScale(16), style::ConvertScale(4), style::ConvertScale(16), style::ConvertScale(6)));
+		AddColorSwatchRow(profileColorCard, 8, state->meta.profileColorId, [=](int idx) {
 			state->meta.profileColorId = idx;
 		});
 
-		Ui::AddSkip(container, 16);
+		Ui::AddSkip(container, style::ConvertScale(8));
 		container->add(
 			object_ptr<Ui::FlatLabel>(
 				container,
-				rpl::single(u"Visible to all MoltenGram users without Telegram Premium. Encoded invisibly in your profile."_q),
-				st::boxDividerLabel));
+				rpl::single(isRu
+					? u"\u041C\u0435\u0442\u0430\u0434\u0430\u043D\u043D\u044B\u0435 \u043D\u0435\u0437\u0430\u043C\u0435\u0442\u043D\u043E \u043A\u043E\u0434\u0438\u0440\u0443\u044E\u0442\u0441\u044F \u0432 \u043F\u0440\u043E\u0444\u0438\u043B\u0435 \u0438\u043B\u0438 \u0431\u043E\u0442\u0435 \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u0438."_q
+					: u"Encoded invisibly in your profile or companion sync bot."_q),
+				st::boxDividerLabel),
+			style::margins(style::ConvertScale(16), 0, style::ConvertScale(16), style::ConvertScale(8)));
 
 		box->addButton(tr::lng_settings_save(), [=] {
 			MoltenProfile::UpdateSelfMetadata(
@@ -1291,8 +1344,8 @@ void ShowProfileStylingBox(not_null<Window::SessionController*> controller) {
 				state->meta,
 				crl::guard(controller, [=](bool ok) {
 					controller->showToast(ok
-						? u"Profile styling updated!"_q
-						: u"Saved locally (profile sync failed)."_q);
+						? (isRu ? u"\u0421\u0442\u0438\u043B\u044C \u043F\u0440\u043E\u0444\u0438\u043B\u044F \u043E\u0431\u043D\u043E\u0432\u043B\u0451\u043D!"_q : u"Profile styling updated!"_q)
+						: (isRu ? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E (\u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044F \u043D\u0435 \u0443\u0434\u0430\u043B\u0430\u0441\u044C)."_q : u"Saved locally (profile sync failed)."_q));
 				}));
 			box->closeBox();
 		});
@@ -1303,12 +1356,19 @@ void ShowProfileStylingBox(not_null<Window::SessionController*> controller) {
 void SetupSettings(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller) {
-	Ui::AddSubsectionTitle(container, rpl::single(u"Profile Styling & Emoji Status"_q));
+	const auto isRu = IsRuLocale();
+	Ui::AddSubsectionTitle(
+		container,
+		rpl::single(isRu
+			? u"\u0421\u0442\u0438\u043B\u044C \u043F\u0440\u043E\u0444\u0438\u043B\u044F \u0438 \u044D\u043C\u043E\u0434\u0437\u0438-\u0441\u0442\u0430\u0442\u0443\u0441"_q
+			: u"Profile Styling & Emoji Status"_q));
 
 	const auto button = container->add(
 		object_ptr<Ui::SettingsButton>(
 			container,
-			rpl::single(u"Profile Appearance & Custom Emoji"_q),
+			rpl::single(isRu
+				? u"\u041E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u0438\u0435 \u043F\u0440\u043E\u0444\u0438\u043B\u044F \u0438 \u043A\u0430\u0441\u0442\u043E\u043C\u043D\u044B\u0439 \u044D\u043C\u043E\u0434\u0437\u0438"_q
+				: u"Profile Appearance & Custom Emoji"_q),
 			st::settingsButtonNoIcon));
 
 	button->setClickedCallback([=] {

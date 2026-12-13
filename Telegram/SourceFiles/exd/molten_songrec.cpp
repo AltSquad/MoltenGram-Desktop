@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -9,12 +9,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/call_delayed.h"
 #include "base/timer.h"
+#include "base/weak_ptr.h"
 #include "core/application.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "ffmpeg/ffmpeg_utility.h"
 #include "lang/lang_keys.h"
 #include "media/audio/media_audio_capture.h"
@@ -22,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "ui/layers/generic_box.h"
 #include "ui/painter.h"
@@ -43,6 +46,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QPointer>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QUrl>
 #include <QtCore/QUrlQuery>
@@ -76,6 +80,10 @@ constexpr auto kConfigSongRecOnlineArtwork = "songrec_online_artwork";
 constexpr auto kDefaultAudDToken = "test";
 constexpr int kSampleRate = 16000;
 constexpr int kListenSeconds = 5;
+
+[[nodiscard]] bool IsRuLocale() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+}
 
 // Working directories for caching
 [[nodiscard]] QString SongRecCacheDir() {
@@ -773,13 +781,18 @@ void Service::finishWithResult(
 		not_null<Window::SessionController*> controller,
 		const std::optional<TrackResult> &result,
 		Fn<void(std::optional<TrackResult>)> callback) {
+	const auto isRu = IsRuLocale();
 	if (result && !result->empty()) {
 		setState(State::Success);
-		Ui::Toast::Show(u"Identified: "_q + result->formatted());
+		Ui::Toast::Show((isRu
+			? u"\u0420\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u043D\u043E: "_q
+			: u"Identified: "_q) + result->formatted());
 		showResultBox(controller, *result);
 	} else {
 		setState(State::Failed);
-		Ui::Toast::Show(u"Could not identify song"_q);
+		Ui::Toast::Show(isRu
+			? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0442\u044C \u0442\u0440\u0435\u043A"_q
+			: u"Could not identify song"_q);
 	}
 	if (callback) {
 		callback(result);
@@ -802,7 +815,9 @@ void Service::recognizeAudioBuffer(
 	}
 
 	setState(State::Processing);
-	Ui::Toast::Show(u"Identifying song..."_q);
+	Ui::Toast::Show(IsRuLocale()
+		? u"\u0420\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435 \u0442\u0440\u0435\u043A\u0430..."_q
+		: u"Identifying song..."_q);
 
 	const auto cacheKey = HashData(pcm16Mono);
 	if (const auto cached = readDiskCache(cacheKey)) {
@@ -920,7 +935,9 @@ void Service::recognizeFromMic(
 	}
 
 	setState(State::Listening);
-	Ui::Toast::Show(u"Listening for music..."_q);
+	Ui::Toast::Show(IsRuLocale()
+		? u"\u041F\u0440\u043E\u0441\u043B\u0443\u0448\u0438\u0432\u0430\u043D\u0438\u0435 \u043C\u0443\u0437\u044B\u043A\u0438..."_q
+		: u"Listening for music..."_q);
 
 	_capturedBuffer.clear();
 	_micListening = true;
@@ -1020,7 +1037,9 @@ void Service::recognizeFile(
 	}
 
 	setState(State::Processing);
-	Ui::Toast::Show(u"Identifying song..."_q);
+	Ui::Toast::Show(IsRuLocale()
+		? u"\u0420\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435 \u0442\u0440\u0435\u043A\u0430..."_q
+		: u"Identifying song..."_q);
 
 	const QFileInfo fi(filePath);
 	const auto cacheKey = HashString(filePath + u":"_q + QString::number(fi.size()));
@@ -1100,7 +1119,7 @@ void Service::queryShazam(
 		return;
 	}
 	auto nam = new QNetworkAccessManager(qApp);
-	auto req = QNetworkRequest(QUrl(urlStr));
+	QNetworkRequest req{ QUrl(urlStr) };
 	req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json"_q);
 	req.setRawHeader("Content-Language", "en_US");
 	req.setRawHeader("User-Agent", "Dalvik/2.1.0 (Linux; U; Android 13; Pixel 7 Build/TQ3A.230805.001)");
@@ -1210,7 +1229,7 @@ void Service::queryAudD(
 	filePart.setBody(wavData);
 	multiPart->append(filePart);
 
-	auto req = QNetworkRequest(QUrl(u"https://api.audd.io/"_q));
+	QNetworkRequest req{ QUrl(u"https://api.audd.io/"_q) };
 	const auto reply = nam->post(req, multiPart);
 	multiPart->setParent(reply);
 
@@ -1296,7 +1315,8 @@ void Service::fetchCoverByMetadata(
 		return;
 	}
 	auto nam = new QNetworkAccessManager(qApp);
-	const auto reply = nam->get(QNetworkRequest(itunesUrl));
+	QNetworkRequest itunesReq{ itunesUrl };
+	const auto reply = nam->get(itunesReq);
 	connect(reply, &QNetworkReply::finished, reply, [=] {
 		reply->deleteLater();
 		nam->deleteLater();
@@ -1323,7 +1343,8 @@ void Service::fetchCoverByMetadata(
 			+ QString::fromUtf8(QUrl::toPercentEncoding(query))
 			+ u"&limit=1"_q);
 		auto dNam = new QNetworkAccessManager(qApp);
-		const auto dReply = dNam->get(QNetworkRequest(deezerUrl));
+		QNetworkRequest deezerReq{ deezerUrl };
+		const auto dReply = dNam->get(deezerReq);
 		connect(dReply, &QNetworkReply::finished, dReply, [=] {
 			dReply->deleteLater();
 			dNam->deleteLater();
@@ -1367,7 +1388,8 @@ void Service::downloadCover(
 		return;
 	}
 	auto nam = new QNetworkAccessManager(qApp);
-	const auto reply = nam->get(QNetworkRequest(QUrl(url)));
+	QNetworkRequest coverReq{ QUrl(url) };
+	const auto reply = nam->get(coverReq);
 	connect(reply, &QNetworkReply::finished, reply, [=] {
 		reply->deleteLater();
 		nam->deleteLater();
@@ -1396,45 +1418,61 @@ void Service::showResultBox(
 		not_null<Window::SessionController*> controller,
 		const TrackResult &result) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(st::boxWideWidth);
-		box->setTitle(rpl::single(u"Music Recognition Result"_q));
+		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u044F"_q
+			: u"Music Recognition Result"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
-		const auto container = box->verticalLayout();
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			result.title.isEmpty()
+				? (isRu ? u"\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0439 \u0442\u0440\u0435\u043A"_q : u"Unknown Track"_q)
+				: result.title,
+			result.artist.isEmpty()
+				? (isRu ? u"\u0418\u0441\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C \u043D\u0435 \u0443\u043A\u0430\u0437\u0430\u043D"_q : u"Unknown Artist"_q)
+				: result.artist,
+			&st::menuIconSoundOn);
 
-		// Cover Art Widget
-		const auto coverContainer = container->add(
-			object_ptr<Ui::RpWidget>(container));
-		coverContainer->resize(box->width(), 176);
+		const auto coverCard = Exd::Md3::AddCard(content, style::ConvertScale(12));
+		const auto coverContainer = coverCard->add(
+			object_ptr<Ui::RpWidget>(coverCard));
+		coverContainer->resize(box->width(), style::ConvertScale(176));
 
 		auto coverState = box->lifetime().make_state<QImage>();
+		if (!result.localCoverPath.isEmpty() && QFile::exists(result.localCoverPath)) {
+			coverState->load(result.localCoverPath);
+		}
 
 		coverContainer->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(coverContainer);
 			auto hq = PainterHighQualityEnabler(p);
-			const int size = 150;
-			const QRect r((coverContainer->width() - size) / 2, 8, size, size);
+			const int size = style::ConvertScale(152);
+			const int radius = style::ConvertScale(18);
+			const QRect r(
+				(coverContainer->width() - size) / 2,
+				(coverContainer->height() - size) / 2,
+				size,
+				size);
 
-			const auto isDark = (st::windowBg->c.lightness() < 128);
+			const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 			p.setPen(Qt::NoPen);
-			p.setBrush(isDark ? QColor(36, 36, 44) : QColor(235, 235, 240));
-			p.drawRoundedRect(r, 16, 16);
+			p.setBrush(tokens.surfaceContainerHigh);
+			p.drawRoundedRect(r, radius, radius);
 
 			if (!coverState->isNull()) {
-				p.setClipPath([&] {
-					QPainterPath path;
-					path.addRoundedRect(r, 16, 16);
-					return path;
-				}());
+				QPainterPath path;
+				path.addRoundedRect(r, radius, radius);
+				p.setClipPath(path);
 				p.drawImage(r, *coverState);
 			} else {
-				p.setPen(isDark ? QColor(180, 180, 190) : QColor(90, 90, 100));
-				p.setFont(style::font(24, 0, 0));
-				p.drawText(r, Qt::AlignCenter, u"🎵"_q);
+				st::menuIconSoundOn.paintInCenter(p, r, tokens.onSurfaceVariant);
 			}
 		}, coverContainer->lifetime());
 
-		if (!result.coverUrl.isEmpty()) {
+		if (coverState->isNull() && !result.coverUrl.isEmpty()) {
 			downloadCover(result.coverUrl, crl::guard(coverContainer, [=](QString local) {
 				if (!local.isEmpty()) {
 					coverState->load(local);
@@ -1443,61 +1481,77 @@ void Service::showResultBox(
 			}));
 		}
 
-		Ui::AddSkip(container, 8);
-
-		// Title Label
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(result.title),
-				st::defaultSubsectionTitle));
-
-		// Artist Label
-		if (!result.artist.isEmpty()) {
-			Ui::AddSkip(container, 4);
-			container->add(
-				object_ptr<Ui::FlatLabel>(
-					container,
-					rpl::single(u"Artist: "_q + result.artist),
-					st::defaultFlatLabel));
-		}
-
-		// Album Label
-		if (!result.album.isEmpty()) {
-			Ui::AddSkip(container, 4);
-			container->add(
-				object_ptr<Ui::FlatLabel>(
-					container,
-					rpl::single(u"Album: "_q + result.album),
-					st::boxDividerLabel));
-		}
-
-		// Action Buttons inside body
-		Ui::AddSkip(container, 16);
-		const auto ytBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"🔍  Search on YouTube"_q),
-				st::settingsButtonNoIcon));
-		ytBtn->setAllowTextLines();
-		ytBtn->setClickedCallback([=] {
-			QDesktopServices::openUrl(QUrl(result.searchUrl()));
-		});
-
-		Ui::AddSkip(container, 8);
-		const auto copyBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"📋  Copy Track Info"_q),
-				st::settingsButtonNoIcon));
-		copyBtn->setAllowTextLines();
-		copyBtn->setClickedCallback([=] {
-			if (const auto clipboard = QGuiApplication::clipboard()) {
-				clipboard->setText(result.formatted());
+		if (!result.artist.isEmpty() || !result.album.isEmpty()) {
+			Exd::Md3::AddSectionLabel(
+				content,
+				isRu ? u"\u0418\u043D\u0444\u043E\u0440\u043C\u0430\u0446\u0438\u044F"_q : u"Details"_q);
+			const auto metaCard = Exd::Md3::AddCard(content);
+			if (!result.artist.isEmpty()) {
+				Exd::Md3::AddCardRow(
+					metaCard,
+					isRu ? u"\u0418\u0441\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C"_q : u"Artist"_q,
+					result.artist,
+					[=] {
+						if (const auto clipboard = QGuiApplication::clipboard()) {
+							clipboard->setText(result.artist);
+						}
+						Ui::Toast::Show(isRu
+							? u"\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u043E \u0432 \u0431\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0435\u043D\u0430"_q
+							: u"Copied to clipboard"_q);
+					});
 			}
-			Ui::Toast::Show(u"Copied to clipboard"_q);
-		});
+			if (!result.album.isEmpty()) {
+				Exd::Md3::AddCardRow(
+					metaCard,
+					isRu ? u"\u0410\u043B\u044C\u0431\u043E\u043C"_q : u"Album"_q,
+					result.album,
+					[=] {
+						if (const auto clipboard = QGuiApplication::clipboard()) {
+							clipboard->setText(result.album);
+						}
+						Ui::Toast::Show(isRu
+							? u"\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u043E \u0432 \u0431\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0435\u043D\u0430"_q
+							: u"Copied to clipboard"_q);
+					});
+			}
+		}
 
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u044F"_q : u"Actions"_q);
+		const auto actionsCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			isRu ? u"\u041D\u0430\u0439\u0442\u0438 \u043D\u0430 YouTube"_q : u"Search on YouTube"_q,
+			result.formatted(),
+			[=] {
+				QDesktopServices::openUrl(QUrl(result.searchUrl()));
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconSearch);
+
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			isRu ? u"\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435"_q : u"Copy Track Info"_q,
+			result.formatted(),
+			[=] {
+				if (const auto clipboard = QGuiApplication::clipboard()) {
+					clipboard->setText(result.formatted());
+				}
+				Ui::Toast::Show(isRu
+					? u"\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u043E \u0432 \u0431\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0435\u043D\u0430"_q
+					: u"Copied to clipboard"_q);
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconCopy);
+
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] {
 			box->closeBox();
 		});
@@ -1506,153 +1560,198 @@ void Service::showResultBox(
 
 void Service::showSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(std::max(st::boxWideWidth, style::ConvertScale(500)));
-		box->setTitle(rpl::single(u"Music Recognition (SongRec / AudD)"_q));
+		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u0420\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435 \u043C\u0443\u0437\u044B\u043A\u0438 (SongRec / AudD)"_q
+			: u"Music Recognition (SongRec / AudD)"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
-		const auto container = box->verticalLayout();
+		const auto content = box->verticalLayout();
+		const auto recognizing = Service::Instance().isRecognizing();
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu
+				? u"\u0420\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435 \u043C\u0443\u0437\u044B\u043A\u0438"_q
+				: u"Music Recognition Engine"_q,
+			isRu
+				? u"\u041E\u043F\u0440\u0435\u0434\u0435\u043B\u044F\u0439\u0442\u0435 \u0442\u0440\u0435\u043A\u0438 \u0441 \u043C\u0438\u043A\u0440\u043E\u0444\u043E\u043D\u0430, \u043F\u043B\u0435\u0435\u0440\u0430 \u0438\u043B\u0438 \u0430\u0443\u0434\u0438\u043E\u0444\u0430\u0439\u043B\u043E\u0432 \u043F\u043E \u0430\u043A\u0443\u0441\u0442\u0438\u0447\u0435\u0441\u043A\u043E\u043C\u0443 \u043E\u0442\u043F\u0435\u0447\u0430\u0442\u043A\u0443"_q
+				: u"Identify music from microphone, playback, or audio files using acoustic fingerprints"_q,
+			&st::menuIconSoundOn,
+			recognizing
+				? (isRu ? u"\u041F\u041E\u0418\u0421\u041A"_q : u"ACTIVE"_q)
+				: (isRu ? u"\u0413\u041E\u0422\u041E\u0412\u041E"_q : u"READY"_q));
 
-		// 1. Main Engine Section
-		Ui::AddSubsectionTitle(container, rpl::single(u"Music Recognition Engine"_q));
+		const auto enabledState = box->lifetime().make_state<bool>(IsEnabled());
+		const auto artworkState = box->lifetime().make_state<bool>(OnlineArtworkFallback());
 
-		const auto enabledCheckbox = container->add(
-			object_ptr<Ui::Checkbox>(
-				container,
-				u"Enable SongRec music recognition"_q,
-				IsEnabled(),
-				st::defaultCheckbox));
+		const auto mainCard = Exd::Md3::AddCard(content);
+		const auto enabledToggle = Exd::Md3::AddCardToggle(
+			mainCard,
+			isRu
+				? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435 \u043C\u0443\u0437\u044B\u043A\u0438"_q
+				: u"Enable SongRec music recognition"_q,
+			*enabledState,
+			[=](bool checked) {
+				*enabledState = checked;
+			});
 
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(u"Identify music from microphone, system audio, or audio files using acoustic fingerprints."_q),
-				st::boxDividerLabel));
-
-		const auto engineWrap = container->add(
+		const auto engineWrap = content->add(
 			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
-				container,
-				object_ptr<Ui::VerticalLayout>(container)));
-
+				content,
+				object_ptr<Ui::VerticalLayout>(content)));
 		const auto engineOptions = engineWrap->entity();
 
-		Ui::AddSkip(engineOptions, 8);
-		Ui::AddSubsectionTitle(engineOptions, rpl::single(u"Recognition Provider"_q));
+		Exd::Md3::AddSectionLabel(
+			engineOptions,
+			isRu ? u"\u041F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440 \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u044F"_q : u"Recognition Provider"_q);
+		const auto providerCard = Exd::Md3::AddCard(engineOptions);
+		const auto weakBox = base::make_weak(box.get());
+		const auto weakProviderCard = QPointer<Ui::VerticalLayout>(providerCard);
+		const auto rebuildProviders = box->lifetime().make_state<Fn<void()>>();
+		*rebuildProviders = [=] {
+			if (!weakBox || !weakProviderCard) {
+				return;
+			}
+			weakProviderCard->clear();
+			const auto cur = CurrentProvider();
+			struct ProviderItem {
+				Provider id;
+				QString title;
+				QString subtitle;
+			};
+			const std::vector<ProviderItem> items = {
+				{
+					Provider::Auto,
+					isRu ? u"\u0410\u0432\u0442\u043E (Shazam + AudD)"_q : u"Auto (Shazam + AudD)"_q,
+					isRu
+						? u"\u0421\u043D\u0430\u0447\u0430\u043B\u0430 \u043E\u0442\u043F\u0435\u0447\u0430\u0442\u043E\u043A Shazam, \u0437\u0430\u0442\u0435\u043C \u0440\u0435\u0437\u0435\u0440\u0432\u043D\u044B\u0439 AudD"_q
+						: u"Shazam acoustic fingerprint with AudD fallback"_q,
+				},
+				{
+					Provider::Shazam,
+					u"Shazam"_q,
+					isRu
+						? u"\u0410\u043A\u0443\u0441\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0439 \u043E\u0442\u043F\u0435\u0447\u0430\u0442\u043E\u043A (\u0431\u0435\u0437 \u043A\u043B\u044E\u0447\u0430 API)"_q
+						: u"Acoustic fingerprint (no API key needed)"_q,
+				},
+				{
+					Provider::AudD,
+					u"AudD"_q,
+					isRu
+						? u"\u041E\u0431\u043B\u0430\u0447\u043D\u044B\u0439 API \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u044F \u043C\u0443\u0437\u044B\u043A\u0438"_q
+						: u"Cloud music recognition API"_q,
+				},
+			};
+			for (const auto &item : items) {
+				const auto active = (cur == item.id);
+				Exd::Md3::AddCardRow(
+					weakProviderCard,
+					item.title,
+					item.subtitle,
+					[=] {
+						SetProvider(item.id);
+						if (weakBox && *rebuildProviders) {
+							(*rebuildProviders)();
+						}
+					},
+					active ? (isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D"_q : u"Active"_q) : QString(),
+					QColor(),
+					QColor(),
+					active);
+			}
+			weakProviderCard->resizeToWidth(weakBox->width());
+		};
+		(*rebuildProviders)();
 
-		const auto providerGroup = std::make_shared<Ui::RadiobuttonGroup>(
-			static_cast<int>(CurrentProvider()));
+		const auto artworkCard = Exd::Md3::AddCard(engineOptions);
+		Exd::Md3::AddCardToggle(
+			artworkCard,
+			isRu
+				? u"\u0418\u0441\u043A\u0430\u0442\u044C \u043E\u0431\u043B\u043E\u0436\u043A\u0438 \u0430\u043B\u044C\u0431\u043E\u043C\u043E\u0432 \u0432 \u0432\u044B\u0441\u043E\u043A\u043E\u043C \u043A\u0430\u0447\u0435\u0441\u0442\u0432\u0435"_q
+				: u"Search high-resolution album artwork online"_q,
+			*artworkState,
+			[=](bool checked) {
+				*artworkState = checked;
+			});
 
-		const auto autoRadio = engineOptions->add(
-			object_ptr<Ui::Radiobutton>(
-				engineOptions,
-				providerGroup,
-				static_cast<int>(Provider::Auto),
-				u"Auto (Shazam fingerprint with AudD fallback)"_q));
-		autoRadio->setCheckAlignment(style::al_topleft);
-		Ui::AddSkip(engineOptions, 6);
-
-		const auto shazamRadio = engineOptions->add(
-			object_ptr<Ui::Radiobutton>(
-				engineOptions,
-				providerGroup,
-				static_cast<int>(Provider::Shazam),
-				u"Shazam (Acoustic Fingerprint)"_q));
-		shazamRadio->setCheckAlignment(style::al_topleft);
-		Ui::AddSkip(engineOptions, 6);
-
-		const auto auddRadio = engineOptions->add(
-			object_ptr<Ui::Radiobutton>(
-				engineOptions,
-				providerGroup,
-				static_cast<int>(Provider::AudD),
-				u"AudD (Cloud Recognition API)"_q));
-		auddRadio->setCheckAlignment(style::al_topleft);
-
-		providerGroup->setChangedCallback([=](int val) {
-			SetProvider(static_cast<Provider>(val));
-		});
-
-		Ui::AddSkip(engineOptions, 16);
-		const auto artworkCheckbox = engineOptions->add(
-			object_ptr<Ui::Checkbox>(
-				engineOptions,
-				u"Search High-Resolution Album Artwork Online"_q,
-				OnlineArtworkFallback(),
-				st::defaultCheckbox));
-
-		engineOptions->add(
-			object_ptr<Ui::FlatLabel>(
-				engineOptions,
-				rpl::single(u"Automatically search and download high-resolution cover artwork when identifying music."_q),
-				st::boxDividerLabel));
-
-		engineWrap->toggle(IsEnabled(), anim::type::instant);
-		enabledCheckbox->checkedChanges(
+		engineWrap->toggle(*enabledState, anim::type::instant);
+		enabledToggle->toggledValue(
 		) | rpl::on_next([=](bool checked) {
+			*enabledState = checked;
 			engineWrap->toggle(checked, anim::type::normal);
-		}, enabledCheckbox->lifetime());
+		}, enabledToggle->lifetime());
 
-		// 2. AudD API Section
-		Ui::AddSkip(container, 16);
-		Ui::AddSubsectionTitle(container, rpl::single(u"AudD API Configuration (Optional)"_q));
-		Ui::AddSkip(container, 8);
-
-		container->add(
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu
+				? u"\u041A\u043E\u043D\u0444\u0438\u0433\u0443\u0440\u0430\u0446\u0438\u044F AudD API (\u043D\u0435\u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E)"_q
+				: u"AudD API Configuration (Optional)"_q);
+		const auto tokenCard = Exd::Md3::AddCard(content, style::ConvertScale(10));
+		tokenCard->add(
 			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(u"Personal API token from audd.io for higher rate limits and extended library access."_q),
-				st::boxDividerLabel));
-
-		Ui::AddSkip(container, 8);
-		const auto auddTokenField = container->add(
+				tokenCard,
+				rpl::single(isRu
+					? u"\u041B\u0438\u0447\u043D\u044B\u0439 \u0442\u043E\u043A\u0435\u043D audd.io \u0434\u043B\u044F \u0443\u0432\u0435\u043B\u0438\u0447\u0435\u043D\u0438\u044F \u043B\u0438\u043C\u0438\u0442\u043E\u0432 \u0438 \u0440\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u043D\u043E\u0439 \u0431\u0430\u0437\u044B"_q
+					: u"Personal API token from audd.io for higher rate limits and extended library access"_q),
+				st::boxDividerLabel),
+			QMargins(
+				style::ConvertScale(14),
+				style::ConvertScale(4),
+				style::ConvertScale(14),
+				style::ConvertScale(6)));
+		const auto auddTokenField = tokenCard->add(
 			object_ptr<Ui::InputField>(
-				container,
+				tokenCard,
 				st::defaultInputField,
-				rpl::single(u"Enter AudD API Token"_q),
-				AudDApiToken()));
+				rpl::single(isRu ? u"\u0412\u0432\u0435\u0434\u0438\u0442\u0435 AudD API \u0442\u043E\u043A\u0435\u043D"_q : u"Enter AudD API Token"_q),
+				AudDApiToken()),
+			QMargins(
+				style::ConvertScale(14),
+				style::ConvertScale(2),
+				style::ConvertScale(14),
+				style::ConvertScale(8)));
 
-		// 3. Test Recognition Section
-		Ui::AddSkip(container, 16);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Test & Identify Music"_q));
-		Ui::AddSkip(container, 8);
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 \u0438 \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435"_q : u"Test & Identify Music"_q);
+		const auto testCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			testCard,
+			isRu ? u"\u0420\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0442\u044C \u0441 \u043C\u0438\u043A\u0440\u043E\u0444\u043E\u043D\u0430"_q : u"Start Recognition (Microphone)"_q,
+			recognizing
+				? (isRu ? u"\u0421\u0442\u0430\u0442\u0443\u0441: \u043F\u0440\u043E\u0441\u043B\u0443\u0448\u0438\u0432\u0430\u043D\u0438\u0435 / \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435..."_q : u"Status: Listening / Identifying music..."_q)
+				: (isRu ? u"\u0417\u0430\u043F\u0438\u0441\u0430\u0442\u044C 5 \u0441\u0435\u043A\u0443\u043D\u0434 \u0437\u0432\u0443\u043A\u0430 \u0441 \u043C\u0438\u043A\u0440\u043E\u0444\u043E\u043D\u0430"_q : u"Listen for 5 seconds via microphone"_q),
+			[=] {
+				box->closeBox();
+				RecognizeFromMic(controller);
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconSoundSelect);
 
-		const auto statusText = Service::Instance().isRecognizing()
-			? u"Status: 🎙 Listening / Identifying music..."_q
-			: u"Status: Ready"_q;
+		Exd::Md3::AddCardRow(
+			testCard,
+			isRu ? u"\u0420\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0442\u044C \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u0442\u0440\u0435\u043A"_q : u"Recognize from Current Playback"_q,
+			isRu
+				? u"\u041E\u043F\u0440\u0435\u0434\u0435\u043B\u0438\u0442\u044C \u0438\u0433\u0440\u0430\u044E\u0449\u0443\u044E \u0432 \u043F\u043B\u0435\u0435\u0440\u0435 \u043A\u043E\u043C\u043F\u043E\u0437\u0438\u0446\u0438\u044E"_q
+				: u"Identify the currently playing audio track"_q,
+			[=] {
+				box->closeBox();
+				RecognizeCurrentPlayback(controller);
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconSoundOn);
 
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(statusText),
-				st::defaultFlatLabel));
-
-		Ui::AddSkip(container, 8);
-		const auto micBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"🎙  Start Recognition (Microphone)"_q),
-				st::settingsButtonNoIcon));
-		micBtn->setAllowTextLines();
-		micBtn->setClickedCallback([=] {
-			box->closeBox();
-			RecognizeFromMic(controller);
-		});
-
-		Ui::AddSkip(container, 8);
-		const auto playBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"🔊  Recognize from Current Playback"_q),
-				st::settingsButtonNoIcon));
-		playBtn->setAllowTextLines();
-		playBtn->setClickedCallback([=] {
-			box->closeBox();
-			RecognizeCurrentPlayback(controller);
-		});
-
-		// Footer Buttons: Clean Save and Cancel
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_settings_save(), [=] {
-			SetEnabled(enabledCheckbox->checked());
-			SetOnlineArtworkFallback(artworkCheckbox->checked());
+			SetEnabled(*enabledState);
+			SetOnlineArtworkFallback(*artworkState);
 			SetAudDApiToken(auddTokenField->getLastText().trimmed());
 			box->closeBox();
 		});
@@ -1690,18 +1789,29 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 void SetupSettings(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller) {
-	Ui::AddSubsectionTitle(container, rpl::single(u"Music Recognition (SongRec / AudD)"_q));
-
-	const auto button = container->add(
-		object_ptr<Ui::SettingsButton>(
-			container,
-			rpl::single(u"SongRec & AudD Music Identifier"_q),
-			st::settingsButtonNoIcon));
-	button->setAllowTextLines();
-
-	button->setClickedCallback([=] {
-		ShowSettingsBox(controller);
-	});
+	const auto isRu = IsRuLocale();
+	Exd::Md3::AddSectionLabel(
+		container,
+		isRu
+			? u"\u0420\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435 \u043C\u0443\u0437\u044B\u043A\u0438 (SongRec / AudD)"_q
+			: u"Music Recognition (SongRec / AudD)"_q);
+	const auto card = Exd::Md3::AddCard(container);
+	Exd::Md3::AddCardRow(
+		card,
+		isRu
+			? u"\u041E\u043F\u0440\u0435\u0434\u0435\u043B\u0438\u0442\u0435\u043B\u044C \u043C\u0443\u0437\u044B\u043A\u0438 SongRec \u0438 AudD"_q
+			: u"SongRec & AudD Music Identifier"_q,
+		isRu
+			? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0430 \u0438 \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u044F \u0442\u0440\u0435\u043A\u043E\u0432"_q
+			: u"Configure recognition provider and identify tracks"_q,
+		[=] {
+			ShowSettingsBox(controller);
+		},
+		QString(),
+		QColor(),
+		QColor(),
+		false,
+		&st::menuIconSoundOn);
 }
 
 } // namespace Exd::SongRec

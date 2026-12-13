@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -46,6 +46,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtNetwork/QNetworkRequest>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 namespace Exd::PluginStore {
@@ -852,15 +853,28 @@ void ShowStoreBox(not_null<Window::SessionController*> controller) {
 		const auto weakController = base::make_weak(controller);
 		const auto loadedPlugins = box->lifetime().make_state<std::vector<CatalogPlugin>>();
 
-		const auto riskColors = [](const QString &level) -> std::pair<QColor, QColor> {
+		const auto blendOver = [](const QColor &top, const QColor &base) {
+			const auto a = top.alphaF();
+			return QColor(
+				int(std::round(top.red() * a + base.red() * (1.0 - a))),
+				int(std::round(top.green() * a + base.green() * (1.0 - a))),
+				int(std::round(top.blue() * a + base.blue() * (1.0 - a))));
+		};
+
+		const auto riskColors = [=](const QString &level) -> std::pair<QColor, QColor> {
+			const auto cardBg = Exd::Md3::CurrentSurfaceTokens().surfaceContainerLow;
 			const auto l = level.trimmed().toLower();
+			auto bg = QColor(0x1E, 0x8E, 0x3E, 40);
+			auto fg = QColor(0x1E, 0x8E, 0x3E);
 			if (l == u"critical"_q || l == u"high"_q) {
-				return { QColor(0xB3, 0x26, 0x1E, 45), QColor(0xD9, 0x30, 0x25) };
+				bg = QColor(0xB3, 0x26, 0x1E, 45);
+				fg = QColor(0xD9, 0x30, 0x25);
+			} else if (l == u"medium"_q) {
+				bg = QColor(0xF2, 0x99, 0x00, 45);
+				fg = QColor(0xE3, 0x74, 0x00);
 			}
-			if (l == u"medium"_q) {
-				return { QColor(0xF2, 0x99, 0x00, 45), QColor(0xE3, 0x74, 0x00) };
-			}
-			return { QColor(0x1E, 0x8E, 0x3E, 40), QColor(0x1E, 0x8E, 0x3E) };
+			const auto blendedBg = blendOver(bg, cardBg);
+			return { bg, Exd::Md3::EnsureWcagAaBody(fg, blendedBg) };
 		};
 
 		const auto rebuild = box->lifetime().make_state<Fn<void()>>();
@@ -888,7 +902,12 @@ void ShowStoreBox(not_null<Window::SessionController*> controller) {
 						? (isRu ? u"KPM \u043F\u043E\u0434\u043F\u0438\u0441\u0430\u043D"_q : u"KPM Verified"_q)
 						: RiskBadgeLabel(pl.riskLevel, pl.riskScore, isRu);
 					const auto [badgeBg, badgeFg] = pl.kpmSigned
-						? std::pair<QColor, QColor>{ QColor(0x1E, 0x8E, 0x3E, 42), QColor(0x1E, 0x8E, 0x3E) }
+						? [&]() -> std::pair<QColor, QColor> {
+							const auto cardBg = Exd::Md3::CurrentSurfaceTokens().surfaceContainerLow;
+							const auto bg = QColor(0x1E, 0x8E, 0x3E, 42);
+							const auto fg = QColor(0x1E, 0x8E, 0x3E);
+							return { bg, Exd::Md3::EnsureWcagAaBody(fg, blendOver(bg, cardBg)) };
+						}()
 						: riskColors(pl.riskLevel);
 					const auto compatTag = (pl.status == u"library"_q)
 						? (isRu ? u"\u0411\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0430"_q : u"Library"_q)

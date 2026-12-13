@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -63,7 +63,38 @@ constexpr int kPbkdf2Iters = 100000;
 		u"molten_custom_commands.json"_q,
 		u"molten_plugin_store.json"_q,
 		u"molten_playlists.json"_q,
+		u"molten_custom_pills.json"_q,
 	};
+}
+
+[[nodiscard]] QStringList CompanionDirs() {
+	return {
+		u"molten_bookmarks"_q,
+		u"molten_local_names"_q,
+		u"molten_regex_filters"_q,
+	};
+}
+
+[[nodiscard]] bool IsAllowedCompanionKey(const QString &key) {
+	if (CompanionFiles().contains(key)) {
+		return true;
+	}
+	const auto slash = key.indexOf(u'/'_q);
+	if (slash <= 0 || key.indexOf(u'/'_q, slash + 1) >= 0) {
+		return false;
+	}
+	const auto dirName = key.left(slash);
+	const auto fileName = key.mid(slash + 1);
+	if (!CompanionDirs().contains(dirName)) {
+		return false;
+	}
+	if (fileName.isEmpty()
+		|| fileName.contains(u'\\'_q)
+		|| fileName.contains(u".."_q)
+		|| !fileName.endsWith(u".json"_q)) {
+		return false;
+	}
+	return true;
 }
 
 [[nodiscard]] bool DeriveKey(
@@ -106,6 +137,23 @@ QByteArray BuildBackupPayload() {
 		QFile f(baseDir + u"/"_q + rel);
 		if (f.open(QIODevice::ReadOnly)) {
 			filesObj.insert(rel, QString::fromUtf8(f.readAll().toBase64()));
+		}
+	}
+	for (const auto &dirName : CompanionDirs()) {
+		const auto dir = QDir(baseDir + u"/"_q + dirName);
+		if (!dir.exists()) {
+			continue;
+		}
+		const auto entries = dir.entryList(
+			{ u"*.json"_q },
+			QDir::Files | QDir::NoDotAndDotDot);
+		for (const auto &fileName : entries) {
+			QFile f(dir.filePath(fileName));
+			if (f.open(QIODevice::ReadOnly)) {
+				filesObj.insert(
+					dirName + u"/"_q + fileName,
+					QString::fromUtf8(f.readAll().toBase64()));
+			}
 		}
 	}
 	root.insert(u"files"_q, filesObj);
@@ -301,14 +349,15 @@ BackupResult ImportFromFile(const QString &filePath, const QString &password) {
 		const auto filesObj = root.value(u"files"_q).toObject();
 		const auto baseDir = AppDataDir();
 		QDir().mkpath(baseDir);
-		const auto allowed = CompanionFiles();
 		for (auto it = filesObj.constBegin(); it != filesObj.constEnd(); ++it) {
-			if (!allowed.contains(it.key())) {
+			if (!IsAllowedCompanionKey(it.key())) {
 				continue;
 			}
 			const auto decoded = QByteArray::fromBase64(it.value().toString().toUtf8());
 			if (!decoded.isEmpty()) {
-				QFile out(baseDir + u"/"_q + it.key());
+				const auto outPath = baseDir + u"/"_q + it.key();
+				QDir().mkpath(QFileInfo(outPath).absolutePath());
+				QFile out(outPath);
 				if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
 					out.write(decoded);
 					++res.restoredFiles;
@@ -322,11 +371,11 @@ BackupResult ImportFromFile(const QString &filePath, const QString &password) {
 BackupResult ImportExteraBackup(const QString &filePath) {
 	QFile f(filePath);
 	if (!f.open(QIODevice::ReadOnly)) {
-		return { .ok = false, .error = u"Cannot open exteraGram backup file"_q };
+		return { .ok = false, .error = u"Cannot open external JSON backup file"_q };
 	}
 	const auto doc = QJsonDocument::fromJson(f.readAll());
 	if (!doc.isObject()) {
-		return { .ok = false, .error = u"Expected JSON exteraGram backup"_q };
+		return { .ok = false, .error = u"Expected valid JSON backup file"_q };
 	}
 	const auto root = doc.object();
 	auto &cfg = Exd::Config::Instance();
@@ -335,7 +384,7 @@ BackupResult ImportExteraBackup(const QString &filePath) {
 	const QHash<QString, QString> boolMap = {
 		{ u"hideStories"_q, u"hide_stories"_q },
 		{ u"disableStories"_q, u"hide_stories"_q },
-		{ u"hidePhoneNumber"_q, u"hide_phone_number"_q },
+		{ u"hidePhoneNumber"_q, u"hide_phone"_q },
 		{ u"stripTracking"_q, u"strip_tracking_on_open"_q },
 		{ u"inlineMathResult"_q, u"inline_math_enabled"_q },
 		{ u"inlineMathCalculator"_q, u"inline_math_calculator"_q },
@@ -370,7 +419,7 @@ BackupResult ImportExteraBackup(const QString &filePath) {
 BackupResult ImportAyuDatabase(const QString &filePath) {
 	QFile src(filePath);
 	if (!src.open(QIODevice::ReadOnly)) {
-		return { .ok = false, .error = u"Cannot open AyuGram database file"_q };
+		return { .ok = false, .error = u"Cannot open local history database file"_q };
 	}
 	const auto header = src.read(16);
 	src.close();
@@ -392,7 +441,7 @@ BackupResult ImportAyuDatabase(const QString &filePath) {
 		if (QFile::exists(backupPath)) {
 			QFile::copy(backupPath, targetPath);
 		}
-		return { .ok = false, .error = u"Failed to copy AyuGram database into tdata"_q };
+		return { .ok = false, .error = u"Failed to copy local history database into tdata"_q };
 	}
 	return { .ok = true, .restoredFiles = 1 };
 }
@@ -412,7 +461,7 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 		Exd::Md3::AddHeroHeader(
 			content,
 			isRu ? u"\u0420\u0435\u0437\u0435\u0440\u0432\u043D\u043E\u0435 \u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435"_q : u"Encrypted Backup & Import"_q,
-			isRu ? u"\u0428\u0438\u0444\u0440\u043E\u0432\u0430\u043D\u0438\u0435 AES-256-GCM \u0438 \u043F\u0435\u0440\u0435\u043D\u043E\u0441 \u0438\u0437 exteraGram / AyuGram"_q : u"AES-256-GCM container & exteraGram / AyuGram migration"_q,
+			isRu ? u"\u041A\u043E\u043D\u0442\u0435\u0439\u043D\u0435\u0440 AES-256-GCM \u0438 \u0438\u043C\u043F\u043E\u0440\u0442 \u0432\u043D\u0435\u0448\u043D\u0438\u0445 \u0434\u0430\u043D\u043D\u044B\u0445"_q : u"AES-256-GCM container & external data migration"_q,
 			&st::exdIconOther,
 			u"AES-256"_q);
 
@@ -431,7 +480,7 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 		Exd::Md3::AddCardRow(
 			backupCard,
 			isRu ? u"\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0431\u044D\u043A\u0430\u043F \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043A"_q : u"Export MoltenGram Backup"_q,
-			isRu ? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043A\u043E\u043D\u0444\u0438\u0433, \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u0438 \u0440\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0438\u0438"_q : u"Save config, commands and plugin sources"_q,
+			isRu ? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043A\u043E\u043D\u0444\u0438\u0433, \u0437\u0430\u043A\u043B\u0430\u0434\u043A\u0438, \u0444\u0438\u043B\u044C\u0442\u0440\u044B, \u043F\u0438\u043B\u044E\u043B\u0438 \u0438 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u044B"_q : u"Save config, bookmarks, filters, custom pills and playlists"_q,
 			[=] {
 				const auto pass = passField->getLastText();
 				const auto defaultName = pass.isEmpty()
@@ -481,12 +530,12 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 		const auto migCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardRow(
 			migCard,
-			isRu ? u"\u0418\u043C\u043F\u043E\u0440\u0442 \u0438\u0437 exteraGram"_q : u"Import from exteraGram"_q,
-			isRu ? u"\u041F\u0435\u0440\u0435\u043D\u043E\u0441 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u044E\u0449\u0438\u0445 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u043E\u0432 \u0438\u0437 \u0431\u044D\u043A\u0430\u043F\u0430"_q : u"Map matching settings from exteraGram JSON"_q,
+			isRu ? u"\u0418\u043C\u043F\u043E\u0440\u0442 \u0432\u043D\u0435\u0448\u043D\u0435\u0433\u043E JSON-\u0431\u044D\u043A\u0430\u043F\u0430"_q : u"Import External JSON Backup"_q,
+			isRu ? u"\u041F\u0435\u0440\u0435\u043D\u043E\u0441 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u044E\u0449\u0438\u0445 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u043E\u0432 \u0438\u0437 \u0441\u043E\u0432\u043C\u0435\u0441\u0442\u0438\u043C\u043E\u0433\u043E JSON"_q : u"Map matching settings from a compatible JSON backup"_q,
 			[=] {
 				const auto path = QFileDialog::getOpenFileName(
 					nullptr,
-					isRu ? u"\u0411\u044D\u043A\u0430\u043F exteraGram"_q : u"exteraGram Backup"_q,
+					isRu ? u"\u0412\u043D\u0435\u0448\u043D\u0438\u0439 JSON-\u0431\u044D\u043A\u0430\u043F"_q : u"External JSON Backup"_q,
 					QString(),
 					u"JSON (*.json)"_q);
 				if (path.isEmpty()) {
@@ -504,12 +553,12 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 
 		Exd::Md3::AddCardRow(
 			migCard,
-			isRu ? u"\u0418\u043C\u043F\u043E\u0440\u0442 \u0431\u0430\u0437\u044B AyuGram"_q : u"Import AyuGram Database"_q,
-			isRu ? u"\u0421\u043B\u0438\u044F\u043D\u0438\u0435 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 \u0438 \u043F\u0440\u0430\u0432\u043E\u043A \u0431\u0435\u0437 \u0434\u0443\u0431\u043B\u0435\u0439"_q : u"Merge deleted messages & edit history without duplicates"_q,
+			isRu ? u"\u0418\u043C\u043F\u043E\u0440\u0442 \u0431\u0430\u0437\u044B \u0438\u0441\u0442\u043E\u0440\u0438\u0438"_q : u"Import Local History DB"_q,
+			isRu ? u"\u0421\u043E\u0437\u0434\u0430\u0451\u0442 \u0440\u0435\u0437\u0435\u0440\u0432\u043D\u0443\u044E \u043A\u043E\u043F\u0438\u044E (.bak) \u0438 \u0437\u0430\u043C\u0435\u043D\u044F\u0435\u0442 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0443\u044E \u0431\u0430\u0437\u0443 SQLite"_q : u"Backs up current DB (.bak) and replaces it with the selected SQLite file"_q,
 			[=] {
 				const auto path = QFileDialog::getOpenFileName(
 					nullptr,
-					isRu ? u"\u0411\u0430\u0437\u0430 AyuGram"_q : u"AyuGram Database"_q,
+					isRu ? u"\u0411\u0430\u0437\u0430 \u0438\u0441\u0442\u043E\u0440\u0438\u0438 SQLite"_q : u"Local History Database"_q,
 					QString(),
 					u"SQLite Database (*.db *.sqlite)"_q);
 				if (path.isEmpty()) {
@@ -519,8 +568,8 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 				if (const auto c = weakController.get()) {
 					c->showToast(res.ok
 						? (isRu
-							? u"\u0411\u0430\u0437\u0430 AyuGram \u0438\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0430. \u041F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 \u043A\u043B\u0438\u0435\u043D\u0442."_q
-							: u"AyuGram database imported. Restart client to apply."_q)
+							? u"\u0411\u0430\u0437\u0430 \u0438\u0441\u0442\u043E\u0440\u0438\u0438 \u0438\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0430. \u041F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 \u043A\u043B\u0438\u0435\u043D\u0442."_q
+							: u"Local history database imported. Restart client to apply."_q)
 						: res.error);
 				}
 			},

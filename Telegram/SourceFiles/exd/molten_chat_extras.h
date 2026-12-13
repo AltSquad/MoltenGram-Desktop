@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -225,6 +225,7 @@ void ShowBookmarksBox(not_null<Window::SessionController*> controller);
 
 // --- Local Names (Per-Peer Aliases) ---
 [[nodiscard]] QString LocalNameFor(uint64 peerId, uint64 accountId = 0);
+[[nodiscard]] const QString *LocalNamePtr(uint64 peerId, uint64 accountId = 0);
 void SetLocalName(uint64 peerId, const QString &alias, uint64 accountId = 0);
 void ClearLocalName(uint64 peerId, uint64 accountId = 0);
 void ShowLocalNameBox(
@@ -241,6 +242,7 @@ struct RegexFilterRule {
 [[nodiscard]] std::vector<RegexFilterRule> AllRegexFilters(uint64 accountId = 0);
 bool AddRegexFilter(const QString &pattern, uint64 peerId = 0, uint64 accountId = 0);
 void RemoveRegexFilter(int index, uint64 accountId = 0);
+[[nodiscard]] bool HasRegexFilters(uint64 accountId = 0);
 [[nodiscard]] bool MatchesRegexFilter(
 	uint64 peerId,
 	const QString &text,

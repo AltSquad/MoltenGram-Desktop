@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -29,9 +29,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QPointer>
 #include <QtCore/QProcess>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QStandardPaths>
+#include <QtCore/QTimer>
 
 namespace Exd::Tor {
 namespace {
@@ -133,8 +135,8 @@ bool Start() {
 	}
 	const auto dataDir = TorDataDir();
 	QDir().mkpath(dataDir);
-	const auto port = std::clamp(Exd::Int(kKeyPort), 1024, 65000);
-	st.status.socksPort = (port > 0) ? port : 9055;
+	const auto rawPort = Exd::Int(kKeyPort);
+	st.status.socksPort = (rawPort >= 1024 && rawPort <= 65000) ? rawPort : 9055;
 	st.status.bootstrapPercent = 0;
 	st.status.lastMessage = u"Starting Tor..."_q;
 
@@ -215,16 +217,56 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		const auto weakController = base::make_weak(controller);
 
 		const auto st = CurrentStatus();
-		const auto diag = st.running
-			? ((isRu ? u"\u0417\u0430\u043F\u0443\u0449\u0435\u043D, Bootstrap "_q : u"Running, bootstrap "_q)
-				+ QString::number(st.bootstrapPercent) + u"%  |  SOCKS5 127.0.0.1:"_q + QString::number(st.socksPort))
-			: (isRu ? u"\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D"_q : u"Stopped"_q);
+		const auto formatDiag = [=](const Status &cur) {
+			if (cur.running) {
+				auto text = (isRu
+					? u"\u0417\u0430\u043F\u0443\u0449\u0435\u043D, Bootstrap "_q
+					: u"Running, bootstrap "_q)
+					+ QString::number(cur.bootstrapPercent)
+					+ u"%  |  SOCKS5 127.0.0.1:"_q
+					+ QString::number(cur.socksPort);
+				if (!cur.lastMessage.isEmpty()) {
+					text += u"\n"_q + cur.lastMessage;
+				}
+				return text;
+			}
+			auto text = isRu
+				? u"\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D"_q
+				: u"Stopped"_q;
+			if (!cur.lastMessage.isEmpty() && cur.lastMessage != u"Stopped"_q) {
+				text += u" — "_q + cur.lastMessage;
+			}
+			return text;
+		};
+
 		Exd::Md3::AddHeroHeader(
 			content,
 			isRu ? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 Tor (SOCKS5)"_q : u"Local Tor Daemon (SOCKS5)"_q,
-			diag,
+			isRu ? u"\u0410\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0439 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 SOCKS5-\u043F\u0440\u043E\u043A\u0441\u0438"_q : u"Automatic local SOCKS5 proxy via Tor"_q,
 			&st::exdIconOther,
 			st.running ? u"ON"_q : u"OFF"_q);
+
+		const auto statusCard = Exd::Md3::AddCard(content, 8);
+		const auto statusLabel = statusCard->add(
+			object_ptr<Ui::FlatLabel>(
+				statusCard,
+				formatDiag(st),
+				st::boxDividerLabel),
+			style::margins(style::ConvertScale(16), style::ConvertScale(6), style::ConvertScale(16), style::ConvertScale(6)));
+		const auto weakStatus = QPointer<Ui::FlatLabel>(statusLabel);
+		const auto refreshStatus = [=] {
+			if (const auto lbl = weakStatus.data()) {
+				lbl->setText(formatDiag(CurrentStatus()));
+			}
+		};
+
+		const auto timer = new QTimer(box);
+		timer->setInterval(1000);
+		QObject::connect(timer, &QTimer::timeout, box, refreshStatus);
+		timer->start();
+		box->lifetime().add([timer] {
+			timer->stop();
+		});
 
 		const auto toggleCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardToggle(
@@ -242,10 +284,33 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				} else {
 					Stop();
 				}
+				refreshStatus();
 			});
 
 		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438"_q : u"Settings"_q);
 		const auto settingsCard = Exd::Md3::AddCard(content, 6);
+		const auto rawSavedPort = Exd::Int(kKeyPort);
+		const auto initialPort = (rawSavedPort >= 1024 && rawSavedPort <= 65000)
+			? rawSavedPort
+			: 9055;
+		const auto portField = settingsCard->add(
+			object_ptr<Ui::InputField>(
+				settingsCard,
+				st::defaultInputField,
+				rpl::single(isRu
+					? u"SOCKS5 \u043F\u043E\u0440\u0442 Tor (1024\u201365000, \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E 9055)"_q
+					: u"Tor SOCKS5 port (1024-65000, default 9055)"_q),
+				QString::number(initialPort)),
+			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(6)));
+		portField->changes(
+		) | rpl::on_next([=] {
+			auto ok = false;
+			const auto parsed = portField->getLastText().trimmed().toInt(&ok);
+			if (ok && parsed >= 1024 && parsed <= 65000) {
+				Exd::Config::Instance().setInt(kKeyPort, parsed);
+			}
+		}, portField->lifetime());
+
 		const auto binField = settingsCard->add(
 			object_ptr<Ui::InputField>(
 				settingsCard,
@@ -265,6 +330,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			isRu ? u"\u041F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u043D\u043E\u0432\u044B\u0439 \u043C\u0430\u0440\u0448\u0440\u0443\u0442"_q : u"Obtain a fresh route"_q,
 			[=] {
 				Restart();
+				refreshStatus();
 				if (const auto c = weakController.get()) {
 					c->showToast(CurrentStatus().lastMessage);
 				}

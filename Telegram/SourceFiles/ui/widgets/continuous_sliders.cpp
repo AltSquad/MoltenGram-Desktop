@@ -18,6 +18,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_boxes.h"
 
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
+#include <rpl/combine.h>
 
 namespace Ui {
 namespace {
@@ -271,11 +273,27 @@ void FilledSlider::paintEvent(QPaintEvent *e) {
 
 MediaSlider::MediaSlider(QWidget *parent, const style::MediaSlider &st) : ContinuousSlider(parent)
 , _st(st)
-, _material(Exd::Bool(u"md3_sliders"_q)
+, _material(Exd::Md3::Sliders()
 	&& (&st == &st::settingsScale
 		|| &st == &st::autoDownloadLimitSlider
 		|| &st == &st::defaultContinuousSlider))
-, _materialAuto(Exd::Bool(u"md3_sliders"_q)) {
+, _materialAuto(Exd::Md3::Sliders()) {
+	const auto isMaterialStyleTarget = (&st == &st::settingsScale
+		|| &st == &st::autoDownloadLimitSlider
+		|| &st == &st::defaultContinuousSlider);
+	rpl::combine(
+		Exd::Config::Instance().boolChanges(u"md3"_q),
+		Exd::Config::Instance().boolChanges(u"md3_sliders"_q)
+	) | rpl::skip(1) | rpl::on_next([=](bool md3, bool sliders) {
+		const auto enabled = md3 && sliders;
+		_materialAuto = enabled;
+		if (isMaterialStyleTarget || _alwaysDisplayMarker) {
+			_material = enabled;
+		} else if (!enabled) {
+			_material = false;
+		}
+		update();
+	}, lifetime());
 }
 
 QSize MediaSlider::getSeekDecreaseSize() const {

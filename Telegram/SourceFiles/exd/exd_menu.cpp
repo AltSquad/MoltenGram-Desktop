@@ -16,6 +16,9 @@
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
+#include "exd/molten_ai_extras.h"
+#include "exd/molten_chat_extras.h"
 #include "ui/widgets/menu/menu_common.h"
 #include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/menu/menu_item_base.h"
@@ -477,32 +480,43 @@ void AddMessageMenuActions(
 			const auto current = item->originalText().text;
 			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 				box->setTitle(tr::lng_exd_edit_history());
-				box->setWidth(st::boxWideWidth);
+				box->setWidth(Exd::Md3::BoxWidth());
+				box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+				const auto content = box->verticalLayout();
+				Exd::Md3::AddHeroHeader(
+					content,
+					tr::lng_exd_edit_history(tr::now),
+					tr::lng_exd_edit_history_current(tr::now),
+					&st::menuIconEdit,
+					QString::number(list.size() + 1));
 				const auto add = [&](const QString &title, const QString &text) {
-					box->addRow(
+					Exd::Md3::AddSectionLabel(content, title);
+					const auto card = Exd::Md3::AddCard(content, 8);
+					const auto label = card->add(
 						object_ptr<Ui::FlatLabel>(
-							box,
-							rpl::single(title),
-							st::exdSubtitle),
-						st::boxRowPadding + QMargins(0, 8, 0, 2));
-					const auto label = box->addRow(
-						object_ptr<Ui::FlatLabel>(
-							box,
+							card,
 							rpl::single(text),
-							st::boxLabel));
+							st::boxLabel),
+						style::margins(
+							style::ConvertScale(16),
+							style::ConvertScale(6),
+							style::ConvertScale(16),
+							style::ConvertScale(6)));
 					label->setSelectable(true);
 				};
 				for (const auto &[date, text] : list) {
 					add(langDateTimeFull(base::unixtime::parse(date)), text);
 				}
 				add(tr::lng_exd_edit_history_current(tr::now), current);
+				Ui::AddSkip(content, style::ConvertScale(8));
 				box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 			}));
 		}, &st::menuIconEdit);
 	}
 	{
 		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
-		const auto bookmarked = ChatExtras::IsBookmarked(itemId, session->userId().bare);
+		const auto accId = session->userId().bare;
+		const auto bookmarked = ChatExtras::IsBookmarked(itemId, accId);
 		menu->addAction(
 			bookmarked
 				? (isRu ? u"\u0423\u0431\u0440\u0430\u0442\u044C \u0438\u0437 \u0437\u0430\u043A\u043B\u0430\u0434\u043E\u043A"_q : u"Remove Bookmark"_q)
@@ -516,17 +530,62 @@ void AddMessageMenuActions(
 				}
 			},
 			&st::menuIconSavedMessages);
+		const auto bmCount = ChatExtras::BookmarksCount(accId);
+		menu->addAction(
+			(bmCount > 0)
+				? (isRu
+					? u"\u0417\u0430\u043A\u043B\u0430\u0434\u043A\u0438 (%1)"_q.arg(bmCount)
+					: u"Bookmarks (%1)"_q.arg(bmCount))
+				: (isRu
+					? u"\u0417\u0430\u043A\u043B\u0430\u0434\u043A\u0438"_q
+					: u"Bookmarks"_q),
+			[=] { ChatExtras::ShowBookmarksBox(controller); },
+			&st::menuIconSavedMessages);
 		const auto msgText = item->originalText().text.trimmed();
 		if (!msgText.isEmpty()) {
-			menu->addAction(
-				isRu ? u"\u0421\u0433\u0435\u043D\u0435\u0440\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043E\u0442\u0432\u0435\u0442 (AI)"_q : u"Generate AI Reply"_q,
+			const auto aiAction = menu->addAction(
+				isRu ? u"\u0418\u0418-\u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F"_q : u"AI Actions"_q,
+				[] {},
+				&st::menuIconEdit);
+			const auto aiSubmenu = menu->ensureSubmenu(
+				aiAction,
+				st::popupMenuWithIcons);
+			aiSubmenu->addAction(
+				isRu ? u"\u041A\u0440\u0430\u0442\u043A\u0438\u0439 \u043F\u0435\u0440\u0435\u0441\u043A\u0430\u0437"_q : u"Summarize with AI"_q,
+				[=] {
+					const auto instr = isRu
+						? u"\u0421\u0434\u0435\u043B\u0430\u0439 \u043A\u0440\u0430\u0442\u043A\u0438\u0439 \u043F\u0435\u0440\u0435\u0441\u043A\u0430\u0437 \u044D\u0442\u043E\u0433\u043E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F:"_q
+						: u"Summarize this message concisely:"_q;
+					AiExtras::RunQuickAction(controller, instr, msgText);
+				},
+				&st::menuIconInfo);
+			aiSubmenu->addAction(
+				isRu ? u"\u041E\u0431\u044A\u044F\u0441\u043D\u0438\u0442\u044C"_q : u"Explain with AI"_q,
+				[=] {
+					const auto instr = isRu
+						? u"\u041F\u043E\u043D\u044F\u0442\u043D\u043E \u043E\u0431\u044A\u044F\u0441\u043D\u0438 \u0441\u043C\u044B\u0441\u043B \u044D\u0442\u043E\u0433\u043E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F:"_q
+						: u"Explain this message clearly and concisely:"_q;
+					AiExtras::RunQuickAction(controller, instr, msgText);
+				},
+				&st::menuIconSearch);
+			aiSubmenu->addAction(
+				isRu ? u"\u041F\u0435\u0440\u0435\u043F\u0438\u0441\u0430\u0442\u044C"_q : u"Rewrite with AI"_q,
+				[=] {
+					const auto instr = isRu
+						? u"\u041F\u0435\u0440\u0435\u043F\u0438\u0448\u0438 \u044D\u0442\u043E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \u0431\u043E\u043B\u0435\u0435 \u044F\u0441\u043D\u043E \u0438 \u0433\u0440\u0430\u043C\u043E\u0442\u043D\u043E:"_q
+						: u"Rewrite this message more clearly while keeping the same meaning:"_q;
+					AiExtras::RunQuickAction(controller, instr, msgText);
+				},
+				&st::menuIconEdit);
+			aiSubmenu->addAction(
+				isRu ? u"\u0421\u0433\u0435\u043D\u0435\u0440\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043E\u0442\u0432\u0435\u0442"_q : u"Generate AI Reply"_q,
 				[=] {
 					const auto instr = isRu
 						? u"\u0421\u043E\u0441\u0442\u0430\u0432\u044C \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0438 \u0435\u0441\u0442\u0435\u0441\u0442\u0432\u0435\u043D\u043D\u044B\u0439 \u043E\u0442\u0432\u0435\u0442 \u043D\u0430 \u044D\u0442\u043E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435:"_q
 						: u"Draft a concise, natural reply to this message:"_q;
 					AiExtras::RunQuickAction(controller, instr, msgText);
 				},
-				&st::menuIconEdit);
+				&st::menuIconReply);
 		}
 	}
 	Plugins::AddMessageMenuItems(menu, item);
@@ -573,6 +632,7 @@ void CloseSubmenusOutside(not_null<Ui::PopupMenu*> menu) {
 	QObject::connect(timer, &QTimer::timeout, [=] {
 		const auto strong = weak.get();
 		if (!strong || !strong->isVisible()) {
+			timer->stop();
 			return;
 		}
 		const auto cursor = QCursor::pos();
@@ -598,7 +658,20 @@ void CloseSubmenusOutside(not_null<Ui::PopupMenu*> menu) {
 			popup->hideMenu(true);
 		}
 	});
-	timer->start(100);
+	base::install_event_filter(menu.get(), [=](not_null<QEvent*> e) {
+		const auto type = e->type();
+		if (type == QEvent::Hide || type == QEvent::Close) {
+			timer->stop();
+		} else if (type == QEvent::Show) {
+			if (!timer->isActive()) {
+				timer->start(100);
+			}
+		}
+		return base::EventFilterResult::Continue;
+	});
+	if (menu->isVisible()) {
+		timer->start(100);
+	}
 }
 
 void ApplyQuickActions(not_null<Ui::PopupMenu*> menu) {

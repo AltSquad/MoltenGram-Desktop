@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_utils.h"
 #include "exd/exd_config.h"
 #include "exd/molten_avatar_shapes.h"
+#include "exd/molten_chat_extras.h"
 #include "exd/exd_streamer.h"
 
 #include "api/api_chat_participants.h"
@@ -1192,6 +1193,9 @@ void PeerData::fillNames() {
 	};
 
 	appendToIndex(name());
+	if (name() != _name) {
+		appendToIndex(_name);
+	}
 	const auto appendTranslit = !toIndexList.isEmpty()
 		&& cRussianLetters().match(toIndexList.front()).hasMatch();
 	if (appendTranslit) {
@@ -1423,6 +1427,10 @@ const QString &PeerData::topBarNameText() const {
 		return Exd::Streamer::PlaceholderName();
 	} else if (const auto to = migrateTo()) {
 		return to->topBarNameText();
+	} else if (const auto alias = Exd::ChatExtras::LocalNamePtr(
+			id.value,
+			session().userId().bare)) {
+		return *alias;
 	} else if (const auto user = asUser()) {
 		if (!user->nameOrPhone.isEmpty()) {
 			return user->nameOrPhone;
@@ -1445,17 +1453,25 @@ const QString &PeerData::name() const {
 		return to->name();
 	} else if (const auto broadcast = monoforumBroadcast()) {
 		return broadcast->name();
+	} else if (const auto alias = Exd::ChatExtras::LocalNamePtr(
+			id.value,
+			session().userId().bare)) {
+		return *alias;
 	}
 	return _name;
 }
 
 const QString &PeerData::shortName() const {
-	if (const auto user = asUser()) {
-		return user->firstName.isEmpty() ? user->lastName : user->firstName;
-	} else if (const auto to = migrateTo()) {
+	if (const auto to = migrateTo()) {
 		return to->shortName();
 	} else if (const auto broadcast = monoforumBroadcast()) {
 		return broadcast->shortName();
+	} else if (const auto alias = Exd::ChatExtras::LocalNamePtr(
+			id.value,
+			session().userId().bare)) {
+		return *alias;
+	} else if (const auto user = asUser()) {
+		return user->firstName.isEmpty() ? user->lastName : user->firstName;
 	}
 	return _name;
 }

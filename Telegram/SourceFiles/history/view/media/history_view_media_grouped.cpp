@@ -55,7 +55,6 @@ namespace {
 	return parent->Get<InstantViewMediaRuntime>() != nullptr;
 }
 
-constexpr auto kCarouselSnapDuration = crl::time(220);
 constexpr auto kCarouselSnapIdleMs = crl::time(140);
 constexpr auto kCarouselDiscreteWheelThreshold = 60;
 constexpr auto kCarouselSwipeBiasThreshold = 0.22;
@@ -172,7 +171,7 @@ GroupedMedia::GroupedMedia(
 }
 
 GroupedMedia::~GroupedMedia() {
-	_carouselScrollAnim.stop();
+	_carouselSpringAnim.stop();
 	if (_carouselSnapTimer) {
 		_carouselSnapTimer->cancel();
 		_carouselSnapTimer = nullptr;
@@ -238,11 +237,11 @@ int GroupedMedia::carouselCornerRadius() const {
 	if (_parent->hasBubble()) {
 		const auto pad = Exd::MediaCarousel::OuterPadding();
 		return std::clamp(
-			Ui::BubbleRadiusLarge() - pad,
-			style::ConvertScale(10),
-			style::ConvertScale(16));
+			Ui::BubbleRadiusLarge() - pad / 2,
+			style::ConvertScale(16),
+			style::ConvertScale(24));
 	}
-	return style::ConvertScale(18);
+	return style::ConvertScale(24);
 }
 
 float64 GroupedMedia::carouselScrollPosition() const {
@@ -251,9 +250,7 @@ float64 GroupedMedia::carouselScrollPosition() const {
 		return 0.;
 	}
 	const auto target = float64(std::clamp(_carouselState.activeIndex, 0, count - 1));
-	const auto raw = _carouselScrollAnim.animating()
-		? _carouselScrollAnim.value(target)
-		: _carouselScrollPos;
+	const auto raw = _carouselGestureActive ? _carouselScrollPos : target;
 	return std::isfinite(raw)
 		? std::clamp(raw, 0., float64(count - 1))
 		: target;
@@ -267,7 +264,7 @@ void GroupedMedia::ensureCarouselLayout() const {
 	const auto scale = style::Scale();
 	const auto rtl = style::RightToLeft();
 	if (!_carouselLayoutDirty
-		&& !_carouselScrollAnim.animating()
+		&& !_carouselSpringAnim.animating()
 		&& _carouselLayout.size == QSize(w, h)
 		&& _carouselLayout.itemCount == count
 		&& _carouselLayout.cornerRadius == radius
@@ -279,12 +276,26 @@ void GroupedMedia::ensureCarouselLayout() const {
 	_carouselState.activeIndex = (count > 0)
 		? std::clamp(_carouselState.activeIndex, 0, count - 1)
 		: 0;
-	_carouselLayout = Exd::MediaCarousel::ComputeLayout(
-		w,
-		h,
-		count,
-		carouselScrollPosition(),
-		radius);
+	if (_carouselGestureActive) {
+		_carouselLayout = Exd::MediaCarousel::ComputeLayout(
+			w,
+			h,
+			count,
+			carouselScrollPosition(),
+			radius);
+	} else {
+		if (_carouselState.slotWidths.empty()
+			|| _carouselState.lastWidth != w
+			|| _carouselState.lastItemCount != count) {
+			Exd::MediaCarousel::SyncStateImmediate(_carouselState, w, count);
+		}
+		_carouselLayout = Exd::MediaCarousel::ComputeLayout(
+			w,
+			h,
+			count,
+			_carouselState,
+			radius);
+	}
 	_carouselLayoutDirty = false;
 }
 
@@ -345,15 +356,42 @@ void GroupedMedia::stopUnfocusedCarouselAnimations() const {
 	}
 }
 
+void GroupedMedia::startCarouselSpring() const {
+	if (!_carouselSpringInited) {
+		_carouselSpringInited = true;
+		const auto weak = base::make_weak(const_cast<GroupedMedia*>(this));
+		_carouselSpringAnim.init([weak](crl::time now) {
+			if (const auto that = weak.get()) {
+				const auto count = int(that->_parts.size());
+				const auto moving = Exd::MediaCarousel::StepSpring(
+					that->_carouselState,
+					that->width(),
+					count,
+					now);
+				that->_carouselLayoutDirty = true;
+				that->repaint();
+				if (!moving) {
+					that->_carouselSpringAnim.stop();
+				}
+			}
+		});
+	}
+	if (!_carouselSpringAnim.animating()) {
+		_carouselState.lastTick = crl::now();
+		_carouselSpringAnim.start();
+	}
+}
+
 void GroupedMedia::setCarouselActiveIndex(int targetIndex, bool animate) const {
 	const auto count = int(_parts.size());
 	if (count <= 0) {
 		return;
 	}
 	const auto clamped = std::clamp(targetIndex, 0, count - 1);
-	const auto from = carouselScrollPosition();
-	const auto target = float64(clamped);
+	const auto wasActive = _carouselState.activeIndex;
+	const auto wasGesture = _carouselGestureActive;
 	_carouselState.activeIndex = clamped;
+	_carouselScrollPos = float64(clamped);
 	_carouselGestureActive = false;
 	if (_carouselSnapTimer) {
 		_carouselSnapTimer->cancel();
@@ -363,23 +401,18 @@ void GroupedMedia::setCarouselActiveIndex(int targetIndex, bool animate) const {
 		_parent->data()->fullId(),
 		clamped);
 	stopUnfocusedCarouselAnimations();
-	if (animate && std::abs(from - target) >= 0.001) {
-		_carouselScrollPos = target;
-		const auto weak = base::make_weak(const_cast<GroupedMedia*>(this));
-		_carouselScrollAnim.start(
-			[weak] {
-				if (const auto that = weak.get()) {
-					that->_carouselLayoutDirty = true;
-					that->repaint();
-				}
-			},
-			from,
-			target,
-			kCarouselSnapDuration,
-			anim::easeOutCubic);
+	if (animate && width() > 0 && (clamped != wasActive || wasGesture || _carouselSpringAnim.animating())) {
+		if (_carouselState.slotWidths.empty()
+			|| _carouselState.lastWidth != width()
+			|| _carouselState.lastItemCount != count) {
+			_carouselState.activeIndex = std::clamp(wasActive, 0, count - 1);
+			Exd::MediaCarousel::SyncStateImmediate(_carouselState, width(), count);
+			_carouselState.activeIndex = clamped;
+		}
+		startCarouselSpring();
 	} else {
-		_carouselScrollAnim.stop();
-		_carouselScrollPos = target;
+		_carouselSpringAnim.stop();
+		Exd::MediaCarousel::SyncStateImmediate(_carouselState, width(), count);
 	}
 	_carouselLayoutDirty = true;
 	ensureCarouselLayout();
@@ -487,11 +520,15 @@ QSize GroupedMedia::countOptimalSize() {
 			w,
 			int(_parts.size()),
 			_carouselItemSizes);
+		Exd::MediaCarousel::SyncStateImmediate(
+			_carouselState,
+			w,
+			int(_parts.size()));
 		_carouselLayout = Exd::MediaCarousel::ComputeLayout(
 			w,
 			h,
 			int(_parts.size()),
-			carouselScrollPosition(),
+			_carouselState,
 			carouselCornerRadius());
 		_carouselLayoutDirty = false;
 		return { w, h };
@@ -583,11 +620,19 @@ QSize GroupedMedia::countCurrentSize(int newWidth) {
 			newWidth,
 			int(_parts.size()),
 			_carouselItemSizes);
+		if (!_carouselSpringAnim.animating()
+			|| _carouselState.lastWidth != newWidth
+			|| _carouselState.lastItemCount != int(_parts.size())) {
+			Exd::MediaCarousel::SyncStateImmediate(
+				_carouselState,
+				newWidth,
+				int(_parts.size()));
+		}
 		_carouselLayout = Exd::MediaCarousel::ComputeLayout(
 			newWidth,
 			h,
 			int(_parts.size()),
-			carouselScrollPosition(),
+			_carouselState,
 			carouselCornerRadius());
 		_carouselLayoutDirty = false;
 		return { newWidth, h };
@@ -856,7 +901,7 @@ void GroupedMedia::draw(QPainter &p, const PaintContext &context) const {
 		const auto tagged = lookupSpoilerTagMedia();
 		const auto hideArrowsForSpoiler = hasUnrevealedCarouselSpoilerTag(tagged);
 		const auto fullRect = QRect(0, 0, width(), height());
-		const auto isAnimating = _carouselScrollAnim.animating()
+		const auto isAnimating = _carouselSpringAnim.animating()
 			|| _carouselGestureActive;
 		constexpr auto kNone = Ui::BubbleCornerRounding::None;
 		const auto flatRounding = Ui::BubbleRounding{ kNone, kNone, kNone, kNone };
@@ -1135,7 +1180,7 @@ TextState GroupedMedia::getPartState(
 		const auto viewport = _carouselLayout.viewport.isEmpty()
 			? QRect(0, 0, width(), height())
 			: _carouselLayout.viewport;
-		const auto isAnimating = _carouselScrollAnim.animating()
+		const auto isAnimating = _carouselSpringAnim.animating()
 			|| _carouselGestureActive;
 		for (const auto &card : _carouselLayout.cards) {
 			if (card.index < 0 || card.index >= count) {
@@ -1143,13 +1188,20 @@ TextState GroupedMedia::getPartState(
 			}
 			const auto visible = card.rect.intersected(viewport);
 			if (visible.contains(point)) {
-				if (!card.focused) {
-					auto result = TextState(_parts[card.index].item);
+				// Continuously interruptible hover retargeting (Rec 2 Multi-Browse)
+				if (!_carouselGestureActive
+					&& card.index != _carouselState.activeIndex
+					&& card.index != _carouselLastHoveredCard) {
+					_carouselLastHoveredCard = card.index;
+					setCarouselActiveIndex(card.index, true);
+				}
+				const auto &part = _parts[card.index];
+				if (!card.focused && card.index != _carouselState.activeIndex) {
+					auto result = TextState(part.item);
 					result.link = carouselCardHandler(card.index);
 					result.horizontalScroll = true;
 					return result;
 				}
-				const auto &part = _parts[card.index];
 				const auto cardSides = isAnimating
 					? RectPart::None
 					: (RectPart::Left | RectPart::Right);
@@ -1163,6 +1215,7 @@ TextState GroupedMedia::getPartState(
 				return result;
 			}
 		}
+		_carouselLastHoveredCard = -1;
 		auto result = TextState(_parent->data());
 		result.horizontalScroll = inBounds;
 		return result;
@@ -1493,8 +1546,8 @@ void GroupedMedia::updateNeedBubbleState() {
 }
 
 void GroupedMedia::stopAnimation() {
-	if (_carouselScrollAnim.animating() || _carouselGestureActive) {
-		_carouselScrollAnim.stop();
+	if (_carouselSpringAnim.animating() || _carouselGestureActive) {
+		_carouselSpringAnim.stop();
 		_carouselGestureActive = false;
 		if (_carouselSnapTimer) {
 			_carouselSnapTimer->cancel();
@@ -1503,6 +1556,10 @@ void GroupedMedia::stopAnimation() {
 			_carouselState.activeIndex,
 			0,
 			std::max(0, int(_parts.size()) - 1)));
+		Exd::MediaCarousel::SyncStateImmediate(
+			_carouselState,
+			width(),
+			int(_parts.size()));
 		_carouselLayoutDirty = true;
 	}
 	for (const auto &part : _parts) {
@@ -1556,7 +1613,7 @@ bool GroupedMedia::canConsumeHorizontalScroll(
 		|| !QRect(0, 0, width(), height()).contains(position)) {
 		return false;
 	}
-	if (_carouselGestureActive || _carouselScrollAnim.animating()) {
+	if (_carouselGestureActive || _carouselSpringAnim.animating()) {
 		return true;
 	}
 	if (delta == 0) {
@@ -1593,7 +1650,7 @@ bool GroupedMedia::consumeHorizontalScrollPhase(
 		return false;
 	}
 	if (phase == Qt::ScrollMomentum) {
-		return _carouselGestureActive || _carouselScrollAnim.animating();
+		return _carouselGestureActive || _carouselSpringAnim.animating();
 	}
 	if (delta == 0) {
 		return _carouselGestureActive && (phase != Qt::NoScrollPhase);
@@ -1627,7 +1684,7 @@ bool GroupedMedia::consumeHorizontalScrollPhase(
 		_carouselGestureActive = true;
 		_carouselDragStartIndex = _carouselState.activeIndex;
 		_carouselScrollPos = startPos;
-		_carouselScrollAnim.stop();
+		_carouselSpringAnim.stop();
 	}
 	const auto baseW = (_carouselLayout.heroWidth > 0)
 		? _carouselLayout.heroWidth

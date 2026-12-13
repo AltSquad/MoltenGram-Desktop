@@ -66,7 +66,9 @@
 #include <QtGui/QGuiApplication>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
+#include <QtNetwork/QNetworkRequest>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -226,11 +228,71 @@ constexpr auto kMaxCoverBytes = qint64(8 * 1024 * 1024);
 }
 
 [[nodiscard]] int PlayerLyricsSource() {
-	return ConfigIntClamped(u"player_lyrics_source"_q, 0, 0, 2);
+	return ConfigIntClamped(u"player_lyrics_source"_q, 0, 0, 3);
 }
 
 [[nodiscard]] bool PlayerShowLyricsCard() {
 	return ConfigBoolDefaultTrue(u"player_lrclib_lyrics"_q);
+}
+
+[[nodiscard]] bool PlayerDiscSpin() {
+	return ConfigBoolDefault(u"player_disc_spin"_q, false);
+}
+
+[[nodiscard]] bool PlayerPauseOnMute() {
+	return ConfigBoolDefault(u"player_pause_on_mute"_q, false);
+}
+
+[[nodiscard]] bool IsRuLocale() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+}
+
+[[nodiscard]] QString TtmlToLrc(const QString &ttml) {
+	static const auto pRe = QRegularExpression(
+		u"<p\\b[^>]*\\bbegin=\"([^\"]+)\"[^>]*>(.*?)</p>"_q,
+		QRegularExpression::DotMatchesEverythingOption
+			| QRegularExpression::CaseInsensitiveOption);
+	static const auto tagRe = QRegularExpression(u"<[^>]+>"_q);
+	auto out = QStringList();
+	auto it = pRe.globalMatch(ttml);
+	while (it.hasNext()) {
+		const auto m = it.next();
+		const auto begin = m.captured(1).trimmed();
+		auto body = m.captured(2);
+		body.replace(tagRe, QString());
+		body.replace(u"&amp;"_q, u"&"_q);
+		body.replace(u"&lt;"_q, u"<"_q);
+		body.replace(u"&gt;"_q, u">"_q);
+		body.replace(u"&quot;"_q, u"\""_q);
+		body.replace(u"&#39;"_q, u"'"_q);
+		body = body.simplified();
+		if (body.isEmpty()) {
+			continue;
+		}
+		double secs = 0.0;
+		const auto parts = begin.split(':');
+		if (parts.size() == 3) {
+			secs = parts[0].toDouble() * 3600.0
+				+ parts[1].toDouble() * 60.0
+				+ parts[2].toDouble();
+		} else if (parts.size() == 2) {
+			secs = parts[0].toDouble() * 60.0 + parts[1].toDouble();
+		} else {
+			auto cleaned = begin;
+			cleaned.remove('s', Qt::CaseInsensitive);
+			secs = cleaned.toDouble();
+		}
+		const auto mins = int(secs / 60.0);
+		const auto rem = secs - mins * 60.0;
+		const auto wholeSec = int(rem);
+		const auto cs = std::clamp(int(std::round((rem - wholeSec) * 100.0)), 0, 99);
+		out.push_back(u"[%1:%2.%3] %4"_q
+			.arg(mins, 2, 10, QChar('0'))
+			.arg(wholeSec, 2, 10, QChar('0'))
+			.arg(cs, 2, 10, QChar('0'))
+			.arg(body));
+	}
+	return out.join('\n');
 }
 
 [[nodiscard]] QString CoverCacheDir() {
@@ -363,6 +425,7 @@ struct ExdColors {
 			anim::interpolate(a.green(), b.green(), k),
 			anim::interpolate(a.blue(), b.blue(), k));
 	};
+	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 	const auto bg = st::windowBg->c;
 	const auto fg = st::windowFg->c;
 	const auto isDarkBg = (result.bgStyle == 0)
@@ -371,27 +434,41 @@ struct ExdColors {
 
 	if (!result.md3) {
 		const auto accent = st::windowBgActive->c;
-		result.accent = accent;
-		result.onAccent = st::windowFgActive->c;
 		if (result.bgStyle == 0) {
 			result.bg = bg;
-			result.fg = fg;
-			result.sub = st::windowSubTextFg->c;
+			result.fg = Exd::Md3::EnsureWcagAaBody(fg, result.bg);
+			result.sub = Exd::Md3::EnsureWcagAaBody(st::windowSubTextFg->c, result.bg);
+			result.accent = Exd::Md3::EnsureWcagAaBody(accent, result.bg);
+			result.onAccent = Exd::Md3::EnsureWcagAaBody(st::windowFgActive->c, result.accent);
 			result.card = st::windowBgOver->c;
 			result.raised = st::windowBgRipple->c;
 			result.tonal = mix(bg, accent, 0.16);
 		} else {
-			result.bg = QColor(24, 26, 32);
-			result.fg = QColor(255, 255, 255);
-			result.sub = QColor(228, 232, 240, 185);
-			result.card = QColor(20, 22, 28, 175);
-			result.raised = QColor(255, 255, 255, 32);
-			result.tonal = QColor(accent.red(), accent.green(), accent.blue(), 68);
+			const auto darkPal = Exd::Md3::ComputeMonetPalette(
+				coverAccent.isValid() ? coverAccent : accent,
+				PlayerMonetPalette(),
+				true);
+			const auto darkTokens = Exd::Md3::ComputeSurfaceTokens(
+				true,
+				darkPal.surface,
+				tokens.onSurface,
+				darkPal.primary);
+			result.bg = darkTokens.surface;
+			result.fg = Exd::Md3::EnsureWcagAaBody(darkTokens.onSurface, result.bg);
+			result.sub = Exd::Md3::EnsureWcagAaBody(darkTokens.onSurfaceVariant, result.bg);
+			result.accent = Exd::Md3::EnsureWcagAaBody(accent, result.bg);
+			result.onAccent = Exd::Md3::EnsureWcagAaBody(darkTokens.onPrimary, result.accent);
+			result.card = darkTokens.surfaceContainer;
+			result.card.setAlpha(185);
+			result.raised = darkTokens.surfaceContainerHighest;
+			result.raised.setAlpha(96);
+			result.tonal = darkTokens.primaryContainer;
+			result.tonal.setAlpha(170);
 		}
 		return result;
 	}
 
-	auto seed = st::windowBgActive->c;
+	auto seed = tokens.primary;
 	if (result.colorStyle == 1) {
 		const auto hex = Exd::Md3::MonetColor();
 		if (Exd::Md3::MonetDynamic() && !hex.isEmpty()) {
@@ -408,28 +485,36 @@ struct ExdColors {
 		PlayerMonetPalette(),
 		isDarkBg);
 
-	result.accent = pal.primary;
-	result.onAccent = pal.onPrimary;
 	if (result.bgStyle == 0) {
 		const auto amoled = isDarkBg && Exd::Md3::MonetTrueAmoled();
-		result.bg = amoled ? QColor(0, 0, 0) : pal.surface;
-		result.fg = fg;
-		result.sub = st::windowSubTextFg->c;
+		result.bg = amoled ? tokens.surfaceContainerLowest : pal.surface;
+		result.fg = Exd::Md3::EnsureWcagAaBody(tokens.onSurface, result.bg);
+		result.sub = Exd::Md3::EnsureWcagAaBody(tokens.onSurfaceVariant, result.bg);
+		result.accent = Exd::Md3::EnsureWcagAaBody(pal.primary, result.bg);
+		result.onAccent = Exd::Md3::EnsureWcagAaBody(pal.onPrimary, result.accent);
 		result.card = amoled
-			? mix(QColor(0, 0, 0), pal.surfaceContainer, 0.65)
+			? mix(tokens.surfaceContainerLowest, pal.surfaceContainer, 0.65)
 			: pal.surfaceContainer;
 		result.raised = amoled
-			? mix(QColor(0, 0, 0), pal.surfaceContainerHigh, 0.80)
+			? mix(tokens.surfaceContainerLowest, pal.surfaceContainerHigh, 0.80)
 			: pal.surfaceContainerHigh;
 		result.tonal = pal.primaryContainer;
 	} else {
-		result.bg = pal.surface;
-		result.fg = QColor(255, 255, 255);
-		result.sub = QColor(235, 235, 245, 190);
-		result.card = mix(pal.surfaceContainer, QColor(255, 255, 255), 0.06);
+		const auto darkTokens = Exd::Md3::ComputeSurfaceTokens(
+			true,
+			pal.surface,
+			tokens.onSurface,
+			pal.primary);
+		result.bg = darkTokens.surface;
+		result.fg = Exd::Md3::EnsureWcagAaBody(darkTokens.onSurface, result.bg);
+		result.sub = Exd::Md3::EnsureWcagAaBody(darkTokens.onSurfaceVariant, result.bg);
+		result.accent = Exd::Md3::EnsureWcagAaBody(pal.primary, result.bg);
+		result.onAccent = Exd::Md3::EnsureWcagAaBody(pal.onPrimary, result.accent);
+		result.card = darkTokens.surfaceContainerHigh;
 		result.card.setAlpha(185);
-		result.raised = QColor(255, 255, 255, 36);
-		result.tonal = pal.primaryContainer;
+		result.raised = darkTokens.surfaceContainerHighest;
+		result.raised.setAlpha(96);
+		result.tonal = darkTokens.primaryContainer;
 		result.tonal.setAlpha(210);
 	}
 	return result;
@@ -488,6 +573,7 @@ private:
 		std::vector<std::pair<QUrl, bool>> urls,
 		int index,
 		int attempt = 0);
+	void tryBetterLyrics(int requestId, bool fallbackNetEase);
 	void tryNetEase(int requestId);
 	void loadNetEaseLyric(int requestId, qint64 id);
 	bool applyLyrics(const QJsonObject &object);
@@ -570,6 +656,8 @@ private:
 	QElapsedTimer _waveClock;
 	float64 _waveAmplitude = 0.;
 	float64 _wavePhase = 0.;
+	float64 _discAngle = 0.;
+	bool _pausedByMute = false;
 
 	QNetworkAccessManager *_network = nullptr;
 	int _requestId = 0;
@@ -599,8 +687,8 @@ View::View(
 , _lineFont(S(17), style::FontFlags(), 0)
 , _currentFont(S(21), style::FontFlag::Bold, 0)
 , _placeholderFont(S(72), style::FontFlags(), 0)
-, _top(QColor(40, 40, 48))
-, _bottom(QColor(18, 18, 22))
+, _top(Exd::Md3::CurrentSurfaceTokens().surfaceContainerHigh)
+, _bottom(Exd::Md3::CurrentSurfaceTokens().surfaceContainerLowest)
 , _wasTop(_top)
 , _wasBottom(_bottom)
 , _longPressTimer([=] {
@@ -648,9 +736,11 @@ View::View(
 			: 0.016;
 		const auto playing = Media::Player::ShowPauseIcon(_state.state);
 		const auto isWavy = Exd::Md3::Enabled() && WavySeekbarEnabled();
+		const auto spinActive = playing && PlayerDiscSpin();
 		const auto maxAmp = float64(S(PlayerWaveAmplitude()));
 		const auto speed = float64(PlayerWaveSpeed());
 		const auto targetAmp = (playing && isWavy && !_seeking) ? maxAmp : 0.0;
+		const auto prevAmp = _waveAmplitude;
 		_waveAmplitude += (targetAmp - _waveAmplitude)
 			* (1.0 - std::pow(0.85, dt / 0.04));
 		if (std::abs(_waveAmplitude - targetAmp) < 0.05) {
@@ -659,12 +749,38 @@ View::View(
 		if (_waveAmplitude > 0.0) {
 			_wavePhase = std::fmod(_wavePhase + speed * dt, kWaveTau);
 		}
-		update(sliderRect().marginsAdded(QMargins(S(12), S(20), S(12), S(20))));
-		if (_waveAmplitude == 0.0 && targetAmp == 0.0) {
+		if (_waveAmplitude > 0.0 || prevAmp > 0.0) {
+			update(sliderRect().marginsAdded(QMargins(S(12), S(20), S(12), S(20))));
+		}
+		if (spinActive) {
+			_discAngle = std::fmod(_discAngle + 28.0 * dt, 360.0);
+			update(coverRect());
+		}
+		if (_waveAmplitude == 0.0 && targetAmp == 0.0 && !spinActive) {
 			_waveTimer.stop();
 			_waveClock.invalidate();
 		}
 	});
+
+	Core::App().settings().songVolumeChanges(
+	) | rpl::on_next([=](float64 volume) {
+		if (!PlayerPauseOnMute()) {
+			_pausedByMute = false;
+			return;
+		}
+		const auto player = Media::Player::instance();
+		if (volume <= 0.001) {
+			if (Media::Player::ShowPauseIcon(_state.state)) {
+				_pausedByMute = true;
+				player->pause(Type::Song);
+			}
+		} else if (_pausedByMute) {
+			_pausedByMute = false;
+			if (!Media::Player::ShowPauseIcon(_state.state)) {
+				player->play(Type::Song);
+			}
+		}
+	}, lifetime());
 
 	PowerSaving::Changes() | rpl::on_next([=] {
 		updateWaveTimer();
@@ -779,6 +895,8 @@ void View::loadTrack() {
 	}
 	_document = document;
 	_context = current.contextId();
+	_discAngle = 0.;
+	_pausedByMute = false;
 	_cover = QImage();
 	_backdrop = QImage();
 	_media = nullptr;
@@ -859,7 +977,7 @@ void View::fetchOnlineCover() {
 	query.addQueryItem(u"limit"_q, u"1"_q);
 	auto url = QUrl(u"https://itunes.apple.com/search"_q);
 	url.setQuery(query);
-	auto request = QNetworkRequest(url);
+	QNetworkRequest request{ url };
 	request.setHeader(QNetworkRequest::UserAgentHeader, u"Mozilla/5.0"_q);
 	request.setAttribute(
 		QNetworkRequest::RedirectPolicyAttribute,
@@ -894,7 +1012,7 @@ void View::fetchDeezerCover(
 	query.addQueryItem(u"limit"_q, u"1"_q);
 	auto url = QUrl(u"https://api.deezer.com/search"_q);
 	url.setQuery(query);
-	auto request = QNetworkRequest(url);
+	QNetworkRequest request{ url };
 	request.setHeader(QNetworkRequest::UserAgentHeader, u"Mozilla/5.0"_q);
 	request.setAttribute(
 		QNetworkRequest::RedirectPolicyAttribute,
@@ -926,7 +1044,7 @@ void View::downloadOnlineCover(
 		|| url.scheme().compare(u"https"_q, Qt::CaseInsensitive) != 0) {
 		return;
 	}
-	auto request = QNetworkRequest(url);
+	QNetworkRequest request{ url };
 	request.setHeader(QNetworkRequest::UserAgentHeader, u"Mozilla/5.0"_q);
 	request.setAttribute(
 		QNetworkRequest::RedirectPolicyAttribute,
@@ -986,26 +1104,36 @@ void View::toggleProfileMusic() {
 	if (!_document) {
 		return;
 	}
+	const auto isRu = IsRuLocale();
 	auto &savedMusic = _controller->session().data().savedMusic();
 	if (savedMusic.has(_document)) {
 		savedMusic.remove(_document);
-		_controller->showToast(u"Removed from profile music"_q);
+		_controller->showToast(isRu
+			? u"\u0423\u0434\u0430\u043B\u0435\u043D\u043E \u0438\u0437 \u043C\u0443\u0437\u044B\u043A\u0438 \u043F\u0440\u043E\u0444\u0438\u043B\u044F"_q
+			: u"Removed from profile music"_q);
 	} else {
 		savedMusic.save(_document, Data::FileOriginMessage(_context));
-		_controller->showToast(u"Saved to profile music"_q);
+		_controller->showToast(isRu
+			? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E \u0432 \u043C\u0443\u0437\u044B\u043A\u0443 \u043F\u0440\u043E\u0444\u0438\u043B\u044F"_q
+			: u"Saved to profile music"_q);
 	}
 	update();
 }
 
 void View::saveToSavedMessages() {
+	const auto isRu = IsRuLocale();
 	auto &session = _controller->session();
 	const auto item = session.data().message(_context);
 	if (!item) {
-		_controller->showToast(u"Cannot save this track to Saved Messages"_q);
+		_controller->showToast(isRu
+			? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0442\u0440\u0435\u043A \u0432 \u00AB\u0418\u0437\u0431\u0440\u0430\u043D\u043D\u043E\u0435\u00BB"_q
+			: u"Cannot save this track to Saved Messages"_q);
 		return;
 	}
 	if (item->forbidsForward()) {
-		_controller->showToast(u"Forwarding is restricted for this track"_q);
+		_controller->showToast(isRu
+			? u"\u041F\u0435\u0440\u0435\u0441\u044B\u043B\u043A\u0430 \u044D\u0442\u043E\u0433\u043E \u0442\u0440\u0435\u043A\u0430 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0430"_q
+			: u"Forwarding is restricted for this track"_q);
 		return;
 	}
 	const auto savedHistory = session.data().history(session.user());
@@ -1015,7 +1143,9 @@ void View::saveToSavedMessages() {
 			.options = Data::ForwardOptions::PreserveInfo,
 		},
 		Api::SendAction(savedHistory));
-	_controller->showToast(u"Saved to Saved Messages"_q);
+	_controller->showToast(isRu
+		? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E \u0432 \u00AB\u0418\u0437\u0431\u0440\u0430\u043D\u043D\u043E\u0435\u00BB"_q
+		: u"Saved to Saved Messages"_q);
 }
 
 bool View::waveAllowed() const {
@@ -1036,7 +1166,8 @@ void View::updateWaveTimer() {
 	}
 	const auto playing = Media::Player::ShowPauseIcon(_state.state);
 	const auto isWavy = Exd::Md3::Enabled() && WavySeekbarEnabled();
-	if ((playing && isWavy && !_seeking) || _waveAmplitude > 0.0) {
+	const auto spinActive = playing && PlayerDiscSpin();
+	if ((playing && isWavy && !_seeking) || _waveAmplitude > 0.0 || spinActive) {
 		if (!_waveTimer.isActive()) {
 			_waveClock.start();
 			_waveTimer.start();
@@ -1047,11 +1178,14 @@ void View::updateWaveTimer() {
 void View::applyCover(QImage image) {
 	_wasTop = _top;
 	_wasBottom = _bottom;
+	const auto defaultTokens = Exd::Md3::CurrentSurfaceTokens();
+	const auto defaultTop = Darken(defaultTokens.surfaceContainerHigh, 0.72);
+	const auto defaultBottom = Darken(defaultTokens.surfaceContainerLowest, 0.65);
 	if (image.isNull()) {
 		_coverAccent = QColor();
 		_blurredBackdrop = QImage();
-		_top = QColor(52, 52, 64);
-		_bottom = QColor(18, 18, 24);
+		_top = defaultTop;
+		_bottom = defaultBottom;
 	} else {
 		_cover = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
 		const auto tiny = _cover.scaled(
@@ -1079,8 +1213,8 @@ void View::applyCover(QImage image) {
 			_coverAccent = best.isValid() ? best : tiny.pixelColor(0, 0);
 		} else {
 			_coverAccent = QColor();
-			_top = QColor(52, 52, 64);
-			_bottom = QColor(18, 18, 24);
+			_top = defaultTop;
+			_bottom = defaultBottom;
 		}
 		_backdrop = _cover.scaled(
 			12,
@@ -1107,6 +1241,10 @@ void View::requestLyrics() {
 	const auto source = PlayerLyricsSource();
 	if (source == 2) {
 		tryNetEase(requestId);
+		return;
+	}
+	if (source == 3) {
+		tryBetterLyrics(requestId, false);
 		return;
 	}
 	const auto title = CleanTitle(_title);
@@ -1155,11 +1293,11 @@ void View::tryLyrics(
 			_lyrics = Lyrics::None;
 			update();
 		} else {
-			tryNetEase(requestId);
+			tryBetterLyrics(requestId, true);
 		}
 		return;
 	}
-	auto request = QNetworkRequest(urls[index].first);
+	QNetworkRequest request{ urls[index].first };
 	request.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram-Desktop"_q);
 	const auto single = urls[index].second;
 	const auto reply = _network->get(request);
@@ -1220,6 +1358,64 @@ void View::tryLyrics(
 	});
 }
 
+void View::tryBetterLyrics(int requestId, bool fallbackNetEase) {
+	const auto title = CleanTitle(_title);
+	const auto artist = CleanTitle(_performer);
+	const auto duration = int(length() / 1000);
+	auto query = QUrlQuery();
+	query.addQueryItem(u"s"_q, title);
+	if (!artist.isEmpty()) {
+		query.addQueryItem(u"a"_q, artist);
+	}
+	if (duration > 0) {
+		query.addQueryItem(u"d"_q, QString::number(duration));
+	}
+	auto url = QUrl(u"https://lyrics-api.boidu.dev/getLyrics"_q);
+	url.setQuery(query);
+	QNetworkRequest request{ url };
+	request.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram-Desktop"_q);
+	request.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::NoLessSafeRedirectPolicy);
+	const auto reply = _network->get(request);
+	connect(reply, &QNetworkReply::finished, this, [=] {
+		reply->deleteLater();
+		if (requestId != _requestId) {
+			return;
+		}
+		if (reply->error() == QNetworkReply::NoError) {
+			const auto obj = QJsonDocument::fromJson(reply->readAll()).object();
+			const auto ttml = obj.value(u"ttml"_q).toString();
+			if (!ttml.isEmpty()) {
+				const auto lrc = TtmlToLrc(ttml);
+				auto parsed = QJsonObject();
+				parsed.insert(u"syncedLyrics"_q, lrc);
+				if (!lrc.isEmpty() && applyLyrics(parsed)) {
+					return;
+				}
+			}
+			const auto plain = obj.value(u"lyrics"_q).toString();
+			if (!plain.isEmpty()) {
+				auto parsed = QJsonObject();
+				if (plain.contains(u"["_q) && plain.contains(u"]"_q)) {
+					parsed.insert(u"syncedLyrics"_q, plain);
+				} else {
+					parsed.insert(u"plainLyrics"_q, plain);
+				}
+				if (applyLyrics(parsed)) {
+					return;
+				}
+			}
+		}
+		if (fallbackNetEase) {
+			tryNetEase(requestId);
+		} else {
+			_lyrics = Lyrics::None;
+			update();
+		}
+	});
+}
+
 void View::tryNetEase(int requestId) {
 	auto query = QUrlQuery();
 	query.addQueryItem(
@@ -1229,7 +1425,7 @@ void View::tryNetEase(int requestId) {
 	query.addQueryItem(u"limit"_q, u"8"_q);
 	auto url = QUrl(u"https://music.163.com/api/search/get"_q);
 	url.setQuery(query);
-	auto request = QNetworkRequest(url);
+	QNetworkRequest request{ url };
 	request.setHeader(QNetworkRequest::UserAgentHeader, u"Mozilla/5.0"_q);
 	const auto reply = _network->get(request);
 	connect(reply, &QNetworkReply::finished, this, [=] {
@@ -1271,7 +1467,7 @@ void View::loadNetEaseLyric(int requestId, qint64 id) {
 	query.addQueryItem(u"id"_q, QString::number(id));
 	query.addQueryItem(u"lv"_q, u"1"_q);
 	url.setQuery(query);
-	auto request = QNetworkRequest(url);
+	QNetworkRequest request{ url };
 	request.setHeader(QNetworkRequest::UserAgentHeader, u"Mozilla/5.0"_q);
 	const auto reply = _network->get(request);
 	connect(reply, &QNetworkReply::finished, this, [=] {
@@ -1934,8 +2130,12 @@ void View::paintEvent(QPaintEvent *e) {
 			scaledSize.height());
 		p.drawImage(drawRect, _blurredBackdrop);
 		auto shade = QLinearGradient(0, 0, 0, height());
-		shade.setColorAt(0., QColor(12, 12, 18, 125));
-		shade.setColorAt(1., QColor(8, 8, 14, 175));
+		auto shadeTop = colors.bg;
+		shadeTop.setAlpha(125);
+		auto shadeBottom = colors.bg;
+		shadeBottom.setAlpha(180);
+		shade.setColorAt(0., shadeTop);
+		shade.setColorAt(1., shadeBottom);
 		p.fillRect(rect(), shade);
 		glassBackdrop = _blurredBackdrop;
 	} else if (colors.bgStyle == 2) {
@@ -1954,8 +2154,12 @@ void View::paintEvent(QPaintEvent *e) {
 			p.drawImage(rect(), _backdrop);
 			p.setOpacity(1.);
 			auto shade = QLinearGradient(0, 0, 0, height());
-			shade.setColorAt(0., QColor(0, 0, 0, 35));
-			shade.setColorAt(1., QColor(0, 0, 0, 130));
+			auto shadeTop = colors.bg;
+			shadeTop.setAlpha(35);
+			auto shadeBottom = colors.bg;
+			shadeBottom.setAlpha(135);
+			shade.setColorAt(0., shadeTop);
+			shade.setColorAt(1., shadeBottom);
 			p.fillRect(rect(), shade);
 			glassBackdrop = _blurredBackdrop;
 		}
@@ -2007,12 +2211,15 @@ void View::paintEvent(QPaintEvent *e) {
 	}
 
 	const auto cover = coverRect();
+	const auto discSpin = PlayerDiscSpin();
 	const auto rawShape = PlayerCoverShape();
 	const auto shapeId = (rawShape == -4)
 		? Exd::AvatarShapes::ActiveShapeId()
 		: rawShape;
 	auto path = QPainterPath();
-	if (colors.md3 && shapeId >= 0 && shapeId < Exd::AvatarShapes::kShapesCount) {
+	if (discSpin) {
+		path.addEllipse(QRectF(cover));
+	} else if (colors.md3 && shapeId >= 0 && shapeId < Exd::AvatarShapes::kShapesCount) {
 		path = Exd::AvatarShapes::ShapePath(shapeId, QRectF(cover));
 	} else {
 		const auto r = float64(S(colors.md3 ? PlayerCoverRadius() : std::min(PlayerCoverRadius(), 12)));
@@ -2021,12 +2228,17 @@ void View::paintEvent(QPaintEvent *e) {
 	if (!_cover.isNull()) {
 		p.save();
 		p.setClipPath(path, Qt::IntersectClip);
-		const auto aspectMode = PlayerCropCover()
+		if (discSpin && _discAngle != 0.0) {
+			p.translate(cover.center());
+			p.rotate(_discAngle);
+			p.translate(-cover.center());
+		}
+		const auto aspectMode = (PlayerCropCover() || discSpin)
 			? Qt::KeepAspectRatioByExpanding
 			: Qt::KeepAspectRatio;
 		const auto scaled = _cover.size().scaled(cover.size(), aspectMode);
-		if (!PlayerCropCover()) {
-			p.fillPath(path, colors.bgStyle == 0 ? colors.raised : QColor(0, 0, 0, 80));
+		if (!PlayerCropCover() && !discSpin) {
+			p.fillPath(path, colors.raised);
 		}
 		p.drawImage(
 			QRect(
@@ -2036,9 +2248,18 @@ void View::paintEvent(QPaintEvent *e) {
 				scaled.height()),
 			_cover);
 		p.restore();
+		if (discSpin) {
+			p.save();
+			p.setPen(Qt::NoPen);
+			p.setBrush(colors.raised);
+			p.drawEllipse(QPointF(cover.center()), float64(S(18)), float64(S(18)));
+			p.setBrush(colors.bg);
+			p.drawEllipse(QPointF(cover.center()), float64(S(8)), float64(S(8)));
+			p.restore();
+		}
 	} else {
-		p.fillPath(path, colors.bgStyle == 0 ? colors.raised : QColor(255, 255, 255, 28));
-		p.setPen(colors.bgStyle == 0 ? colors.sub : QColor(255, 255, 255, 150));
+		p.fillPath(path, colors.raised);
+		p.setPen(colors.sub);
 		p.setFont(_placeholderFont->f);
 		p.drawText(cover, Qt::AlignCenter, QString(QChar(0x266B)));
 	}
@@ -2336,9 +2557,13 @@ void View::paintControlsMd3(
 	p.setBrush(playBg);
 	p.drawEllipse(QPointF(play), playRadius, playRadius);
 	if (useGlass) {
+		auto rimTop = colors.onAccent;
+		rimTop.setAlpha(130);
+		auto rimBot = colors.onAccent;
+		rimBot.setAlpha(25);
 		QLinearGradient gRim(play.x() - playRadius, play.y() - playRadius, play.x() + playRadius, play.y() + playRadius);
-		gRim.setColorAt(0., QColor(255, 255, 255, 130));
-		gRim.setColorAt(1., QColor(255, 255, 255, 25));
+		gRim.setColorAt(0., rimTop);
+		gRim.setColorAt(1., rimBot);
 		p.setPen(QPen(QBrush(gRim), 1.4));
 		p.setBrush(Qt::NoBrush);
 		p.drawEllipse(QPointF(play), playRadius, playRadius);
@@ -2683,84 +2908,98 @@ void View::contextMenuEvent(QContextMenuEvent *e) {
 
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
-		box->setTitle(rpl::single(isRu ? u"Настройки плеера"_q : u"Music Player Settings"_q));
-		const auto boxW = std::max(st::boxWideWidth, style::ConvertScale(540));
-		box->setWidth(boxW);
-		const auto content = box->verticalLayout();
+		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu ? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u043B\u0435\u0435\u0440\u0430"_q : u"Music Player Settings"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
-		const auto addToggle = [&](
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu ? u"\u041C\u0443\u0437\u044B\u043A\u0430\u043B\u044C\u043D\u044B\u0439 \u043F\u043B\u0435\u0435\u0440"_q : u"Music Player"_q,
+			isRu
+				? u"\u041F\u0430\u043B\u0438\u0442\u0440\u0430, \u043E\u0431\u043B\u043E\u0436\u043A\u0430, \u0432\u043E\u043B\u043D\u043E\u043E\u0431\u0440\u0430\u0437\u043D\u0430\u044F \u043F\u0435\u0440\u0435\u043C\u043E\u0442\u043A\u0430 \u0438 \u0442\u0435\u043A\u0441\u0442\u044B \u043F\u0435\u0441\u0435\u043D"_q
+				: u"Palette, cover art, wavy seekbar, karaoke lyrics, and playback controls"_q,
+			&st::menuIconSoundOn);
+
+		const auto weakBox = base::make_weak(box.get());
+		const auto addToggle = [](
+				not_null<Ui::VerticalLayout*> card,
 				const QString &key,
 				const QString &label,
 				bool def) {
-			const auto b = content->add(object_ptr<Ui::SettingsButton>(
-				content,
-				rpl::single(label),
-				st::settingsButtonNoIcon));
-			b->setAllowTextLines();
-			b->toggleOn(rpl::single(ConfigBoolDefault(key, def)));
-			b->toggledChanges(
-			) | rpl::filter([=](bool v) {
-				return v != ConfigBoolDefault(key, def);
-			}) | rpl::on_next([=](bool v) {
-				Exd::Config::Instance().setBool(key, v);
-			}, b->lifetime());
+			Exd::Md3::AddCardToggle(
+				card,
+				label,
+				ConfigBoolDefault(key, def),
+				[=](bool v) {
+					Exd::Config::Instance().setBool(key, v);
+				});
 		};
 
-		const auto addChoice = [&](
+		const auto addChoice = [=](
+				not_null<Ui::VerticalLayout*> card,
 				const QString &key,
 				const QString &label,
 				std::vector<std::pair<int, QString>> options,
-				int def) {
-			const auto btn = Settings::AddButtonWithLabel(
-				content,
-				rpl::single(label),
-				Exd::Config::Instance().intChanges(key) | rpl::map([=](int v) {
-					for (const auto &[id, txt] : options) {
-						if (id == v) return txt;
-					}
-					for (const auto &[id, txt] : options) {
-						if (id == def) return txt;
-					}
-					return options.empty() ? QString() : options.front().second;
-				}),
-				st::settingsButtonNoIcon);
-			btn->setAllowTextLines();
-			btn->setClickedCallback([=] {
-				controller->show(Box([=](not_null<Ui::GenericBox*> choice) {
-					choice->setWidth(std::max(st::boxWideWidth, style::ConvertScale(460)));
-					auto texts = std::vector<QString>();
-					const auto cur = Exd::Config::Instance().valueOf(key).toInt(def);
-					auto sel = 0;
-					for (auto i = 0; i != int(options.size()); ++i) {
-						texts.push_back(options[i].second);
-						if (options[i].first == cur) sel = i;
-					}
-					SingleChoiceBox(choice, {
-						.title = rpl::single(label),
-						.options = texts,
-						.initialSelection = sel,
-						.callback = [=](int idx) {
-							if (idx >= 0 && idx < int(options.size())) {
-								Exd::Config::Instance().setInt(key, options[idx].first);
-							}
-						},
-					});
-				}));
-			});
+				int def,
+				Fn<void()> onChanged) {
+			const auto cur = Exd::Config::Instance().valueOf(key).toInt(def);
+			auto currentText = options.empty() ? QString() : options.front().second;
+			for (const auto &[id, txt] : options) {
+				if (id == cur) {
+					currentText = txt;
+					break;
+				}
+			}
+			Exd::Md3::AddCardRow(
+				card,
+				label,
+				currentText,
+				[=] {
+					controller->show(Box([=](not_null<Ui::GenericBox*> choice) {
+						choice->setWidth(Exd::Md3::BoxWidth());
+						auto texts = std::vector<QString>();
+						const auto nowVal = Exd::Config::Instance().valueOf(key).toInt(def);
+						auto sel = 0;
+						for (auto i = 0; i != int(options.size()); ++i) {
+							texts.push_back(options[i].second);
+							if (options[i].first == nowVal) sel = i;
+						}
+						SingleChoiceBox(choice, {
+							.title = rpl::single(label),
+							.options = texts,
+							.initialSelection = sel,
+							.callback = [=](int idx) {
+								if (idx >= 0 && idx < int(options.size())) {
+									Exd::Config::Instance().setInt(key, options[idx].first);
+									if (onChanged) {
+										onChanged();
+									}
+								}
+							},
+						});
+					}));
+				},
+				currentText);
 		};
 
-		const auto addSlider = [&](
+		const auto addSlider = [](
+				not_null<Ui::VerticalLayout*> card,
 				const QString &key,
 				const QString &label,
 				int def,
 				int minVal,
 				int maxVal,
 				Fn<QString(int)> fmt) {
-			const auto row = content->add(object_ptr<Ui::VerticalLayout>(content));
+			const auto row = card->add(object_ptr<Ui::VerticalLayout>(card));
 			row->add(
 				object_ptr<Ui::FlatLabel>(row, rpl::single(label), st::defaultFlatLabel),
-				QMargins(st::boxRowPadding.left(), style::ConvertScale(6), st::boxRowPadding.right(), 0));
+				QMargins(
+					style::ConvertScale(16),
+					style::ConvertScale(8),
+					style::ConvertScale(16),
+					0));
 			auto sw = Settings::MakeSliderWithLabel(
 				row,
 				st::settingsScale,
@@ -2770,7 +3009,13 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				true);
 			const auto valueLabel = sw.label;
 			const auto valueSlider = sw.slider;
-			row->add(std::move(sw.widget), st::settingsBigScalePadding);
+			row->add(
+				std::move(sw.widget),
+				QMargins(
+					style::ConvertScale(16),
+					style::ConvertScale(4),
+					style::ConvertScale(16),
+					style::ConvertScale(8)));
 			const auto cur = ConfigIntClamped(key, def, minVal, maxVal);
 			valueSlider->setMaterialStyle(Exd::Md3::Sliders());
 			valueLabel->setText(fmt(cur));
@@ -2788,95 +3033,158 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				});
 		};
 
-		Ui::AddSubsectionTitle(content, rpl::single(isRu ? u"Внешний вид и палитра"_q : u"Appearance & Palette"_q));
-		addChoice(u"player_bg_style"_q, isRu ? u"Стиль фона"_q : u"Background Style"_q, {
-			{ 0, isRu ? u"Тема"_q : u"Theme"_q },
-			{ 1, isRu ? u"Размытая обложка"_q : u"Blurred Cover"_q },
-			{ 2, isRu ? u"Градиент"_q : u"Gradient"_q },
-		}, 2);
-		addChoice(u"player_color_style"_q, isRu ? u"Цветовая схема"_q : u"Color Palette Source"_q, {
-			{ 0, isRu ? u"Цвета обложки"_q : u"Album Cover"_q },
-			{ 1, isRu ? u"Акцент темы / Monet"_q : u"Theme / Monet"_q },
-		}, 0);
-		{
+		// 1. Appearance & Palette
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u0412\u043D\u0435\u0448\u043D\u0438\u0439 \u0432\u0438\u0434 \u0438 \u043F\u0430\u043B\u0438\u0442\u0440\u0430"_q : u"Appearance & Palette"_q);
+		const auto paletteCard = Exd::Md3::AddCard(content);
+		const auto weakPaletteCard = QPointer<Ui::VerticalLayout>(paletteCard);
+		const auto rebuildPalette = box->lifetime().make_state<Fn<void()>>();
+		*rebuildPalette = [=] {
+			if (!weakBox || !weakPaletteCard) {
+				return;
+			}
+			weakPaletteCard->clear();
+			const auto refresh = [=] {
+				if (weakBox && *rebuildPalette) (*rebuildPalette)();
+			};
+			addChoice(weakPaletteCard, u"player_bg_style"_q, isRu ? u"\u0421\u0442\u0438\u043B\u044C \u0444\u043E\u043D\u0430"_q : u"Background Style"_q, {
+				{ 0, isRu ? u"\u0422\u0435\u043C\u0430"_q : u"Theme"_q },
+				{ 1, isRu ? u"\u0420\u0430\u0437\u043C\u044B\u0442\u0430\u044F \u043E\u0431\u043B\u043E\u0436\u043A\u0430"_q : u"Blurred Cover"_q },
+				{ 2, isRu ? u"\u0413\u0440\u0430\u0434\u0438\u0435\u043D\u0442"_q : u"Gradient"_q },
+			}, 2, refresh);
+			addChoice(weakPaletteCard, u"player_color_style"_q, isRu ? u"\u0426\u0432\u0435\u0442\u043E\u0432\u0430\u044F \u0441\u0445\u0435\u043C\u0430"_q : u"Color Palette Source"_q, {
+				{ 0, isRu ? u"\u0426\u0432\u0435\u0442\u0430 \u043E\u0431\u043B\u043E\u0436\u043A\u0438"_q : u"Album Cover"_q },
+				{ 1, isRu ? u"\u0410\u043A\u0446\u0435\u043D\u0442 \u0442\u0435\u043C\u044B / Monet"_q : u"Theme / Monet"_q },
+			}, 0, refresh);
 			auto palOpts = std::vector<std::pair<int, QString>>{
-				{ -1, isRu ? u"Как в системе (Monet)"_q : u"Follow App Monet"_q },
+				{ -1, isRu ? u"\u041A\u0430\u043A \u0432 \u0441\u0438\u0441\u0442\u0435\u043C\u0435 (Monet)"_q : u"Follow App Monet"_q },
 			};
 			for (const auto id : Exd::Md3::MonetPaletteStyles()) {
 				if (id >= 0) {
 					palOpts.push_back({ id, Exd::Md3::MonetPaletteName(id, isRu) });
 				}
 			}
-			addChoice(u"player_monet_palette"_q, isRu ? u"Стиль палитры Monet"_q : u"Monet Palette Style"_q, std::move(palOpts), -1);
-		}
+			addChoice(weakPaletteCard, u"player_monet_palette"_q, isRu ? u"\u0421\u0442\u0438\u043B\u044C \u043F\u0430\u043B\u0438\u0442\u0440\u044B Monet"_q : u"Monet Palette Style"_q, std::move(palOpts), -1, refresh);
+			weakPaletteCard->resizeToWidth(weakBox->width());
+		};
+		(*rebuildPalette)();
 
-		Ui::AddSkip(content);
-		Ui::AddSubsectionTitle(content, rpl::single(isRu ? u"Обложка и компоновка"_q : u"Cover Art & Layout"_q));
-		{
+		// 2. Cover Art & Layout
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041E\u0431\u043B\u043E\u0436\u043A\u0430 \u0438 \u043A\u043E\u043C\u043F\u043E\u043D\u043E\u0432\u043A\u0430"_q : u"Cover Art & Layout"_q);
+		const auto coverChoicesCard = Exd::Md3::AddCard(content);
+		const auto weakCoverChoices = QPointer<Ui::VerticalLayout>(coverChoicesCard);
+		const auto rebuildCoverChoices = box->lifetime().make_state<Fn<void()>>();
+		*rebuildCoverChoices = [=] {
+			if (!weakBox || !weakCoverChoices) {
+				return;
+			}
+			weakCoverChoices->clear();
+			const auto refresh = [=] {
+				if (weakBox && *rebuildCoverChoices) (*rebuildCoverChoices)();
+			};
 			auto shapeOpts = std::vector<std::pair<int, QString>>{
-				{ -4, isRu ? u"Как аватарки"_q : u"Follow Avatar Shape"_q },
-				{ -1, isRu ? u"Скруглённый квадрат"_q : u"Rounded Rect"_q },
+				{ -4, isRu ? u"\u041A\u0430\u043A \u0430\u0432\u0430\u0442\u0430\u0440\u043A\u0438"_q : u"Follow Avatar Shape"_q },
+				{ -1, isRu ? u"\u0421\u043A\u0440\u0443\u0433\u043B\u0451\u043D\u043D\u044B\u0439 \u043A\u0432\u0430\u0434\u0440\u0430\u0442"_q : u"Rounded Rect"_q },
 			};
 			for (auto i = 0; i < Exd::AvatarShapes::kShapesCount; ++i) {
 				shapeOpts.push_back({ i, Exd::AvatarShapes::ShapeName(i) });
 			}
-			addChoice(u"player_cover_shape"_q, isRu ? u"Форма обложки"_q : u"Cover Shape"_q, std::move(shapeOpts), -1);
-		}
-		addSlider(u"player_cover_scale"_q, isRu ? u"Размер обложки"_q : u"Cover Scale"_q, 100, 70, 120, [](int v) { return QString::number(v) + u"%"_q; });
-		addSlider(u"player_cover_radius"_q, isRu ? u"Скругление обложки"_q : u"Cover Corner Radius"_q, 20, 0, 32, [](int v) { return QString::number(v) + u" px"_q; });
-		addToggle(u"player_crop_cover"_q, isRu ? u"Обрезать обложку по квадрату"_q : u"Crop Cover Art to Fill"_q, true);
-		addToggle(u"player_online_cover"_q, isRu ? u"Загружать обложки из сети"_q : u"Fetch High-Res Online Covers"_q, true);
-		addChoice(u"player_title_align"_q, isRu ? u"Выравнивание названия"_q : u"Title Alignment"_q, {
-			{ 0, isRu ? u"Автоцентрирование"_q : u"Auto-Center"_q },
-			{ 1, isRu ? u"Слева"_q : u"Left"_q },
-			{ 2, isRu ? u"По центру"_q : u"Center"_q },
-		}, 0);
-		addToggle(u"player_auto_center"_q, isRu ? u"Автоцентрирование без текста песни"_q : u"Auto-Center Layout When Lyrics Hidden"_q, true);
-		addSlider(u"player_button_scale"_q, isRu ? u"Масштаб кнопок"_q : u"Controls & Button Scale"_q, 100, 75, 135, [](int v) { return QString::number(v) + u"%"_q; });
-		addToggle(u"player_swipe_track"_q, isRu ? u"Переключение треков жестом / стрелками"_q : u"Swipe / Wheel / Keys to Switch Track"_q, true);
+			addChoice(weakCoverChoices, u"player_cover_shape"_q, isRu ? u"\u0424\u043E\u0440\u043C\u0430 \u043E\u0431\u043B\u043E\u0436\u043A\u0438"_q : u"Cover Shape"_q, std::move(shapeOpts), -1, refresh);
+			addChoice(weakCoverChoices, u"player_title_align"_q, isRu ? u"\u0412\u044B\u0440\u0430\u0432\u043D\u0438\u0432\u0430\u043D\u0438\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044F"_q : u"Title Alignment"_q, {
+				{ 0, isRu ? u"\u0410\u0432\u0442\u043E\u0446\u0435\u043D\u0442\u0440\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435"_q : u"Auto-Center"_q },
+				{ 1, isRu ? u"\u0421\u043B\u0435\u0432\u0430"_q : u"Left"_q },
+				{ 2, isRu ? u"\u041F\u043E \u0446\u0435\u043D\u0442\u0440\u0443"_q : u"Center"_q },
+			}, 0, refresh);
+			weakCoverChoices->resizeToWidth(weakBox->width());
+		};
+		(*rebuildCoverChoices)();
 
-		Ui::AddSkip(content);
-		Ui::AddSubsectionTitle(content, rpl::single(isRu ? u"Волнообразная полоса перемотки"_q : u"Wavy Seekbar"_q));
-		addToggle(u"player_wavy_seekbar"_q, isRu ? u"Волнообразная полоса перемотки"_q : u"Enable Wavy Seekbar"_q, true);
-		addSlider(u"player_wave_amplitude"_q, isRu ? u"Амплитуда волны"_q : u"Wave Amplitude"_q, 4, 1, 12, [](int v) { return QString::number(v) + u" px"_q; });
-		addSlider(u"player_wave_speed"_q, isRu ? u"Скорость волны"_q : u"Wave Speed"_q, 6, 1, 20, [](int v) { return QString::number(v); });
-		addSlider(u"player_seekbar_thickness"_q, isRu ? u"Толщина полосы"_q : u"Seekbar Thickness"_q, 4, 2, 10, [](int v) { return QString::number(v) + u" px"_q; });
-		addChoice(u"player_seekbar_indicator"_q, isRu ? u"Ползунок перемотки"_q : u"Seekbar Handle"_q, {
-			{ 0, isRu ? u"Точка (Dot)"_q : u"Dot"_q },
-			{ 1, isRu ? u"Вертикальная черта (MD3)"_q : u"Bar (MD3)"_q },
-			{ 2, isRu ? u"Скрыть"_q : u"Hidden"_q },
-		}, 0);
+		const auto coverOptionsCard = Exd::Md3::AddCard(content);
+		addSlider(coverOptionsCard, u"player_cover_scale"_q, isRu ? u"\u0420\u0430\u0437\u043C\u0435\u0440 \u043E\u0431\u043B\u043E\u0436\u043A\u0438"_q : u"Cover Scale"_q, 100, 70, 120, [](int v) { return QString::number(v) + u"%"_q; });
+		addSlider(coverOptionsCard, u"player_cover_radius"_q, isRu ? u"\u0421\u043A\u0440\u0443\u0433\u043B\u0435\u043D\u0438\u0435 \u043E\u0431\u043B\u043E\u0436\u043A\u0438"_q : u"Cover Corner Radius"_q, 20, 0, 32, [](int v) { return QString::number(v) + u" px"_q; });
+		addSlider(coverOptionsCard, u"player_button_scale"_q, isRu ? u"\u041C\u0430\u0441\u0448\u0442\u0430\u0431 \u043A\u043D\u043E\u043F\u043E\u043A"_q : u"Controls & Button Scale"_q, 100, 75, 135, [](int v) { return QString::number(v) + u"%"_q; });
+		addToggle(coverOptionsCard, u"player_disc_spin"_q, isRu ? u"\u0412\u0440\u0430\u0449\u0435\u043D\u0438\u0435 \u043E\u0431\u043B\u043E\u0436\u043A\u0438 (\u0432\u0438\u043D\u0438\u043B\u043E\u0432\u044B\u0439 \u0434\u0438\u0441\u043A)"_q : u"Spinning Vinyl Cover"_q, false);
+		addToggle(coverOptionsCard, u"player_crop_cover"_q, isRu ? u"\u041E\u0431\u0440\u0435\u0437\u0430\u0442\u044C \u043E\u0431\u043B\u043E\u0436\u043A\u0443 \u043F\u043E \u043A\u0432\u0430\u0434\u0440\u0430\u0442\u0443"_q : u"Crop Cover Art to Fill"_q, true);
+		addToggle(coverOptionsCard, u"player_online_cover"_q, isRu ? u"\u0417\u0430\u0433\u0440\u0443\u0436\u0430\u0442\u044C \u043E\u0431\u043B\u043E\u0436\u043A\u0438 \u0438\u0437 \u0441\u0435\u0442\u0438"_q : u"Fetch High-Res Online Covers"_q, true);
+		addToggle(coverOptionsCard, u"player_auto_center"_q, isRu ? u"\u0410\u0432\u0442\u043E\u0446\u0435\u043D\u0442\u0440\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 \u0431\u0435\u0437 \u0442\u0435\u043A\u0441\u0442\u0430 \u043F\u0435\u0441\u043D\u0438"_q : u"Auto-Center Layout When Lyrics Hidden"_q, true);
+		addToggle(coverOptionsCard, u"player_swipe_track"_q, isRu ? u"\u041F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0442\u0440\u0435\u043A\u043E\u0432 \u0436\u0435\u0441\u0442\u043E\u043C / \u0441\u0442\u0440\u0435\u043B\u043A\u0430\u043C\u0438"_q : u"Swipe / Wheel / Keys to Switch Track"_q, true);
 
-		Ui::AddSkip(content);
-		Ui::AddSubsectionTitle(content, rpl::single(isRu ? u"Тексты песен (Lyrics) и SongRec"_q : u"Lyrics & SongRec"_q));
-		addToggle(u"player_lrclib_lyrics"_q, isRu ? u"Показывать текст песни и караоке"_q : u"Show Synced Karaoke Lyrics"_q, true);
-		addChoice(u"player_lyrics_source"_q, isRu ? u"Источник текстов"_q : u"Lyrics Source"_q, {
-			{ 0, isRu ? u"Авто (LrcLib + NetEase)"_q : u"Auto (LrcLib + NetEase)"_q },
-			{ 1, u"LrcLib"_q },
-			{ 2, u"NetEase"_q },
-		}, 0);
-		addChoice(u"player_lyrics_align"_q, isRu ? u"Выравнивание текста песни"_q : u"Lyrics Alignment"_q, {
-			{ 0, isRu ? u"Слева"_q : u"Left"_q },
-			{ 1, isRu ? u"По центру"_q : u"Center"_q },
-		}, 1);
-		addChoice(u"player_lyrics_size"_q, isRu ? u"Размер шрифта текста"_q : u"Lyrics Text Size"_q, {
-			{ 0, isRu ? u"Обычный"_q : u"Normal"_q },
-			{ 1, isRu ? u"Крупный"_q : u"Large"_q },
-			{ 2, isRu ? u"Огромный"_q : u"Huge"_q },
-		}, 1);
-		addToggle(u"player_lyrics_autoscroll"_q, isRu ? u"Автопрокрутка караоке"_q : u"Auto-Scroll Synced Lyrics"_q, true);
-		addToggle(u"player_lyrics_blur"_q, isRu ? u"Приглушать неактивные строки"_q : u"Fade Inactive Lyric Lines"_q, false);
+		// 3. Wavy Seekbar
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u0412\u043E\u043B\u043D\u043E\u043E\u0431\u0440\u0430\u0437\u043D\u0430\u044F \u043F\u043E\u043B\u043E\u0441\u0430 \u043F\u0435\u0440\u0435\u043C\u043E\u0442\u043A\u0438"_q : u"Wavy Seekbar"_q);
+		const auto seekbarCard = Exd::Md3::AddCard(content);
+		addToggle(seekbarCard, u"player_wavy_seekbar"_q, isRu ? u"\u0412\u043E\u043B\u043D\u043E\u043E\u0431\u0440\u0430\u0437\u043D\u0430\u044F \u043F\u043E\u043B\u043E\u0441\u0430 \u043F\u0435\u0440\u0435\u043C\u043E\u0442\u043A\u0438"_q : u"Enable Wavy Seekbar"_q, true);
+		addSlider(seekbarCard, u"player_wave_amplitude"_q, isRu ? u"\u0410\u043C\u043F\u043B\u0438\u0442\u0443\u0434\u0430 \u0432\u043E\u043B\u043D\u044B"_q : u"Wave Amplitude"_q, 4, 1, 12, [](int v) { return QString::number(v) + u" px"_q; });
+		addSlider(seekbarCard, u"player_wave_speed"_q, isRu ? u"\u0421\u043A\u043E\u0440\u043E\u0441\u0442\u044C \u0432\u043E\u043B\u043D\u044B"_q : u"Wave Speed"_q, 6, 1, 20, [](int v) { return QString::number(v); });
+		addSlider(seekbarCard, u"player_seekbar_thickness"_q, isRu ? u"\u0422\u043E\u043B\u0449\u0438\u043D\u0430 \u043F\u043E\u043B\u043E\u0441\u044B"_q : u"Seekbar Thickness"_q, 4, 2, 10, [](int v) { return QString::number(v) + u" px"_q; });
 
-		Ui::AddSkip(content);
-		Ui::AddSubsectionTitle(content, rpl::single(isRu ? u"Кнопки и воспроизведение"_q : u"Action Buttons & Playback"_q));
-		addToggle(u"player_remember_speed"_q, isRu ? u"Запоминать скорость воспроизведения"_q : u"Remember Playback Speed"_q, true);
-		addToggle(u"player_show_speed_btn"_q, isRu ? u"Кнопка скорости"_q : u"Show Speed Button"_q, true);
-		addToggle(u"player_show_sleep_btn"_q, isRu ? u"Кнопка таймера сна"_q : u"Show Sleep Timer Button"_q, true);
-		addToggle(u"player_show_songrec_btn"_q, isRu ? u"Кнопка SongRec"_q : u"Show SongRec Button"_q, true);
-		addToggle(u"player_show_playlists_btn"_q, isRu ? u"Кнопка плейлистов"_q : u"Show Playlists Button"_q, true);
-		addToggle(u"player_show_save_btn"_q, isRu ? u"Кнопка перехода к сообщению"_q : u"Show Go-to-Message Button"_q, true);
-		addToggle(u"player_show_lyrics_btn"_q, isRu ? u"Кнопка копирования текста"_q : u"Show Copy Lyrics Button"_q, true);
+		const auto handleCard = Exd::Md3::AddCard(content);
+		const auto weakHandleCard = QPointer<Ui::VerticalLayout>(handleCard);
+		const auto rebuildHandle = box->lifetime().make_state<Fn<void()>>();
+		*rebuildHandle = [=] {
+			if (!weakBox || !weakHandleCard) {
+				return;
+			}
+			weakHandleCard->clear();
+			addChoice(weakHandleCard, u"player_seekbar_indicator"_q, isRu ? u"\u041F\u043E\u043B\u0437\u0443\u043D\u043E\u043A \u043F\u0435\u0440\u0435\u043C\u043E\u0442\u043A\u0438"_q : u"Seekbar Handle"_q, {
+				{ 0, isRu ? u"\u0422\u043E\u0447\u043A\u0430 (Dot)"_q : u"Dot"_q },
+				{ 1, isRu ? u"\u0412\u0435\u0440\u0442\u0438\u043A\u0430\u043B\u044C\u043D\u0430\u044F \u0447\u0435\u0440\u0442\u0430 (MD3)"_q : u"Bar (MD3)"_q },
+				{ 2, isRu ? u"\u0421\u043A\u0440\u044B\u0442\u044C"_q : u"Hidden"_q },
+			}, 0, [=] {
+				if (weakBox && *rebuildHandle) (*rebuildHandle)();
+			});
+			weakHandleCard->resizeToWidth(weakBox->width());
+		};
+		(*rebuildHandle)();
 
+		// 4. Lyrics & SongRec
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u0422\u0435\u043A\u0441\u0442\u044B \u043F\u0435\u0441\u0435\u043D (Lyrics) \u0438 SongRec"_q : u"Lyrics & SongRec"_q);
+		const auto lyricsChoicesCard = Exd::Md3::AddCard(content);
+		const auto weakLyricsChoices = QPointer<Ui::VerticalLayout>(lyricsChoicesCard);
+		const auto rebuildLyricsChoices = box->lifetime().make_state<Fn<void()>>();
+		*rebuildLyricsChoices = [=] {
+			if (!weakBox || !weakLyricsChoices) {
+				return;
+			}
+			weakLyricsChoices->clear();
+			const auto refresh = [=] {
+				if (weakBox && *rebuildLyricsChoices) (*rebuildLyricsChoices)();
+			};
+			addChoice(weakLyricsChoices, u"player_lyrics_source"_q, isRu ? u"\u0418\u0441\u0442\u043E\u0447\u043D\u0438\u043A \u0442\u0435\u043A\u0441\u0442\u043E\u0432"_q : u"Lyrics Source"_q, {
+				{ 0, isRu ? u"\u0410\u0432\u0442\u043E (LrcLib + BetterLyrics + NetEase)"_q : u"Auto (LrcLib + BetterLyrics + NetEase)"_q },
+				{ 1, u"LrcLib"_q },
+				{ 2, u"NetEase"_q },
+				{ 3, u"BetterLyrics"_q },
+			}, 0, refresh);
+			addChoice(weakLyricsChoices, u"player_lyrics_align"_q, isRu ? u"\u0412\u044B\u0440\u0430\u0432\u043D\u0438\u0432\u0430\u043D\u0438\u0435 \u0442\u0435\u043A\u0441\u0442\u0430 \u043F\u0435\u0441\u043D\u0438"_q : u"Lyrics Alignment"_q, {
+				{ 0, isRu ? u"\u0421\u043B\u0435\u0432\u0430"_q : u"Left"_q },
+				{ 1, isRu ? u"\u041F\u043E \u0446\u0435\u043D\u0442\u0440\u0443"_q : u"Center"_q },
+			}, 1, refresh);
+			addChoice(weakLyricsChoices, u"player_lyrics_size"_q, isRu ? u"\u0420\u0430\u0437\u043C\u0435\u0440 \u0448\u0440\u0438\u0444\u0442\u0430 \u0442\u0435\u043A\u0441\u0442\u0430"_q : u"Lyrics Text Size"_q, {
+				{ 0, isRu ? u"\u041E\u0431\u044B\u0447\u043D\u044B\u0439"_q : u"Normal"_q },
+				{ 1, isRu ? u"\u041A\u0440\u0443\u043F\u043D\u044B\u0439"_q : u"Large"_q },
+				{ 2, isRu ? u"\u041E\u0433\u0440\u043E\u043C\u043D\u044B\u0439"_q : u"Huge"_q },
+			}, 1, refresh);
+			weakLyricsChoices->resizeToWidth(weakBox->width());
+		};
+		(*rebuildLyricsChoices)();
+
+		const auto lyricsTogglesCard = Exd::Md3::AddCard(content);
+		addToggle(lyricsTogglesCard, u"player_lrclib_lyrics"_q, isRu ? u"\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u0442\u0435\u043A\u0441\u0442 \u043F\u0435\u0441\u043D\u0438 \u0438 \u043A\u0430\u0440\u0430\u043E\u043A\u0435"_q : u"Show Synced Karaoke Lyrics"_q, true);
+		addToggle(lyricsTogglesCard, u"player_lyrics_autoscroll"_q, isRu ? u"\u0410\u0432\u0442\u043E\u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430 \u043A\u0430\u0440\u0430\u043E\u043A\u0435"_q : u"Auto-Scroll Synced Lyrics"_q, true);
+		addToggle(lyricsTogglesCard, u"player_lyrics_blur"_q, isRu ? u"\u041F\u0440\u0438\u0433\u043B\u0443\u0448\u0430\u0442\u044C \u043D\u0435\u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0435 \u0441\u0442\u0440\u043E\u043A\u0438"_q : u"Fade Inactive Lyric Lines"_q, false);
+
+		// 5. Action Buttons & Playback
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041A\u043D\u043E\u043F\u043A\u0438 \u0438 \u0432\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0434\u0435\u043D\u0438\u0435"_q : u"Action Buttons & Playback"_q);
+		const auto playbackCard = Exd::Md3::AddCard(content);
+		addToggle(playbackCard, u"player_remember_speed"_q, isRu ? u"\u0417\u0430\u043F\u043E\u043C\u0438\u043D\u0430\u0442\u044C \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u044C \u0432\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0434\u0435\u043D\u0438\u044F"_q : u"Remember Playback Speed"_q, true);
+		addToggle(playbackCard, u"player_pause_on_mute"_q, isRu ? u"\u041F\u0430\u0443\u0437\u0430 \u043F\u0440\u0438 \u043E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0438 \u0437\u0432\u0443\u043A\u0430"_q : u"Pause Playback on Mute"_q, false);
+		addToggle(playbackCard, u"player_show_speed_btn"_q, isRu ? u"\u041A\u043D\u043E\u043F\u043A\u0430 \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u0438"_q : u"Show Speed Button"_q, true);
+		addToggle(playbackCard, u"player_show_sleep_btn"_q, isRu ? u"\u041A\u043D\u043E\u043F\u043A\u0430 \u0442\u0430\u0439\u043C\u0435\u0440\u0430 \u0441\u043D\u0430"_q : u"Show Sleep Timer Button"_q, true);
+		addToggle(playbackCard, u"player_show_songrec_btn"_q, isRu ? u"\u041A\u043D\u043E\u043F\u043A\u0430 SongRec"_q : u"Show SongRec Button"_q, true);
+		addToggle(playbackCard, u"player_show_playlists_btn"_q, isRu ? u"\u041A\u043D\u043E\u043F\u043A\u0430 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u043E\u0432"_q : u"Show Playlists Button"_q, true);
+		addToggle(playbackCard, u"player_show_save_btn"_q, isRu ? u"\u041A\u043D\u043E\u043F\u043A\u0430 \u043F\u0435\u0440\u0435\u0445\u043E\u0434\u0430 \u043A \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044E"_q : u"Show Go-to-Message Button"_q, true);
+		addToggle(playbackCard, u"player_show_lyrics_btn"_q, isRu ? u"\u041A\u043D\u043E\u043F\u043A\u0430 \u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u044F \u0442\u0435\u043A\u0441\u0442\u0430"_q : u"Show Copy Lyrics Button"_q, true);
+
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }

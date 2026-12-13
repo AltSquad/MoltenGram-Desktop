@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animations.h"
 #include "ui/rp_widget.h"
 
+#include <QtCore/QPointF>
 #include <QtCore/QRect>
 #include <QtCore/QString>
 #include <QtGui/QColor>
@@ -21,8 +22,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <vector>
 
 class QContextMenuEvent;
+class QEvent;
 class QKeyEvent;
 class QMouseEvent;
+class QObject;
 class QPaintEvent;
 
 namespace Ui {
@@ -60,32 +63,58 @@ enum class ColorStyle : int {
 	SurfaceHigh = 3,
 };
 
+enum class ItemStyle : int {
+	Capsule = 0,
+	Card = 1,
+	FilledTonal = 2,
+	GlassOutline = 3,
+};
+
+struct CustomAction {
+	QString id;
+	QString label;
+	QString target;
+	QString icon;
+};
+
 struct ActionItem {
 	QString key;
 	QString label;
+	QString target;
+	QString icon;
 	QRect rect;
 };
 
 [[nodiscard]] bool Enabled();
 [[nodiscard]] bool SpeedDialEnabled();
 [[nodiscard]] Shape CurrentShape();
+[[nodiscard]] int CurrentShapeId();
 [[nodiscard]] Size CurrentSize();
 [[nodiscard]] Alignment CurrentAlignment();
 [[nodiscard]] ColorStyle CurrentColorStyle();
 [[nodiscard]] Shape CurrentActiveShape();
+[[nodiscard]] int CurrentActiveShapeId();
 [[nodiscard]] ColorStyle CurrentActiveColorStyle();
+[[nodiscard]] ItemStyle CurrentItemStyle();
 [[nodiscard]] int CurrentAnimStyle();
 [[nodiscard]] int CurrentAnimSpeedPercent();
 [[nodiscard]] bool GlassEnabled();
+[[nodiscard]] int ShapesCount();
+[[nodiscard]] QString ShapeIdName(int shapeId, bool isRu = false);
 [[nodiscard]] int ButtonPixelSize(Size size);
 [[nodiscard]] QPainterPath BuildShapePath(const QRectF &rect, Shape shape);
+[[nodiscard]] QPainterPath BuildShapePathById(const QRectF &rect, int shapeId);
+[[nodiscard]] std::vector<CustomAction> CustomActions();
+void SaveCustomActions(const std::vector<CustomAction> &actions);
 
 class Widget final : public Ui::RpWidget {
 public:
 	Widget(QWidget *parent, Window::SessionController *controller = nullptr);
 	~Widget();
 
-	void updateHostBounds(const QRect &scrollBounds);
+	void updateHostBounds(
+		const QRect &scrollBounds,
+		int rightScrollbarInset = 0);
 	void closeSpeedDial(bool animated = true);
 	[[nodiscard]] bool isSpeedDialOpen() const;
 
@@ -97,37 +126,73 @@ protected:
 	void mouseReleaseEvent(QMouseEvent *e) override;
 	void contextMenuEvent(QContextMenuEvent *e) override;
 	void keyPressEvent(QKeyEvent *e) override;
+	bool eventFilter(QObject *watched, QEvent *e) override;
 
 private:
 	void reloadConfig();
 	void relayout();
-	void setExpanded(bool expanded, bool animated = true);
-	void triggerAction(const QString &key);
+	void setExpanded(bool expanded, bool animated = true, bool fromFabClick = false);
+	void ensureMotionRunning();
+	void stepMotion(crl::time now);
+	void updateHoverTarget(bool hovered);
+	void startRipple(const QPointF &origin, bool onFab, int actionIdx);
+	void installOutsideFilter();
+	void removeOutsideFilter();
+	[[nodiscard]] bool supportsHoverExpand() const;
+	[[nodiscard]] int extendedFabWidth(int collapsedSize) const;
+	[[nodiscard]] QString extendedFabLabel() const;
+	void triggerAction(const ActionItem &item);
 	[[nodiscard]] int hitTestAction(const QPoint &pos) const;
 	void paintActionIcon(
 		QPainter &p,
 		const QRectF &iconRect,
-		const QString &key,
+		const ActionItem &item,
 		const QColor &color) const;
 	void paintMainIcon(
 		QPainter &p,
-		const QRectF &btnRect,
+		const QRectF &iconZone,
 		const QColor &color,
 		float64 openProgress) const;
 
 	base::weak_ptr<Window::SessionController> _controller;
 	QRect _hostBounds;
+	int _rightScrollbarInset = 0;
 	QRect _fabRect;
 	std::vector<ActionItem> _actions;
+	std::vector<float64> _pillProgress;
+	int _visibleActionCount = 0;
 
 	bool _expanded = false;
 	bool _fabHovered = false;
 	bool _fabPressed = false;
+	bool _outsideFilterInstalled = false;
 	int _hoveredAction = -1;
 	int _pressedAction = -1;
+	int _focusedAction = -1;
 
-	Ui::Animations::Simple _expandAnimation;
-	Ui::Animations::Simple _hoverAnimation;
+	// Spring-driven width & morph state
+	float64 _widthCurrent = 0.;
+	float64 _widthVelocity = 0.;
+	float64 _widthTarget = 0.;
+	float64 _hoverAlpha = 0.;
+	float64 _morphProgress = 0.;
+	float64 _morphStart = 0.;
+	float64 _morphTarget = 0.;
+	crl::time _morphStartedAt = 0;
+	crl::time _pillsStartedAt = 0;
+	bool _pillsOpening = false;
+	bool _pillsAnimating = false;
+	crl::time _lastMotionTick = 0;
+
+	// Radial press ripple state
+	bool _rippleActive = false;
+	bool _rippleOnFab = true;
+	int _rippleActionIdx = -1;
+	QPointF _rippleOrigin;
+	crl::time _rippleStartedAt = 0;
+	float64 _rippleProgress = 0.;
+
+	Ui::Animations::Basic _motionAnim;
 	base::unique_qptr<Ui::PopupMenu> _menu;
 };
 

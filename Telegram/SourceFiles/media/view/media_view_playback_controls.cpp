@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/view/media_view_playback_controls.h"
 
+#include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "lang/lang_keys.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_button.h"
@@ -23,11 +25,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_media_view.h"
 
+#include <QtGui/QPainterPath>
+
 namespace Media {
 namespace View {
 namespace  {
 
 constexpr auto kEps = 0.005;
+
+struct SeekbarOverlayState {
+	float64 receivedTill = 0.;
+	bool hovered = false;
+	QPainterPath scratch;
+};
+
+[[nodiscard]] bool UseCustomVideoSeekbar() {
+	return Exd::Md3::EffectiveVideoSeekbarStyle().mode
+		!= Exd::Md3::SeekbarMode::Default;
+}
 
 } // namespace
 
@@ -123,19 +138,113 @@ PlaybackControls::PlaybackControls(
 		}
 	});
 
+	const auto overlayState = _playbackSlider->lifetime().make_state<
+		SeekbarOverlayState>();
+	const auto seekOverlay = Ui::CreateChild<Ui::RpWidget>(
+		_playbackSlider.data());
+	seekOverlay->setAttribute(Qt::WA_TransparentForMouseEvents);
+	_playbackSlider->setProperty("exd_fade_opacity", 1.0);
+	_playbackSlider->sizeValue(
+	) | rpl::on_next([=](QSize size) {
+		seekOverlay->setGeometry(QRect(QPoint(), size));
+	}, seekOverlay->lifetime());
+	_playbackSlider->events(
+	) | rpl::on_next([=](not_null<QEvent*> e) {
+		if (e->type() == QEvent::Enter) {
+			overlayState->hovered = true;
+			seekOverlay->update();
+		} else if (e->type() == QEvent::Leave) {
+			overlayState->hovered = false;
+			seekOverlay->update();
+		}
+	}, seekOverlay->lifetime());
+	const auto syncSeekbarMode = [=] {
+		const auto custom = UseCustomVideoSeekbar();
+		_playbackSlider->disablePaint(custom);
+		seekOverlay->setVisible(custom);
+		seekOverlay->update();
+		_playbackSlider->update();
+	};
+	syncSeekbarMode();
+	Exd::Config::Instance().changes(
+	) | rpl::filter([](const QString &key) {
+		return key == u"md3"_q
+			|| key.startsWith(u"video_seekbar_"_q)
+			|| key.startsWith(u"video_wave_"_q)
+			|| key.startsWith(u"player_wavy"_q)
+			|| key.startsWith(u"player_wave_"_q)
+			|| key.startsWith(u"player_seekbar_"_q);
+	}) | rpl::on_next([=] {
+		syncSeekbarMode();
+	}, seekOverlay->lifetime());
+	seekOverlay->paintRequest(
+	) | rpl::on_next([=] {
+		const auto seekStyle = Exd::Md3::EffectiveVideoSeekbarStyle();
+		if (seekStyle.mode == Exd::Md3::SeekbarMode::Default) {
+			return;
+		}
+		auto p = QPainter(seekOverlay);
+		const auto fadeVar = _playbackSlider->property("exd_fade_opacity");
+		const auto opacity = fadeVar.isValid() ? fadeVar.toDouble() : 1.;
+		if (opacity <= 0.001) {
+			return;
+		}
+		p.setOpacity(opacity);
+		auto dividers = std::vector<float64>();
+		dividers.reserve(_timestamps.size());
+		for (const auto &ts : _timestamps) {
+			if (ts.position > 0.) {
+				dividers.push_back(ts.position);
+			}
+		}
+		const auto waveAmp = (_showPause
+			&& seekStyle.mode == Exd::Md3::SeekbarMode::Wavy)
+			? float64(style::ConvertScale(seekStyle.waveAmplitude))
+			: 0.;
+		const auto phase = (crl::now() % 100000) * 0.004 * seekStyle.waveSpeed;
+		Exd::Md3::PaintCustomSeekbar(
+			p,
+			QRectF(seekOverlay->rect()),
+			_playbackSlider->value(),
+			overlayState->receivedTill,
+			overlayState->hovered ? 1. : 0.,
+			_playbackSlider->isChanging(),
+			_playbackSlider->isDisabled(),
+			waveAmp,
+			phase,
+			seekStyle,
+			st::mediaviewPlayback.activeFg->c,
+			st::mediaviewPlayback.receivedTillFg->c,
+			st::mediaviewPlayback.inactiveFg->c,
+			st::mediaviewPlayback.activeFg->c,
+			overlayState->scratch,
+			dividers.empty() ? nullptr : &dividers,
+			false);
+	}, seekOverlay->lifetime());
+
 	_playbackProgress->setValueChangedCallback([=](
 			float64 value,
 			float64 receivedTill) {
+		overlayState->receivedTill = receivedTill;
 		_playbackSlider->setValue(value, receivedTill);
+		if (seekOverlay->isVisible()) {
+			seekOverlay->update();
+		}
 	});
 	_playbackSlider->setChangeProgressCallback([=](float64 value) {
 		_playbackProgress->setValue(value, false);
+		if (seekOverlay->isVisible()) {
+			seekOverlay->update();
+		}
 
 		// This may destroy PlaybackControls.
 		handleSeekProgress(value);
 	});
 	_playbackSlider->setChangeFinishedCallback([=](float64 value) {
 		_playbackProgress->setValue(value, false);
+		if (seekOverlay->isVisible()) {
+			seekOverlay->update();
+		}
 		handleSeekFinished(value);
 	});
 }
@@ -192,7 +301,7 @@ void PlaybackControls::startFading(Callback start) {
 	} else {
 		fadeFinished();
 	}
-	_playbackSlider->disablePaint(false);
+	_playbackSlider->disablePaint(UseCustomVideoSeekbar());
 	_volumeController->disablePaint(false);
 }
 
@@ -213,8 +322,14 @@ void PlaybackControls::fadeFinished() {
 }
 
 void PlaybackControls::fadeUpdated(float64 opacity) {
+	_playbackSlider->setProperty("exd_fade_opacity", opacity);
 	_playbackSlider->setFadeOpacity(opacity);
 	_volumeController->setFadeOpacity(opacity);
+	for (const auto child : _playbackSlider->children()) {
+		if (const auto w = qobject_cast<QWidget*>(child)) {
+			w->update();
+		}
+	}
 }
 
 float64 PlaybackControls::speedLookup(bool lastNonDefault) const {

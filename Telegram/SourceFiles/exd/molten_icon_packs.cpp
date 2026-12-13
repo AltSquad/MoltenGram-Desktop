@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -33,6 +33,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QPainter>
 #include <QtSvg/QSvgRenderer>
 #include <QtWidgets/QFileDialog>
+
+#include <cmath>
 
 namespace Exd::IconPacks {
 namespace {
@@ -104,14 +106,23 @@ std::vector<PackInfo> InstalledPacks() {
 }
 
 bool InstallPackFromFolder(const QString &folderPath, QString *errorOut) {
+	const auto isRu = IsRuLocale();
 	const auto src = QDir(folderPath);
 	if (!src.exists()) {
-		if (errorOut) *errorOut = u"Source folder does not exist"_q;
+		if (errorOut) {
+			*errorOut = isRu
+				? u"\u0412\u044B\u0431\u0440\u0430\u043D\u043D\u0430\u044F \u043F\u0430\u043F\u043A\u0430 \u043D\u0435 \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u0435\u0442"_q
+				: u"Source folder does not exist"_q;
+		}
 		return false;
 	}
 	const auto svgs = src.entryList({ u"*.svg"_q }, QDir::Files);
 	if (svgs.isEmpty()) {
-		if (errorOut) *errorOut = u"No SVG icons found in selected folder"_q;
+		if (errorOut) {
+			*errorOut = isRu
+				? u"\u0412 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u0439 \u043F\u0430\u043F\u043A\u0435 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u043E SVG-\u0438\u043A\u043E\u043D\u043E\u043A"_q
+				: u"No SVG icons found in selected folder"_q;
+		}
 		return false;
 	}
 	const auto id = src.dirName();
@@ -210,6 +221,9 @@ void ShowIconPacksBox(not_null<Window::SessionController*> controller) {
 			&st::exdIconAppearance,
 			u"SVG"_q);
 
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044B\u0435 \u043D\u0430\u0431\u043E\u0440\u044B"_q : u"Installed Packs"_q);
 		const auto listCard = Exd::Md3::AddCard(content);
 		const auto weakBox = base::make_weak(box.get());
 		const auto weakList = QPointer<Ui::VerticalLayout>(listCard);
@@ -228,6 +242,7 @@ void ShowIconPacksBox(not_null<Window::SessionController*> controller) {
 				isRu ? u"\u0412\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0439 \u043D\u0430\u0431\u043E\u0440 Telegram"_q : u"Built-in Telegram set"_q,
 				[=] {
 					SetActivePackId(QString());
+					Exd::Md3::RepaintAll();
 					if (weakBox && *rebuild) (*rebuild)();
 				},
 				active.isEmpty() ? (isRu ? u"\u0410\u043A\u0442\u0438\u0432\u0435\u043D"_q : u"Active"_q) : QString(),
@@ -243,6 +258,7 @@ void ShowIconPacksBox(not_null<Window::SessionController*> controller) {
 					QString::number(pack.iconCount) + u" SVG"_q,
 					[=] {
 						SetActivePackId(pack.id);
+						Exd::Md3::RepaintAll();
 						if (weakBox && *rebuild) (*rebuild)();
 					},
 					isActive ? (isRu ? u"\u0410\u043A\u0442\u0438\u0432\u0435\u043D"_q : u"Active"_q) : QString(),

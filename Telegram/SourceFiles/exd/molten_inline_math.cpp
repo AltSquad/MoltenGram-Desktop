@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -907,7 +907,7 @@ void RequestRatesRefresh(Fn<void()> onUpdated) {
 	};
 
 	// 1. Fiat rates (USD base -> open.er-api.com returns units per 1 USD, so usdPerUnit = 1 / rate)
-	QNetworkRequest fiatReq(QUrl(u"https://open.er-api.com/v6/latest/USD"_q));
+	QNetworkRequest fiatReq{ QUrl(u"https://open.er-api.com/v6/latest/USD"_q) };
 	fiatReq.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram-Desktop/1.0"_q);
 	const auto fiatReply = manager->get(fiatReq);
 	QObject::connect(fiatReply, &QNetworkReply::finished, fiatReply, [=] {
@@ -927,8 +927,8 @@ void RequestRatesRefresh(Fn<void()> onUpdated) {
 	});
 
 	// 2. Crypto rates (CoinGecko returns USD price per 1 coin directly)
-	QNetworkRequest cryptoReq(QUrl(
-		u"https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,the-open-network,ethereum,solana,tether,usd-coin,notcoin,dogecoin&vs_currencies=usd"_q));
+	QNetworkRequest cryptoReq{ QUrl(
+		u"https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,the-open-network,ethereum,solana,tether,usd-coin,notcoin,dogecoin&vs_currencies=usd"_q) };
 	cryptoReq.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram-Desktop/1.0"_q);
 	const auto cryptoReply = manager->get(cryptoReq);
 	QObject::connect(cryptoReply, &QNetworkReply::finished, cryptoReply, [=] {
@@ -1463,9 +1463,6 @@ protected:
 		bg.setAlpha(215);
 		const auto radius = pillH / 2.;
 		Exd::Md3::PaintSquircle(p, pillRect, bg, radius, 0.65);
-		p.setPen(QPen(tokens.outlineVariant, 1.));
-		p.setBrush(Qt::NoBrush);
-		p.drawPath(Exd::Md3::SquirclePath(pillRect, radius, 0.65));
 
 		p.setFont(_edit->font());
 		p.setPen(tokens.onPrimaryContainer);

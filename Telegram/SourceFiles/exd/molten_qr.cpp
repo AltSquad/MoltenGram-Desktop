@@ -1,21 +1,25 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "exd/molten_qr.h"
 
+#include "base/weak_ptr.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "lang/lang_keys.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "ui/rp_widget.h"
 #include "ui/layers/generic_box.h"
 #include "ui/painter.h"
 #include "ui/toast/toast.h"
+#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/vertical_layout.h"
@@ -31,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #endif
 
 #include <QtCore/QPointF>
+#include <QtCore/QPointer>
 #include <QtCore/QMimeData>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
@@ -54,6 +59,10 @@ namespace {
 const auto kConfigKeyDotStyle = u"qr_dot_style"_q;
 const auto kConfigKeyMd3Card = u"qr_md3_card"_q;
 const auto kConfigKeyMoltenLogo = u"qr_molten_logo"_q;
+
+[[nodiscard]] bool IsRuLocale() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+}
 
 // Internal Nayuki QR Code Generator implementation for self-contained fallback
 namespace internal_qr {
@@ -749,25 +758,21 @@ private:
 		font.setBold(true);
 		p.setFont(font);
 
-		const auto isDark = (st::windowBg->c.lightness() < 128);
+		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 
 		for (int i = 0; i < count; ++i) {
 			const auto rect = QRect(startX + i * (chipW + gap), chipY, chipW, chipHeight);
 			const bool active = (styles[i] == _options.dotStyle);
 
+			p.setPen(Qt::NoPen);
 			if (active) {
-				p.setPen(Qt::NoPen);
-				p.setBrush(_options.accentColor);
+				p.setBrush(tokens.primary);
 				p.drawRoundedRect(rect, 16, 16);
-				p.setPen(Qt::white);
+				p.setPen(tokens.onPrimary);
 			} else {
-				const auto chipBg = isDark ? QColor(255, 255, 255, 18) : QColor(0, 0, 0, 10);
-				const auto chipBorder = isDark ? QColor(255, 255, 255, 36) : QColor(0, 0, 0, 24);
-				const auto chipFg = isDark ? QColor(220, 220, 228) : QColor(0x4E, 0x4E, 0x56);
-				p.setPen(QPen(chipBorder, 1.0));
-				p.setBrush(chipBg);
+				p.setBrush(tokens.surfaceContainerHigh);
 				p.drawRoundedRect(rect, 16, 16);
-				p.setPen(chipFg);
+				p.setPen(tokens.onSurface);
 			}
 
 			const auto name = DotStyleName(styles[i]);
@@ -850,11 +855,19 @@ void PaintLogo(
 	const auto c = logoRect.center();
 	const auto r = logoRect.width() * 0.46;
 
-	// Vibrant Molten flame / star gradient
+	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+	const auto baseAccent = accentColor.isValid() ? accentColor : tokens.primary;
+	const auto midAccent = baseAccent.lighter(115);
+	const auto endAccent = tokens.primaryContainer.isValid()
+		? tokens.primaryContainer
+		: baseAccent.darker(115);
+	const auto starColor = Exd::Md3::EnsureWcagAaBody(tokens.onPrimary, baseAccent);
+
+	// Theme-harmonized Molten star gradient
 	auto grad = QLinearGradient(c.x() - r, c.y() - r, c.x() + r, c.y() + r);
-	grad.setColorAt(0.0, QColor(0xFF, 0x45, 0x00)); // Molten Orange-Red
-	grad.setColorAt(0.5, QColor(0xFF, 0x70, 0x43)); // Coral flame
-	grad.setColorAt(1.0, QColor(0x7E, 0x57, 0xC2)); // MoltenStar Violet
+	grad.setColorAt(0.0, baseAccent);
+	grad.setColorAt(0.55, midAccent);
+	grad.setColorAt(1.0, endAccent);
 	p.setPen(Qt::NoPen);
 	p.setBrush(grad);
 	p.drawEllipse(c, r, r);
@@ -875,12 +888,12 @@ void PaintLogo(
 		star.quadTo(c.x() - pinch, c.y() + pinch, c.x() - r * 0.72, c.y());
 		star.quadTo(c.x() - pinch, c.y() - pinch, c.x(), c.y() - r * 0.72);
 		star.closeSubpath();
-		p.setBrush(Qt::white);
+		p.setBrush(starColor);
 		p.setPen(Qt::NoPen);
 		p.drawPath(star);
 
-		// Center golden core spark
-		p.setBrush(QColor(0xFF, 0xEE, 0x58));
+		// Center core spark
+		p.setBrush(midAccent);
 		p.drawEllipse(c, r * 0.16, r * 0.16);
 	}
 }
@@ -1095,8 +1108,8 @@ void PaintCard(
 		p.drawRoundedRect(cardRect.translated(0, 8).adjusted(-4, -4, 4, 4), options.cardRadius + 4, options.cardRadius + 4);
 	}
 
-	// Card Background & 1px Surface Outline
-	p.setPen(QPen(QColor(0xE0, 0xE0, 0xE6), 1.0));
+	// Card Background (borderless MD3 surface)
+	p.setPen(Qt::NoPen);
 	p.setBrush(options.cardColor);
 	p.drawRoundedRect(cardRect, options.cardRadius, options.cardRadius);
 
@@ -1122,11 +1135,12 @@ void PaintCard(
 
 	// Subtitle Helper Text
 	if (!options.subtitle.isEmpty()) {
+		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 		auto subFont = p.font();
 		subFont.setPixelSize(11);
 		subFont.setBold(false);
 		p.setFont(subFont);
-		p.setPen(QColor(0x6E, 0x6E, 0x76));
+		p.setPen(Exd::Md3::EnsureWcagAaBody(tokens.onSurfaceVariant, options.cardColor));
 		const auto subRect = QRect(cardRect.left() + 16, qrRect.bottom() + 10, cardRect.width() - 32, 20);
 		p.drawText(subRect, Qt::AlignCenter, options.subtitle);
 	}
@@ -1184,22 +1198,25 @@ void SetMoltenLogoEnabled(bool enabled) {
 
 RenderOptions DefaultOptions() {
 	auto options = RenderOptions();
+	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 	options.dotStyle = CurrentDotStyle();
 	options.drawCard = Md3CardEnabled();
 	options.drawLogo = MoltenLogoEnabled();
+	options.accentColor = tokens.primary;
 	return options;
 }
 
 QString DotStyleName(DotStyle style) {
+	const auto isRu = IsRuLocale();
 	switch (style) {
-	case DotStyle::Squircles: return u"Squircle"_q;
-	case DotStyle::Dots: return u"Dots"_q;
-	case DotStyle::RoundedSquares: return u"Rounded"_q;
-	case DotStyle::Squares: return u"Square"_q;
-	case DotStyle::Diamond: return u"Diamond"_q;
+	case DotStyle::Squircles: return isRu ? u"\u0421\u043A\u0432\u0438\u0440\u043A\u043B"_q : u"Squircle"_q;
+	case DotStyle::Dots: return isRu ? u"\u0422\u043E\u0447\u043A\u0438"_q : u"Dots"_q;
+	case DotStyle::RoundedSquares: return isRu ? u"\u041E\u043A\u0440\u0443\u0433\u043B."_q : u"Rounded"_q;
+	case DotStyle::Squares: return isRu ? u"\u041A\u0432\u0430\u0434\u0440\u0430\u0442"_q : u"Square"_q;
+	case DotStyle::Diamond: return isRu ? u"\u0420\u043E\u043C\u0431"_q : u"Diamond"_q;
 	case DotStyle::Md3Shapes: return u"MD3"_q;
 	}
-	return u"Squircle"_q;
+	return isRu ? u"\u0421\u043A\u0432\u0438\u0440\u043A\u043B"_q : u"Squircle"_q;
 }
 
 const std::vector<DotStyle> &AvailableDotStyles() {
@@ -1225,97 +1242,118 @@ void ShowQrShareBox(
 		: link.trimmed();
 
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(st::boxWideWidth);
+		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(title.isEmpty()
-			? u"Share QR Code"_q
+			? (isRu ? u"\u041F\u043E\u0434\u0435\u043B\u0438\u0442\u044C\u0441\u044F QR-\u043A\u043E\u0434\u043E\u043C"_q : u"Share QR Code"_q)
 			: title));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			title.isEmpty()
+				? (isRu ? u"QR-\u043A\u043E\u0434 \u043F\u0440\u043E\u0444\u0438\u043B\u044F"_q : u"Profile QR Code"_q)
+				: title,
+			effectiveLink,
+			&st::menuIconQrCode);
+
 		auto options = DefaultOptions();
 		options.title = u"MoltenGram"_q;
-		options.subtitle = u"Scan to connect on MoltenGram"_q;
+		options.subtitle = isRu
+			? u"\u041E\u0442\u0441\u043A\u0430\u043D\u0438\u0440\u0443\u0439\u0442\u0435 \u0432 MoltenGram"_q
+			: u"Scan to connect on MoltenGram"_q;
 		options.cardWidth = 320;
 		options.cardHeight = 330;
 		options.qrSize = 210;
 
-		const auto cardWidget = box->addRow(
-			object_ptr<QrCardWidget>(box, effectiveLink, options),
-			QMargins(0, 8, 0, 8));
+		const auto previewCard = Exd::Md3::AddCard(content, style::ConvertScale(8));
+		const auto cardWidget = previewCard->add(
+			object_ptr<QrCardWidget>(previewCard, effectiveLink, options),
+			QMargins(0, style::ConvertScale(4), 0, style::ConvertScale(4)));
 
 		const auto weakCard = QPointer<QrCardWidget>(cardWidget);
-		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
-		const auto cardToggle = box->verticalLayout()->add(
-			object_ptr<Ui::SettingsButton>(
-				box,
-				rpl::single(isRu
-					? u"\u041A\u0430\u0440\u0442\u043E\u0447\u043A\u0430 \u0432 \u0441\u0442\u0438\u043B\u0435 MD3"_q
-					: u"MD3 Styled QR Card"_q),
-				st::settingsButtonNoIcon));
-		cardToggle->toggleOn(rpl::single(options.drawCard));
-		cardToggle->toggledChanges(
-		) | rpl::on_next([weakCard](bool enabled) {
-			SetMd3CardEnabled(enabled);
-			if (weakCard) {
-				weakCard->setDrawCard(enabled);
-			}
-		}, cardToggle->lifetime());
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u041E\u0444\u043E\u0440\u043C\u043B\u0435\u043D\u0438\u0435"_q : u"Appearance"_q);
+		const auto optionsCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardToggle(
+			optionsCard,
+			isRu
+				? u"\u041A\u0430\u0440\u0442\u043E\u0447\u043A\u0430 \u0432 \u0441\u0442\u0438\u043B\u0435 MD3"_q
+				: u"MD3 Styled QR Card"_q,
+			options.drawCard,
+			[weakCard](bool enabled) {
+				SetMd3CardEnabled(enabled);
+				if (weakCard) {
+					weakCard->setDrawCard(enabled);
+				}
+			});
 
-		const auto logoToggle = box->verticalLayout()->add(
-			object_ptr<Ui::SettingsButton>(
-				box,
-				rpl::single(isRu
-					? u"\u041B\u043E\u0433\u043E\u0442\u0438\u043F MoltenGram \u0432 \u0446\u0435\u043D\u0442\u0440\u0435"_q
-					: u"Molten Logo in Center"_q),
-				st::settingsButtonNoIcon));
-		logoToggle->toggleOn(rpl::single(options.drawLogo));
-		logoToggle->toggledChanges(
-		) | rpl::on_next([weakCard](bool enabled) {
-			SetMoltenLogoEnabled(enabled);
-			if (weakCard) {
-				weakCard->setDrawLogo(enabled);
-			}
-		}, logoToggle->lifetime());
+		Exd::Md3::AddCardToggle(
+			optionsCard,
+			isRu
+				? u"\u041B\u043E\u0433\u043E\u0442\u0438\u043F MoltenGram \u0432 \u0446\u0435\u043D\u0442\u0440\u0435"_q
+				: u"Molten Logo in Center"_q,
+			options.drawLogo,
+			[weakCard](bool enabled) {
+				SetMoltenLogoEnabled(enabled);
+				if (weakCard) {
+					weakCard->setDrawLogo(enabled);
+				}
+			});
 
-		// Dedicated footer with clean layout: 'PNG' on left, 'Copy Image' & 'Close' on right
+		Ui::AddSkip(content, style::ConvertScale(8));
+
 		const auto weakBox = base::make_weak(box.get());
 		const auto weakController = base::make_weak(controller);
-		box->addLeftButton(rpl::single(u"PNG"_q), [=] {
-			if (!weakBox) {
-				return;
-			}
-			const auto path = QFileDialog::getSaveFileName(
-				weakBox.get(),
-				u"Save MoltenGram QR Code"_q,
-				u"moltengram_qr.png"_q,
-				u"Images (*.png)"_q);
-			if (!path.isEmpty() && weakCard) {
+		box->addLeftButton(
+			rpl::single(isRu ? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C PNG"_q : u"Save PNG"_q),
+			[=] {
+				if (!weakBox) {
+					return;
+				}
+				const auto path = QFileDialog::getSaveFileName(
+					weakBox.get(),
+					isRu
+						? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C QR-\u043A\u043E\u0434 MoltenGram"_q
+						: u"Save MoltenGram QR Code"_q,
+					u"moltengram_qr.png"_q,
+					isRu ? u"\u0418\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F (*.png)"_q : u"Images (*.png)"_q);
+				if (!path.isEmpty() && weakCard) {
+					const auto img = RenderCard(
+						effectiveLink,
+						weakCard->currentOptions());
+					if (img.save(path)) {
+						if (const auto strong = weakController.get()) {
+							strong->showToast(isRu
+								? u"QR-\u043A\u043E\u0434 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D"_q
+								: u"QR Code saved successfully"_q);
+						}
+					}
+				}
+			});
+
+		box->addButton(
+			rpl::single(isRu ? u"\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C"_q : u"Copy Image"_q),
+			[=] {
+				if (!weakCard) {
+					return;
+				}
 				const auto img = RenderCard(
 					effectiveLink,
 					weakCard->currentOptions());
-				if (img.save(path)) {
-					if (const auto strong = weakController.get()) {
-						strong->showToast(u"QR Code saved successfully"_q);
-					}
+				if (const auto clipboard = QGuiApplication::clipboard()) {
+					auto mime = std::make_unique<QMimeData>();
+					mime->setImageData(img);
+					clipboard->setMimeData(mime.release());
 				}
-			}
-		});
-
-		box->addButton(rpl::single(u"Copy Image"_q), [=] {
-			if (!weakCard) {
-				return;
-			}
-			const auto img = RenderCard(
-				effectiveLink,
-				weakCard->currentOptions());
-			if (const auto clipboard = QGuiApplication::clipboard()) {
-				auto mime = std::make_unique<QMimeData>();
-				mime->setImageData(img);
-				clipboard->setMimeData(mime.release());
-			}
-			if (const auto strong = weakController.get()) {
-				strong->showToast(u"QR Code copied to clipboard"_q);
-			}
-		});
+				if (const auto strong = weakController.get()) {
+					strong->showToast(isRu
+						? u"QR-\u043A\u043E\u0434 \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D \u0432 \u0431\u0443\u0444\u0435\u0440 \u043E\u0431\u043C\u0435\u043D\u0430"_q
+						: u"QR Code copied to clipboard"_q);
+				}
+			});
 
 		box->addButton(tr::lng_close(), [=] {
 			box->closeBox();

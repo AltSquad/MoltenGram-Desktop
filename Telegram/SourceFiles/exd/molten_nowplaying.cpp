@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -16,12 +16,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_instance.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/buttons.h"
@@ -60,6 +62,10 @@ const auto kConfigLastFmApiSecret = u"nowplaying_lastfm_api_secret"_q;
 
 // Default standard animated music note emoji document ID
 constexpr auto kDefaultMusicNoteDocId = DocumentId(5334751416972093240ULL);
+
+[[nodiscard]] bool IsRuLocale() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+}
 
 [[nodiscard]] QNetworkAccessManager *NetworkManager() {
 	if (!QCoreApplication::instance()) {
@@ -161,7 +167,7 @@ QString StampBio(const QString &originalBio, const QString &trackText, bool hidd
 		}
 		return cleanBio + u" "_q + encoded;
 	} else {
-		const auto visibleNote = u"🎶 "_q + trackText;
+		const auto visibleNote = u"[Playing] "_q + trackText;
 		if (cleanBio.isEmpty()) {
 			return visibleNote;
 		}
@@ -177,9 +183,15 @@ QString ExtractTrackFromBio(const QString &bio) {
 	if (!decoded.isEmpty()) {
 		return decoded;
 	}
-	const auto noteIndex = bio.indexOf(u"🎶"_q);
+	const auto tag = u"[Playing] "_q;
+	const auto tagIndex = bio.indexOf(tag);
+	if (tagIndex >= 0) {
+		return bio.mid(tagIndex + tag.size()).trimmed();
+	}
+	const auto legacyNote = QString::fromUtf8("\xF0\x9F\x8E\xB6");
+	const auto noteIndex = bio.indexOf(legacyNote);
 	if (noteIndex >= 0) {
-		return bio.mid(noteIndex + 2).trimmed();
+		return bio.mid(noteIndex + legacyNote.size()).trimmed();
 	}
 	return QString();
 }
@@ -550,7 +562,7 @@ void Service::updateLastFmNowPlaying(const TrackInfo &track) {
 	query.addQueryItem(u"api_sig"_q, apiSig);
 	query.addQueryItem(u"format"_q, u"json"_q);
 
-	auto request = QNetworkRequest(QUrl(u"https://ws.audioscrobbler.com/2.0/"_q));
+	QNetworkRequest request{ QUrl(u"https://ws.audioscrobbler.com/2.0/"_q) };
 	request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_q);
 	if (const auto nam = NetworkManager()) {
 		if (auto *reply = nam->post(request, query.query(QUrl::FullyEncoded).toUtf8())) {
@@ -596,7 +608,7 @@ void Service::scrobbleLastFm(const TrackInfo &track) {
 	query.addQueryItem(u"api_sig"_q, apiSig);
 	query.addQueryItem(u"format"_q, u"json"_q);
 
-	auto request = QNetworkRequest(QUrl(u"https://ws.audioscrobbler.com/2.0/"_q));
+	QNetworkRequest request{ QUrl(u"https://ws.audioscrobbler.com/2.0/"_q) };
 	request.setHeader(QNetworkRequest::ContentTypeHeader, u"application/x-www-form-urlencoded"_q);
 	if (const auto nam = NetworkManager()) {
 		if (auto *reply = nam->post(request, query.query(QUrl::FullyEncoded).toUtf8())) {
@@ -617,7 +629,7 @@ void Service::fetchLastFmRecent(
 		+ QUrl::toPercentEncoding(username)
 		+ u"/partial/recenttracks?ajax=1&page=1"_q);
 
-	auto request = QNetworkRequest(url);
+	QNetworkRequest request{ url };
 	request.setRawHeader("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; MoltenGram Desktop)");
 	const auto nam = NetworkManager();
 	if (!nam) {
@@ -675,107 +687,142 @@ void Service::fetchLastFmRecent(
 void SetupSettings(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller) {
-	Ui::AddSubsectionTitle(container, rpl::single(u"Now Playing & Music Status"_q));
-
-	const auto button = container->add(
-		object_ptr<Ui::SettingsButton>(
-			container,
-			rpl::single(u"Now Playing & Last.fm Broadcast"_q),
-			st::settingsButtonNoIcon));
-	button->setAllowTextLines();
-
-	button->setClickedCallback([=] {
-		ShowSettingsBox(controller);
-	});
+	const auto isRu = IsRuLocale();
+	Exd::Md3::AddSectionLabel(
+		container,
+		isRu
+			? u"\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0433\u0440\u0430\u0435\u0442 \u0438 \u043C\u0443\u0437\u044B\u043A\u0430\u043B\u044C\u043D\u044B\u0439 \u0441\u0442\u0430\u0442\u0443\u0441"_q
+			: u"Now Playing & Music Status"_q);
+	const auto card = Exd::Md3::AddCard(container);
+	Exd::Md3::AddCardRow(
+		card,
+		isRu
+			? u"\u0422\u0440\u0430\u043D\u0441\u043B\u044F\u0446\u0438\u044F \u0442\u0440\u0435\u043A\u0430 \u0438 Last.fm"_q
+			: u"Now Playing & Last.fm Broadcast"_q,
+		isRu
+			? u"\u0421\u0442\u0430\u0442\u0443\u0441 \u0432 \u043F\u0440\u043E\u0444\u0438\u043B\u0435 \u0438 \u0441\u043A\u0440\u043E\u0431\u0431\u043B\u0438\u043D\u0433 Last.fm"_q
+			: u"Profile music status and Last.fm scrobbling"_q,
+		[=] {
+			ShowSettingsBox(controller);
+		},
+		QString(),
+		QColor(),
+		QColor(),
+		false,
+		&st::menuIconSoundOn);
 }
 
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	Service::Instance().init(&controller->session());
 
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(std::max(st::boxWideWidth, style::ConvertScale(500)));
-		box->setTitle(rpl::single(u"Now Playing & Music Status"_q));
+		const auto isRu = IsRuLocale();
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0433\u0440\u0430\u0435\u0442 \u0438 \u043C\u0443\u0437\u044B\u043A\u0430\u043B\u044C\u043D\u044B\u0439 \u0441\u0442\u0430\u0442\u0443\u0441"_q
+			: u"Now Playing & Music Status"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
-		const auto container = box->verticalLayout();
+		const auto content = box->verticalLayout();
+		const auto broadcasting = Service::Instance().isBroadcasting();
+		const auto heroSub = broadcasting
+			? ((isRu
+				? u"\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0433\u0440\u0430\u0435\u0442: "_q
+				: u"Broadcasting: "_q) + Service::Instance().currentTrack().formatted())
+			: (isRu
+				? u"\u0410\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438 \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0430\u0439\u0442\u0435 \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u0442\u0440\u0435\u043A \u0432 \u043F\u0440\u043E\u0444\u0438\u043B\u0435 \u0438 Last.fm"_q
+				: u"Automatically display active playback on your profile and Last.fm"_q);
+		Exd::Md3::AddHeroHeader(
+			content,
+			isRu
+				? u"\u0422\u0440\u0430\u043D\u0441\u043B\u044F\u0446\u0438\u044F \u043C\u0443\u0437\u044B\u043A\u0438"_q
+				: u"Music Broadcast & Status"_q,
+			heroSub,
+			&st::menuIconSoundOn,
+			broadcasting
+				? (isRu ? u"\u0412 \u042D\u0424\u0418\u0420\u0415"_q : u"LIVE"_q)
+				: (isRu ? u"\u041E\u0416\u0418\u0414\u0410\u041D\u0418\u0415"_q : u"IDLE"_q));
 
-		// 1. Music Broadcast Section
-		Ui::AddSubsectionTitle(container, rpl::single(u"Music Broadcast & Status"_q));
+		const auto enabledState = box->lifetime().make_state<bool>(IsEnabled());
+		const auto toBioState = box->lifetime().make_state<bool>(BroadcastToBioEnabled());
+		const auto hiddenState = box->lifetime().make_state<bool>(ZeroWidthHiddenEnabled());
+		const auto toEmojiState = box->lifetime().make_state<bool>(BroadcastToEmojiStatusEnabled());
 
-		const auto enabledCheckbox = container->add(
-			object_ptr<Ui::Checkbox>(
-				container,
-				u"Broadcast Currently Playing Music"_q,
-				IsEnabled(),
-				st::defaultCheckbox));
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u0422\u0440\u0430\u043D\u0441\u043B\u044F\u0446\u0438\u044F \u0432 \u043F\u0440\u043E\u0444\u0438\u043B\u044C"_q : u"Profile Broadcast"_q);
+		const auto mainCard = Exd::Md3::AddCard(content);
+		const auto enabledToggle = Exd::Md3::AddCardToggle(
+			mainCard,
+			isRu
+				? u"\u0422\u0440\u0430\u043D\u0441\u043B\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u0442\u0440\u0435\u043A"_q
+				: u"Broadcast currently playing music"_q,
+			*enabledState,
+			[=](bool checked) {
+				*enabledState = checked;
+			});
 
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(u"Automatically detect active playback from media players and display it on your profile."_q),
-				st::boxDividerLabel));
-
-		const auto broadcastWrap = container->add(
+		const auto broadcastWrap = content->add(
 			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
-				container,
-				object_ptr<Ui::VerticalLayout>(container)));
-
+				content,
+				object_ptr<Ui::VerticalLayout>(content)));
 		const auto broadcastOptions = broadcastWrap->entity();
 
-		Ui::AddSkip(broadcastOptions, 8);
-		const auto toBioCheckbox = broadcastOptions->add(
-			object_ptr<Ui::Checkbox>(
-				broadcastOptions,
-				u"Broadcast Track to Profile Bio"_q,
-				BroadcastToBioEnabled(),
-				st::defaultCheckbox));
+		const auto targetsCard = Exd::Md3::AddCard(broadcastOptions);
+		Exd::Md3::AddCardToggle(
+			targetsCard,
+			isRu
+				? u"\u0414\u043E\u0431\u0430\u0432\u043B\u044F\u0442\u044C \u0442\u0440\u0435\u043A \u0432 \u043E\u043F\u0438\u0441\u0430\u043D\u0438\u0435 \u043F\u0440\u043E\u0444\u0438\u043B\u044F (\u041E \u0441\u0435\u0431\u0435)"_q
+				: u"Broadcast track to profile bio"_q,
+			*toBioState,
+			[=](bool checked) {
+				*toBioState = checked;
+			});
+
+		Exd::Md3::AddCardToggle(
+			targetsCard,
+			isRu
+				? u"\u0421\u043A\u0440\u044B\u0442\u0430\u044F \u043A\u043E\u0434\u0438\u0440\u043E\u0432\u043A\u0430 Zero-Width (\u0432\u0438\u0434\u043D\u043E \u0432 MoltenGram)"_q
+				: u"Hide track in bio with Zero-Width codec (invisible)"_q,
+			*hiddenState,
+			[=](bool checked) {
+				*hiddenState = checked;
+			});
+
+		Exd::Md3::AddCardToggle(
+			targetsCard,
+			isRu
+				? u"\u0423\u0441\u0442\u0430\u043D\u0430\u0432\u043B\u0438\u0432\u0430\u0442\u044C \u0430\u043D\u0438\u043C\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0439 \u044D\u043C\u043E\u0434\u0437\u0438-\u0441\u0442\u0430\u0442\u0443\u0441"_q
+				: u"Broadcast to animated emoji status"_q,
+			*toEmojiState,
+			[=](bool checked) {
+				*toEmojiState = checked;
+			});
 
 		broadcastOptions->add(
 			object_ptr<Ui::FlatLabel>(
 				broadcastOptions,
-				rpl::single(u"Appends the currently playing track and artist to your profile Bio."_q),
-				st::boxDividerLabel));
+				rpl::single(isRu
+					? u"\u0421\u043A\u0440\u044B\u0442\u0430\u044F \u043A\u043E\u0434\u0438\u0440\u043E\u0432\u043A\u0430 \u0437\u0430\u043F\u0438\u0441\u044B\u0432\u0430\u0435\u0442 \u0442\u0440\u0435\u043A \u043D\u0435\u0432\u0438\u0434\u0438\u043C\u044B\u043C\u0438 \u0441\u0438\u043C\u0432\u043E\u043B\u0430\u043C\u0438 Unicode \u2014 \u0435\u0433\u043E \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0430\u0435\u0442 \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0430 MoltenGram."_q
+					: u"Zero-Width encoding stores track info invisibly in your bio so MoltenGram renders it as a music card."_q),
+				st::boxDividerLabel),
+			QMargins(
+				style::ConvertScale(18),
+				style::ConvertScale(6),
+				style::ConvertScale(18),
+				style::ConvertScale(4)));
 
-		Ui::AddSkip(broadcastOptions, 12);
-		const auto hiddenCheckbox = broadcastOptions->add(
-			object_ptr<Ui::Checkbox>(
-				broadcastOptions,
-				u"Hide Track in Bio with Zero-Width Codec (Invisible)"_q,
-				ZeroWidthHiddenEnabled(),
-				st::defaultCheckbox));
-
-		broadcastOptions->add(
-			object_ptr<Ui::FlatLabel>(
-				broadcastOptions,
-				rpl::single(u"Encodes track info using invisible Unicode symbols. Only MoltenGram users will see it in your Bio."_q),
-				st::boxDividerLabel));
-
-		Ui::AddSkip(broadcastOptions, 12);
-		const auto toEmojiCheckbox = broadcastOptions->add(
-			object_ptr<Ui::Checkbox>(
-				broadcastOptions,
-				u"Broadcast to Animated Emoji Status (🎵)"_q,
-				BroadcastToEmojiStatusEnabled(),
-				st::defaultCheckbox));
-
-		broadcastOptions->add(
-			object_ptr<Ui::FlatLabel>(
-				broadcastOptions,
-				rpl::single(u"Sets a dynamic musical note emoji status on your profile while playing."_q),
-				st::boxDividerLabel));
-
-		broadcastWrap->toggle(IsEnabled(), anim::type::instant);
-		enabledCheckbox->checkedChanges(
+		broadcastWrap->toggle(*enabledState, anim::type::instant);
+		enabledToggle->toggledValue(
 		) | rpl::on_next([=](bool checked) {
+			*enabledState = checked;
 			broadcastWrap->toggle(checked, anim::type::normal);
-		}, enabledCheckbox->lifetime());
+		}, enabledToggle->lifetime());
 
-		// 2. Last.fm Integration Section
-		Ui::AddSkip(container, 16);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Last.fm Scrobbler Integration"_q));
-		Ui::AddSkip(container, 8);
-
-		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u0418\u043D\u0442\u0435\u0433\u0440\u0430\u0446\u0438\u044F Last.fm"_q : u"Last.fm Scrobbler Integration"_q);
+		const auto lastFmCard = Exd::Md3::AddCard(content, style::ConvertScale(10));
 		const auto credsNotice = HasLastFmApiCredentials()
 			? (isRu
 				? u"\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u044E\u0442\u0441\u044F \u0432\u0430\u0448\u0438 API-\u043A\u043B\u044E\u0447 \u0438 \u0441\u0435\u043A\u0440\u0435\u0442 Last.fm."_q
@@ -783,90 +830,79 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			: (isRu
 				? u"\u0414\u043B\u044F \u0441\u043A\u0440\u043E\u0431\u0431\u043B\u0438\u043D\u0433\u0430 \u0443\u043A\u0430\u0436\u0438\u0442\u0435 \u0441\u043E\u0431\u0441\u0442\u0432\u0435\u043D\u043D\u044B\u0435 API-\u043A\u043B\u044E\u0447 \u0438 \u0441\u0435\u043A\u0440\u0435\u0442 Last.fm (last.fm/api/account/create). \u041F\u043E\u043A\u0430 \u043E\u043D\u0438 \u043D\u0435 \u0437\u0430\u0434\u0430\u043D\u044B, \u0441\u043A\u0440\u043E\u0431\u0431\u043B\u0438\u043D\u0433 \u043E\u0442\u043A\u043B\u044E\u0447\u0451\u043D."_q
 				: u"Scrobbling requires your own Last.fm API key and secret (create one at last.fm/api/account/create). Scrobbling is disabled until both are configured."_q);
-		container->add(
+		const auto fieldMargins = QMargins(
+			style::ConvertScale(14),
+			style::ConvertScale(4),
+			style::ConvertScale(14),
+			style::ConvertScale(6));
+		lastFmCard->add(
 			object_ptr<Ui::FlatLabel>(
-				container,
+				lastFmCard,
 				rpl::single(credsNotice),
-				st::boxDividerLabel));
+				st::boxDividerLabel),
+			fieldMargins);
 
-		Ui::AddSkip(container, 8);
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(u"Last.fm Username:"_q),
-				st::defaultFlatLabel));
-
-		const auto lastFmUserField = container->add(
+		const auto lastFmUserField = lastFmCard->add(
 			object_ptr<Ui::InputField>(
-				container,
+				lastFmCard,
 				st::defaultInputField,
-				rpl::single(u"Enter Last.fm username"_q),
-				LastFmUsername()));
+				rpl::single(isRu ? u"\u0418\u043C\u044F \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044F Last.fm"_q : u"Last.fm username"_q),
+				LastFmUsername()),
+			fieldMargins);
 
-		Ui::AddSkip(container, 8);
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(u"Last.fm API Key:"_q),
-				st::defaultFlatLabel));
-
-		const auto lastFmApiKeyField = container->add(
+		const auto lastFmApiKeyField = lastFmCard->add(
 			object_ptr<Ui::InputField>(
-				container,
+				lastFmCard,
 				st::defaultInputField,
-				rpl::single(u"Enter your Last.fm API key"_q),
-				LastFmApiKey()));
+				rpl::single(isRu ? u"API-\u043A\u043B\u044E\u0447 Last.fm"_q : u"Last.fm API key"_q),
+				LastFmApiKey()),
+			fieldMargins);
 
-		Ui::AddSkip(container, 8);
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(u"Last.fm API Secret:"_q),
-				st::defaultFlatLabel));
-
-		const auto lastFmApiSecretField = container->add(
+		const auto lastFmApiSecretField = lastFmCard->add(
 			object_ptr<Ui::InputField>(
-				container,
+				lastFmCard,
 				st::defaultInputField,
-				rpl::single(u"Enter your Last.fm API secret"_q),
-				LastFmApiSecret()));
+				rpl::single(isRu ? u"API-\u0441\u0435\u043A\u0440\u0435\u0442 Last.fm"_q : u"Last.fm API secret"_q),
+				LastFmApiSecret()),
+			fieldMargins);
 
-		Ui::AddSkip(container, 8);
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				rpl::single(u"Last.fm Session Key (Optional):"_q),
-				st::defaultFlatLabel));
-
-		const auto lastFmKeyField = container->add(
+		const auto lastFmKeyField = lastFmCard->add(
 			object_ptr<Ui::InputField>(
-				container,
+				lastFmCard,
 				st::defaultInputField,
-				rpl::single(u"Enter session key or leave empty"_q),
-				LastFmSessionKey()));
+				rpl::single(isRu ? u"\u041A\u043B\u044E\u0447 \u0441\u0435\u0441\u0441\u0438\u0438 Last.fm (\u043D\u0435\u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E)"_q : u"Last.fm session key (optional)"_q),
+				LastFmSessionKey()),
+			fieldMargins);
 
-		// 3. Status Section
-		Ui::AddSkip(container, 16);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Current Playback Status"_q));
-		Ui::AddSkip(container, 8);
-
-		const auto statusText = Service::Instance().isBroadcasting()
-			? (u"🎵 Broadcasting: "_q + Service::Instance().currentTrack().formatted())
-			: u"⏸ Player is currently idle (no active playback)"_q;
-
-		container->add(
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u0422\u0435\u043A\u0443\u0449\u0438\u0439 \u0441\u0442\u0430\u0442\u0443\u0441"_q : u"Current Playback Status"_q);
+		const auto statusCard = Exd::Md3::AddCard(content, style::ConvertScale(10));
+		const auto statusText = broadcasting
+			? ((isRu
+				? u"\u0422\u0440\u0430\u043D\u0441\u043B\u044F\u0446\u0438\u044F: "_q
+				: u"Broadcasting: "_q) + Service::Instance().currentTrack().formatted())
+			: (isRu
+				? u"\u041F\u043B\u0435\u0435\u0440 \u043D\u0435 \u0432\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u043E\u0434\u0438\u0442 \u043C\u0443\u0437\u044B\u043A\u0443"_q
+				: u"Player is currently idle (no active playback)"_q);
+		statusCard->add(
 			object_ptr<Ui::FlatLabel>(
-				container,
+				statusCard,
 				rpl::single(statusText),
-				st::defaultFlatLabel));
+				st::defaultFlatLabel),
+			QMargins(
+				style::ConvertScale(16),
+				style::ConvertScale(8),
+				style::ConvertScale(16),
+				style::ConvertScale(8)));
 
-		// Action buttons
+		Ui::AddSkip(content, style::ConvertScale(8));
 		const auto weakController = base::make_weak(controller);
 		box->addButton(tr::lng_settings_save(), [=] {
-			SetEnabled(enabledCheckbox->checked());
-			SetBroadcastToBioEnabled(toBioCheckbox->checked());
-			SetZeroWidthHiddenEnabled(hiddenCheckbox->checked());
-			SetBroadcastToEmojiStatusEnabled(toEmojiCheckbox->checked());
+			SetEnabled(*enabledState);
+			SetBroadcastToBioEnabled(*toBioState);
+			SetZeroWidthHiddenEnabled(*hiddenState);
+			SetBroadcastToEmojiStatusEnabled(*toEmojiState);
 			SetLastFmUsername(lastFmUserField->getLastText().trimmed());
 			const auto apiKey = lastFmApiKeyField->getLastText().trimmed();
 			const auto apiSecret = lastFmApiSecretField->getLastText().trimmed();

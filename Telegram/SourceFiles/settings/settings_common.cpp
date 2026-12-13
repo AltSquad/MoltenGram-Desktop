@@ -480,8 +480,8 @@ bool Icon::hasM3Tonal() const {
 QSize Icon::size() const {
 	if (hasM3Tonal() && Exd::Md3::M3ListItemsEnabled()) {
 		const auto side = std::max(
-			34,
-			std::max(_icon->width(), _icon->height()) + 8);
+			style::ConvertScale(34),
+			std::max(_icon->width(), _icon->height()) + style::ConvertScale(8));
 		return QSize(side, side);
 	}
 	return _icon->size();
@@ -519,8 +519,9 @@ void AddButtonIcon(
 	button->sizeValue(
 	) | rpl::on_next(layoutIcon, icon->widget.lifetime());
 	if (icon->icon.hasM3Tonal()) {
-		Exd::Config::Instance().boolChanges(
-			u"m3_list_items"_q
+		rpl::merge(
+			Exd::Config::Instance().boolChanges(u"m3_list_items"_q),
+			Exd::Config::Instance().boolChanges(u"md3"_q)
 		) | rpl::on_next([=] {
 			layoutIcon(button->size());
 			icon->widget.update();

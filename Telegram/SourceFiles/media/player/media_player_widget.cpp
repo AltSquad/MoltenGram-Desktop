@@ -485,22 +485,28 @@ void Widget::paintEvent(QPaintEvent *e) {
 		QRect(0, 0, width(), st::mediaPlayerHeight + st::lineWidth));
 	if (fill.isEmpty()) {
 		return;
-	} else if (style::Md3Enabled() && Exd::Bool(u"md3_mini_player"_q)) {
-		p.fillRect(fill, st::windowBg);
+	}
+	const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+	const auto glassPlayer = glass.enabled && Exd::Bool(u"glass_player"_q);
+	if (style::Md3Enabled() && Exd::Bool(u"md3_mini_player"_q)) {
 		auto hq = PainterHighQualityEnabler(p);
 		const auto plaque = QRect(0, 0, width(), st::mediaPlayerHeight)
 			.marginsRemoved(st::exdMediaPlayerPlaqueMargins);
 		const auto radius = plaque.height() / 2.;
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::mediaPlayerBg);
-		p.drawRoundedRect(plaque, radius, radius);
-		if (Exd::Bool(u"glass_player"_q)) {
-			const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
-			if (glass.enabled) {
-				auto barGlass = glass;
-				barGlass.shadow = 0;
-				Exd::Md3::PaintLiquidGlass(p, QRectF(plaque), radius, barGlass);
-			}
+		if (glassPlayer) {
+			auto outer = QPainterPath();
+			outer.addRect(QRectF(fill));
+			auto inner = QPainterPath();
+			inner.addRoundedRect(QRectF(plaque), radius, radius);
+			p.fillPath(outer.subtracted(inner), st::windowBg);
+			auto barGlass = glass;
+			barGlass.shadow = 0;
+			Exd::Md3::PaintLiquidGlass(p, QRectF(plaque), radius, barGlass);
+		} else {
+			p.fillRect(fill, st::windowBg);
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::mediaPlayerBg);
+			p.drawRoundedRect(plaque, radius, radius);
 		}
 		const auto seekStyle = Exd::Md3::EffectiveMiniPlayerSeekbarStyle();
 		if (seekStyle.mode != Exd::Md3::SeekbarMode::Default && _playbackSlider) {
@@ -527,6 +533,15 @@ void Widget::paintEvent(QPaintEvent *e) {
 					scratch);
 			}
 		}
+		return;
+	} else if (glassPlayer) {
+		auto barGlass = glass;
+		barGlass.shadow = 0;
+		Exd::Md3::PaintLiquidGlass(
+			p,
+			QRectF(0, 0, width(), st::mediaPlayerHeight),
+			0.,
+			barGlass);
 		return;
 	}
 	p.fillRect(fill, st::mediaPlayerBg);

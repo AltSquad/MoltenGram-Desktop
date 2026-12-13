@@ -494,7 +494,7 @@ void MarkSuspiciousLinks(TextWithEntities &text) {
 		return;
 	}
 	ranges::sort(inserts, std::greater<>());
-	const auto mark = QString::fromUtf8(" \xE2\x9A\xA0");
+	const auto mark = u" [!]"_q;
 	for (const auto position : inserts) {
 		text.text.insert(position, mark);
 		auto updated = EntitiesInText();

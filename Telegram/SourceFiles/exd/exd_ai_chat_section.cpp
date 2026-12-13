@@ -1,6 +1,7 @@
 #include "exd/exd_ai_chat_section.h"
 
 #include "exd/exd_ai_chat.h"
+#include "exd/exd_md3.h"
 #include <QtCore/QLocale>
 #include "base/unixtime.h"
 #include "lang/lang_keys.h"
@@ -510,12 +511,18 @@ void AiChatWidget::setupTopBar() {
 		const auto left = st::historyTopBarBack.width
 			+ (md3 ? st::exdTopBarPlaqueMargins.left() : 0);
 		const auto circle = QRect(left, (height - size) / 2, size, size);
+		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+		const auto dark = (st::windowBg->c.lightness() < 128);
+		const auto monet = Exd::Md3::ComputeMonetPalette(
+			tokens.primary,
+			Exd::Md3::MonetPalette(),
+			dark);
 		auto gradient = QLinearGradient(circle.topLeft(), circle.bottomRight());
-		gradient.setColorAt(0., QColor(0x7B, 0x61, 0xFF));
-		gradient.setColorAt(1., QColor(0x2F, 0xB8, 0xFF));
+		gradient.setColorAt(0., tokens.primary);
+		gradient.setColorAt(1., monet.tertiary);
 		p.setPen(Qt::NoPen);
 		if (md3) {
-			p.setBrush(TonalColor());
+			p.setBrush(tokens.primaryContainer);
 		} else {
 			p.setBrush(gradient);
 		}
@@ -523,7 +530,7 @@ void AiChatWidget::setupTopBar() {
 		auto letters = st::semiboldFont->f;
 		letters.setPixelSize(size * 2 / 5);
 		p.setFont(letters);
-		p.setPen(md3 ? st::windowBgActive->c : QColor(255, 255, 255));
+		p.setPen(md3 ? tokens.onPrimaryContainer : tokens.onPrimary);
 		p.drawText(circle, Qt::AlignCenter, u"AI"_q);
 		const auto textLeft = circle.x() + size + style::ConvertScale(12);
 		const auto nameTop = height / 2 - st::semiboldFont->height;

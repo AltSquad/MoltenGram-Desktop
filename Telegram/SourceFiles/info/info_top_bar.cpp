@@ -517,23 +517,21 @@ void TopBar::paintEvent(QPaintEvent *e) {
 	const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
 	const auto glassHeader = glass.enabled && Exd::Bool(u"glass_headers"_q);
 
-	if (!_roundRect) {
+	if (glassHeader) {
+		auto barGlass = glass;
+		barGlass.shadow = 0;
+		Exd::Md3::PaintLiquidGlass(
+			p,
+			QRectF(rect()),
+			_roundRect ? float64(_st.radius) : 0.,
+			barGlass);
+	} else if (!_roundRect) {
 		p.fillRect(e->rect(), _st.bg);
-		if (glassHeader) {
-			Exd::Md3::PaintLiquidGlass(p, QRectF(rect()), 0., glass);
-		}
 	} else {
 		_roundRect->paintSomeRounded(
 			p,
 			rect(),
 			RectPart::TopLeft | RectPart::TopRight);
-		if (glassHeader) {
-			Exd::Md3::PaintLiquidGlass(
-				p,
-				QRectF(rect()),
-				float64(_st.radius),
-				glass);
-		}
 	}
 }
 

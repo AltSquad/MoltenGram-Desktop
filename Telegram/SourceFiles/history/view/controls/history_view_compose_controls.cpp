@@ -150,6 +150,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_plugins.h"
 #include "exd/exd_config.h"
 #include "exd/molten_inline_math.h"
+#include "exd/molten_url_cleaner.h"
+
+#include <QtCore/QMimeData>
+#include <QtCore/QUrl>
 
 namespace HistoryView {
 namespace {
@@ -2353,7 +2357,26 @@ void ComposeControls::setMimeDataHook(MimeDataHook hook) {
 					return true;
 				} else if (originalHook && originalHook(data, action)) {
 					return true;
-				} else if (action == Ui::InputField::MimeAction::Insert) {
+				} else if (Exd::Bool(u"strip_tracking_on_paste"_q)
+					&& data->hasText()
+					&& !data->hasImage()
+					&& !data->hasFormat(u"application/x-td-field-tags"_q)) {
+					const auto hasLocalFiles = ranges::any_of(
+						data->urls(),
+						&QUrl::isLocalFile);
+					if (!hasLocalFiles) {
+						const auto raw = data->text();
+						const auto cleaned = Exd::UrlCleaner::CleanTextUrls(raw);
+						if (cleaned != raw) {
+							if (action == Ui::InputField::MimeAction::Check) {
+								return true;
+							}
+							_field->textCursor().insertText(cleaned);
+							return true;
+						}
+					}
+				}
+				if (action == Ui::InputField::MimeAction::Insert) {
 					offerRichPaste(data);
 				}
 				return false;

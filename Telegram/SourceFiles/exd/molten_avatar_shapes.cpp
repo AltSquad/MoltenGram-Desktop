@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -836,6 +836,15 @@ void SetShapeForPeerType(PeerType type, int shapeId) {
 	RepaintAllTopLevel();
 }
 
+bool ShapesByIdEnabled() {
+	return Config::Instance().boolValue(u"avatar_shapes_by_id"_q);
+}
+
+void SetShapesByIdEnabled(bool enabled) {
+	Config::Instance().setBool(u"avatar_shapes_by_id"_q, enabled);
+	RepaintAllTopLevel();
+}
+
 int ActiveShapeId() {
 	return ShapeForPeerType(PeerType::User);
 }
@@ -843,16 +852,24 @@ int ActiveShapeId() {
 int ShapeForPeer(not_null<const PeerData*> peer) {
 	if (peer->isSelf()) {
 		return ShapeForPeerType(PeerType::Self);
-	} else if (peer->isBot()) {
-		return ShapeForPeerType(PeerType::Bot);
-	} else if (peer->isUser()) {
-		return ShapeForPeerType(PeerType::User);
-	} else if (peer->isChat() || peer->isMegagroup()) {
-		return ShapeForPeerType(PeerType::Group);
-	} else if (peer->isChannel()) {
-		return ShapeForPeerType(PeerType::Channel);
 	}
-	return ShapeForPeerType(PeerType::User);
+	const auto type = peer->isBot()
+		? PeerType::Bot
+		: peer->isUser()
+		? PeerType::User
+		: (peer->isChat() || peer->isMegagroup())
+		? PeerType::Group
+		: peer->isChannel()
+		? PeerType::Channel
+		: PeerType::User;
+	const auto typeShape = ShapeForPeerType(type);
+	if (typeShape != kShapeCircle) {
+		return typeShape;
+	}
+	if (ShapesByIdEnabled() && peer->id.value != 0) {
+		return int(peer->id.value % uint64(kShapesCount - 1)) + 1;
+	}
+	return kShapeCircle;
 }
 
 void PaintStoryRing(
@@ -876,24 +893,41 @@ void ShowShapePickerBox(
 		PeerType type,
 		Fn<void(int)> onPicked) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		const auto peerTitle = [&] {
+			if (!isRu) {
+				return PeerTypeName(type);
+			}
+			switch (type) {
+			case PeerType::User: return u"\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0438"_q;
+			case PeerType::Bot: return u"\u0411\u043E\u0442\u044B"_q;
+			case PeerType::Group: return u"\u0413\u0440\u0443\u043F\u043F\u044B"_q;
+			case PeerType::Channel: return u"\u041A\u0430\u043D\u0430\u043B\u044B"_q;
+			case PeerType::Self: return u"\u0412\u0430\u0448 \u043F\u0440\u043E\u0444\u0438\u043B\u044C"_q;
+			}
+			return PeerTypeName(type);
+		}();
 		box->setTitle(rpl::single(
-			u"Avatar shape — "_q + PeerTypeName(type)));
-		box->setWidth(style::ConvertScale(440));
+			(isRu ? u"\u0424\u043E\u0440\u043C\u0430 \u0430\u0432\u0430\u0442\u0430\u0440\u0430 \u2014 "_q : u"Avatar shape \u2014 "_q)
+			+ peerTitle));
+		box->setWidth(style::ConvertScale(448));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto selected = box->lifetime().make_state<rpl::variable<int>>(
 			ShapeForPeerType(type));
 		const auto container = box->verticalLayout();
 
+		const auto gridCard = Exd::Md3::AddCard(container, 8);
 		constexpr auto kCols = 4;
 		constexpr auto kRows = (kShapesCount + kCols - 1) / kCols;
 		const auto cellW = style::ConvertScale(94);
 		const auto cellH = style::ConvertScale(98);
 		const auto gap = style::ConvertScale(6);
-		const auto padX = style::ConvertScale(16);
-		const auto padY = style::ConvertScale(8);
+		const auto padX = style::ConvertScale(12);
+		const auto padY = style::ConvertScale(6);
 
-		const auto grid = container->add(
-			object_ptr<Ui::RpWidget>(container));
+		const auto grid = gridCard->add(
+			object_ptr<Ui::RpWidget>(gridCard));
 		const auto totalH = padY * 2 + kRows * cellH + (kRows - 1) * gap;
 		grid->resize(padX * 2 + kCols * cellW + (kCols - 1) * gap, totalH);
 		grid->setMinimumHeight(totalH);
@@ -911,19 +945,14 @@ void ShowShapePickerBox(
 				auto p = QPainter(btn);
 				auto hq = PainterHighQualityEnabler(p);
 				const auto active = (selected->current() == i);
+				const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 				const auto r = QRectF(btn->rect()).adjusted(1., 1., -1., -1.);
-				const auto accent = st::windowBgActive->c;
-				if (active) {
-					auto fill = accent;
-					fill.setAlphaF(0.16);
-					p.setBrush(fill);
-					p.setPen(QPen(accent, style::ConvertScale(2)));
-				} else {
-					auto fill = st::windowFg->c;
-					fill.setAlphaF(btn->isOver() ? 0.08 : 0.04);
-					p.setBrush(fill);
-					p.setPen(Qt::NoPen);
-				}
+				const auto accent = tokens.primary;
+				const auto tileBg = active
+					? tokens.primaryContainer
+					: (btn->isOver() ? tokens.surfaceContainerHighest : tokens.surfaceContainerHigh);
+				p.setBrush(tileBg);
+				p.setPen(active ? QPen(accent, style::ConvertScale(2)) : Qt::NoPen);
 				const auto cardRadius = style::ConvertScale(16);
 				p.drawRoundedRect(r, cardRadius, cardRadius);
 
@@ -941,7 +970,9 @@ void ShowShapePickerBox(
 				p.drawPath(ShapePath(i, shapeRect));
 
 				p.setFont(st::normalFont);
-				p.setPen(active ? accent : st::windowSubTextFg->c);
+				p.setPen(active
+					? Exd::Md3::EnsureWcagAaBody(tokens.onPrimaryContainer, tileBg)
+					: Exd::Md3::EnsureWcagAaBody(tokens.onSurfaceVariant, tileBg));
 				const auto textRect = QRect(
 					style::ConvertScale(2),
 					int(shapeRect.bottom()) + style::ConvertScale(5),
@@ -986,6 +1017,20 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			isRu ? u"44 \u0444\u043E\u0440\u043C\u044B Material Design 3 Expressive \u0434\u043B\u044F \u043A\u0430\u0436\u0434\u043E\u0433\u043E \u0442\u0438\u043F\u0430 \u0447\u0430\u0442\u0430"_q : u"44 Material Design 3 Expressive shapes per peer type"_q,
 			&st::menuIconProfile,
 			u"MD3"_q);
+
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"\u0420\u0435\u0436\u0438\u043C \u043F\u043E ID"_q : u"Deterministic Mode"_q);
+		const auto byIdCard = Exd::Md3::AddCard(container);
+		Exd::Md3::AddCardToggle(
+			byIdCard,
+			isRu
+				? u"\u0424\u043E\u0440\u043C\u0430 \u043F\u043E ID \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044F / \u0447\u0430\u0442\u0430"_q
+				: u"Unique Shape per Peer ID"_q,
+			ShapesByIdEnabled(),
+			[](bool value) {
+				SetShapesByIdEnabled(value);
+			});
 
 		Exd::Md3::AddSectionLabel(
 			container,
@@ -1045,6 +1090,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				: u"Choose from 44 Material Design 3 Expressive shapes. Stories rings automatically match the active shape."_q));
 
 		box->addLeftButton(rpl::single(isRu ? u"\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C"_q : u"Reset"_q), [=] {
+			SetShapesByIdEnabled(false);
 			for (const auto type : types) {
 				SetShapeForPeerType(type, kShapeCircle);
 			}
@@ -1057,12 +1103,19 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 void AddSettingsRows(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller) {
-	Ui::AddSubsectionTitle(container, rpl::single(u"MD3 Expressive Visuals"_q));
+	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	Ui::AddSubsectionTitle(
+		container,
+		rpl::single(isRu
+			? u"\u042D\u0444\u0444\u0435\u043A\u0442\u044B MD3 Expressive"_q
+			: u"MD3 Expressive Visuals"_q));
 
 	const auto shapesBtn = container->add(
 		object_ptr<Ui::SettingsButton>(
 			container,
-			rpl::single(u"MD3 Avatar Shapes (44 shapes)"_q),
+			rpl::single(isRu
+				? u"\u0424\u043E\u0440\u043C\u044B \u0430\u0432\u0430\u0442\u0430\u0440\u043E\u043A MD3 (44 \u0444\u043E\u0440\u043C\u044B)"_q
+				: u"MD3 Avatar Shapes (44 shapes)"_q),
 			st::settingsButtonNoIcon));
 	shapesBtn->setClickedCallback([=] {
 		ShowSettingsBox(controller);
@@ -1071,7 +1124,9 @@ void AddSettingsRows(
 	const auto glassBtn = container->add(
 		object_ptr<Ui::SettingsButton>(
 			container,
-			rpl::single(u"Frosted / Liquid Glass Message Bubbles"_q),
+			rpl::single(isRu
+				? u"\u0421\u0442\u0435\u043A\u043B\u044F\u043D\u043D\u044B\u0435 \u043F\u0443\u0437\u044B\u0440\u0438 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q
+				: u"Frosted / Liquid Glass Message Bubbles"_q),
 			st::settingsButtonNoIcon));
 	glassBtn->setClickedCallback([=] {
 		GlassBubbles::ShowSettingsBox(controller);
@@ -1232,9 +1287,10 @@ void PaintGlassBubble(
 
 	// 2. Translucent frosted bubble fill using theme message tint.
 	auto fillColor = baseColor;
+	const auto minAlpha = isDark ? 0.38 : 0.50;
 	const auto effectiveAlpha = simple.selected
-		? std::max(0.75, opacityNorm)
-		: std::clamp(opacityNorm * (isDark ? 0.72 : 0.78), 0.16, 0.88);
+		? std::max(0.78, opacityNorm)
+		: std::clamp(opacityNorm * (isDark ? 0.74 : 0.84), minAlpha, 0.90);
 	fillColor.setAlphaF(effectiveAlpha);
 	p.fillPath(path, fillColor);
 
@@ -1265,9 +1321,13 @@ void PaintGlassBubble(
 			rimGrad.setColorAt(0.5, QColor(255, 255, 255, 24));
 			rimGrad.setColorAt(1.0, QColor(255, 255, 255, 48));
 		} else {
-			rimGrad.setColorAt(0.0, QColor(255, 255, 255, 165));
-			rimGrad.setColorAt(0.5, QColor(255, 255, 255, 64));
-			rimGrad.setColorAt(1.0, QColor(255, 255, 255, 115));
+			auto edgeMid = st::windowFg->c;
+			edgeMid.setAlpha(18);
+			auto edgeSubtle = st::windowFg->c;
+			edgeSubtle.setAlpha(28);
+			rimGrad.setColorAt(0.0, QColor(255, 255, 255, 175));
+			rimGrad.setColorAt(0.5, edgeMid);
+			rimGrad.setColorAt(1.0, edgeSubtle);
 		}
 		p.setBrush(Qt::NoBrush);
 		p.setPen(QPen(rimGrad, style::ConvertScale(1)));

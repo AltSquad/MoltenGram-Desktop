@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -31,11 +31,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QJsonObject>
 #include <QtCore/QLibrary>
 #include <QtCore/QPointer>
+#include <QtCore/QProcess>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryFile>
+#include <QtCore/QUrl>
+#include <QtGui/QDesktopServices>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkReply>
+#include <QtNetwork/QNetworkRequest>
 #include <crl/crl_async.h>
 #include <crl/crl_on_main.h>
-#include <QtWidgets/QFileDialog>
+#include <algorithm>
+#include <memory>
 
 namespace Exd::Vosk {
 namespace {
@@ -69,6 +76,227 @@ struct VoskApi {
 [[nodiscard]] QString VoskRootDir() {
 	return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
 		+ u"/molten_vosk"_q;
+}
+
+[[nodiscard]] QString VoskModelsDir() {
+	return VoskRootDir() + u"/models"_q;
+}
+
+[[nodiscard]] QNetworkAccessManager *NetworkManager() {
+	static auto *const manager = new QNetworkAccessManager(qApp);
+	return manager;
+}
+
+struct DownloadState {
+	QString modelId;
+	int percent = -1;
+	bool extracting = false;
+	QPointer<QNetworkReply> reply;
+};
+
+[[nodiscard]] DownloadState &ActiveDownload() {
+	static auto state = DownloadState();
+	return state;
+}
+
+[[nodiscard]] bool RunExtractor(
+		const QString &program,
+		const QStringList &arguments) {
+	QProcess proc;
+	proc.setProcessChannelMode(QProcess::MergedChannels);
+	proc.start(program, arguments);
+	if (!proc.waitForStarted(10000)) {
+		return false;
+	}
+	if (!proc.waitForFinished(300000)) {
+		proc.kill();
+		proc.waitForFinished(3000);
+		return false;
+	}
+	return (proc.exitStatus() == QProcess::NormalExit)
+		&& (proc.exitCode() == 0);
+}
+
+[[nodiscard]] bool ExtractZipArchive(
+		const QString &zipPath,
+		const QString &destDir) {
+	if (!QDir().mkpath(destDir)) {
+		return false;
+	}
+#ifdef Q_OS_WIN
+	if (RunExtractor(u"tar"_q, { u"-xf"_q, zipPath, u"-C"_q, destDir })) {
+		return true;
+	}
+	auto escapedZip = zipPath;
+	escapedZip.replace(u'\'', u"''"_q);
+	auto escapedDest = destDir;
+	escapedDest.replace(u'\'', u"''"_q);
+	const auto psCmd = u"Expand-Archive -LiteralPath '%1' -DestinationPath '%2' -Force"_q
+		.arg(escapedZip, escapedDest);
+	return RunExtractor(
+		u"powershell"_q,
+		{ u"-NoProfile"_q, u"-NonInteractive"_q, u"-Command"_q, psCmd });
+#else
+	if (RunExtractor(u"unzip"_q, { u"-o"_q, u"-q"_q, zipPath, u"-d"_q, destDir })) {
+		return true;
+	}
+	if (RunExtractor(u"tar"_q, { u"-xf"_q, zipPath, u"-C"_q, destDir })) {
+		return true;
+	}
+	return RunExtractor(
+		u"python3"_q,
+		{ u"-m"_q, u"zipfile"_q, u"-e"_q, zipPath, destDir });
+#endif
+}
+
+void StartModelDownload(
+		const ModelInfo &model,
+		Fn<void()> onStateChanged,
+		Fn<void(bool ok, QString message)> onFinished) {
+	auto &dl = ActiveDownload();
+	if (!dl.modelId.isEmpty()) {
+		if (dl.reply) {
+			dl.reply->abort();
+		}
+		return;
+	}
+	const auto modelsDir = VoskModelsDir();
+	if (!QDir().mkpath(modelsDir)) {
+		if (onFinished) {
+			onFinished(false, IsRuLocale()
+				? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0437\u0434\u0430\u0442\u044C \u043F\u0430\u043F\u043A\u0443 \u043C\u043E\u0434\u0435\u043B\u0435\u0439"_q
+				: u"Failed to create models directory"_q);
+		}
+		return;
+	}
+	const auto zipPath = modelsDir + u'/' + model.id + u".zip.part"_q;
+	QFile::remove(zipPath);
+	auto outFile = std::make_shared<QFile>(zipPath);
+	if (!outFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		if (onFinished) {
+			onFinished(false, IsRuLocale()
+				? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0437\u0434\u0430\u0442\u044C \u0432\u0440\u0435\u043C\u0435\u043D\u043D\u044B\u0439 \u0444\u0430\u0439\u043B"_q
+				: u"Failed to create temporary archive file"_q);
+		}
+		return;
+	}
+
+	QNetworkRequest req{ QUrl(model.downloadUrl) };
+	req.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram-Desktop"_q);
+	req.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::NoLessSafeRedirectPolicy);
+
+	auto *reply = NetworkManager()->get(req);
+	dl.modelId = model.id;
+	dl.percent = 0;
+	dl.extracting = false;
+	dl.reply = reply;
+	if (onStateChanged) {
+		onStateChanged();
+	}
+
+	QObject::connect(reply, &QIODevice::readyRead, reply, [reply, outFile] {
+		if (outFile->isOpen()) {
+			outFile->write(reply->readAll());
+		}
+	});
+
+	QObject::connect(
+		reply,
+		&QNetworkReply::downloadProgress,
+		reply,
+		[onStateChanged](qint64 received, qint64 total) {
+			auto &st = ActiveDownload();
+			if (total > 0) {
+				const auto pct = std::clamp(int((received * 100) / total), 0, 100);
+				if (pct != st.percent) {
+					st.percent = pct;
+					if (onStateChanged) {
+						onStateChanged();
+					}
+				}
+			}
+		});
+
+	QObject::connect(
+		reply,
+		&QNetworkReply::finished,
+		reply,
+		[reply, outFile, zipPath, modelsDir, modelId = model.id, onStateChanged, onFinished] {
+			if (outFile->isOpen()) {
+				const auto rem = reply->readAll();
+				if (!rem.isEmpty()) {
+					outFile->write(rem);
+				}
+				outFile->flush();
+				outFile->close();
+			}
+			const auto err = reply->error();
+			const auto errStr = reply->errorString();
+			reply->deleteLater();
+
+			auto &st = ActiveDownload();
+			st.reply = nullptr;
+
+			if (err != QNetworkReply::NoError) {
+				QFile::remove(zipPath);
+				st.modelId.clear();
+				st.percent = -1;
+				st.extracting = false;
+				if (onStateChanged) {
+					onStateChanged();
+				}
+				if (onFinished) {
+					const auto isRu = IsRuLocale();
+					const auto msg = (err == QNetworkReply::OperationCanceledError)
+						? (isRu
+							? u"\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u043E\u0442\u043C\u0435\u043D\u0435\u043D\u0430"_q
+							: u"Download canceled"_q)
+						: ((isRu
+							? u"\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438: "_q
+							: u"Download failed: "_q) + errStr);
+					onFinished(false, msg);
+				}
+				return;
+			}
+
+			st.extracting = true;
+			st.percent = 100;
+			if (onStateChanged) {
+				onStateChanged();
+			}
+
+			crl::async([zipPath, modelsDir, modelId, onStateChanged, onFinished] {
+				const auto extracted = ExtractZipArchive(zipPath, modelsDir);
+				QFile::remove(zipPath);
+				const auto ok = extracted && QDir(modelsDir + u'/' + modelId).exists();
+				crl::on_main([ok, modelId, onStateChanged, onFinished] {
+					auto &s = ActiveDownload();
+					s.modelId.clear();
+					s.percent = -1;
+					s.extracting = false;
+					if (ok) {
+						SetActiveModelId(modelId);
+					}
+					if (onStateChanged) {
+						onStateChanged();
+					}
+					if (onFinished) {
+						const auto isRu = IsRuLocale();
+						onFinished(
+							ok,
+							ok
+								? ((isRu
+									? u"\u041C\u043E\u0434\u0435\u043B\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430: "_q
+									: u"Model installed: "_q) + modelId)
+								: (isRu
+									? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0440\u0430\u0441\u043F\u0430\u043A\u043E\u0432\u0430\u0442\u044C \u0430\u0440\u0445\u0438\u0432 \u043C\u043E\u0434\u0435\u043B\u0438"_q
+									: u"Failed to extract model archive"_q));
+					}
+				});
+			});
+		});
 }
 
 [[nodiscard]] VoskApi &Api() {
@@ -125,11 +353,30 @@ void SetActiveModelId(const QString &modelId) {
 }
 
 std::vector<ModelInfo> AvailableModels() {
-	const auto modelsDir = QDir(VoskRootDir() + u"/models"_q);
+	const auto isRu = IsRuLocale();
+	const auto modelsDir = QDir(VoskModelsDir());
 	std::vector<ModelInfo> list = {
-		{ u"vosk-model-small-ru-0.22"_q, u"Russian Small (45 MB)"_q, u"ru"_q, u"https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"_q, false },
-		{ u"vosk-model-small-en-us-0.15"_q, u"English US Small (40 MB)"_q, u"en"_q, u"https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"_q, false },
-		{ u"vosk-model-small-uk-v3-nano"_q, u"Ukrainian Nano (73 MB)"_q, u"uk"_q, u"https://alphacephei.com/vosk/models/vosk-model-small-uk-v3-nano.zip"_q, false },
+		{
+			u"vosk-model-small-ru-0.22"_q,
+			isRu ? u"\u0420\u0443\u0441\u0441\u043A\u0438\u0439 Small (45 \u041C\u0411)"_q : u"Russian Small (45 MB)"_q,
+			u"ru"_q,
+			u"https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"_q,
+			false,
+		},
+		{
+			u"vosk-model-small-en-us-0.15"_q,
+			isRu ? u"\u0410\u043D\u0433\u043B\u0438\u0439\u0441\u043A\u0438\u0439 US Small (40 \u041C\u0411)"_q : u"English US Small (40 MB)"_q,
+			u"en"_q,
+			u"https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"_q,
+			false,
+		},
+		{
+			u"vosk-model-small-uk-v3-nano"_q,
+			isRu ? u"\u0423\u043A\u0440\u0430\u0438\u043D\u0441\u043A\u0438\u0439 Nano (73 \u041C\u0411)"_q : u"Ukrainian Nano (73 MB)"_q,
+			u"uk"_q,
+			u"https://alphacephei.com/vosk/models/vosk-model-small-uk-v3-nano.zip"_q,
+			false,
+		},
 	};
 	for (auto &m : list) {
 		m.installed = QDir(modelsDir.filePath(m.id)).exists();
@@ -326,7 +573,9 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				? (isRu ? u"\u0411\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0430 libvosk \u043D\u0430\u0439\u0434\u0435\u043D\u0430"_q : u"libvosk library detected"_q)
 				: (isRu ? u"libvosk \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430 (\u043F\u043E\u043B\u043E\u0436\u0438\u0442\u0435 \u0432 molten_vosk/)"_q : u"libvosk not found (place it in molten_vosk/)"_q),
 			&st::menuIconSoundOn,
-			available ? u"READY"_q : u"NO LIB"_q);
+			available
+				? (isRu ? u"\u0413\u041E\u0422\u041E\u0412\u041E"_q : u"READY"_q)
+				: (isRu ? u"\u041D\u0415\u0422 LIB"_q : u"NO LIB"_q));
 
 		const auto toggleCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardToggle(
@@ -347,30 +596,112 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			}
 			weakModels->clear();
 			const auto active = ActiveModelId();
+			const auto &dl = ActiveDownload();
 			for (const auto &m : AvailableModels()) {
-				const auto isActive = (active == m.id);
+				const auto isActive = (active == m.id) && m.installed;
+				const auto isDownloading = (dl.modelId == m.id);
+				QString status;
+				QString badge;
+				if (isDownloading) {
+					if (dl.extracting) {
+						status = isRu
+							? u"\u0420\u0430\u0441\u043F\u0430\u043A\u043E\u0432\u043A\u0430 \u0430\u0440\u0445\u0438\u0432\u0430..."_q
+							: u"Extracting archive..."_q;
+						badge = u"..."_q;
+					} else {
+						status = isRu
+							? u"\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430... \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043E\u0442\u043C\u0435\u043D\u044B"_q
+							: u"Downloading... Click to cancel"_q;
+						badge = QString::number(std::max(0, dl.percent)) + u'%' ;
+					}
+				} else if (m.installed) {
+					status = isRu ? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430"_q : u"Installed"_q;
+					if (isActive) {
+						badge = isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430"_q : u"Selected"_q;
+					}
+				} else {
+					status = isRu
+						? u"\u041D\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430 \u2014 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u0441\u043A\u0430\u0447\u0438\u0432\u0430\u043D\u0438\u044F"_q
+						: u"Not installed - click to download"_q;
+					badge = isRu ? u"\u0421\u043A\u0430\u0447\u0430\u0442\u044C"_q : u"Download"_q;
+				}
 				Exd::Md3::AddCardRow(
 					weakModels,
 					m.title,
-					(m.installed
-						? (isRu ? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430"_q : u"Installed"_q)
-						: (isRu ? u"\u041D\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430"_q : u"Not installed"_q))
-						+ (m.language.isEmpty() ? QString() : (u"  |  "_q + m.language)),
+					status + (m.language.isEmpty() ? QString() : (u"  |  "_q + m.language)),
 					[=] {
-						SetActiveModelId(m.id);
-						if (weakBox && *rebuild) (*rebuild)();
-						if (const auto c = weakController.get()) {
-							c->showToast((isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430 \u043C\u043E\u0434\u0435\u043B\u044C: "_q : u"Selected model: "_q) + m.id);
+						auto &curDl = ActiveDownload();
+						if (curDl.modelId == m.id) {
+							if (curDl.reply && !curDl.extracting) {
+								curDl.reply->abort();
+							}
+							return;
 						}
+						if (m.installed) {
+							SetActiveModelId(m.id);
+							if (weakBox && *rebuild) (*rebuild)();
+							if (const auto c = weakController.get()) {
+								c->showToast((isRu
+									? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430 \u043C\u043E\u0434\u0435\u043B\u044C: "_q
+									: u"Selected model: "_q) + m.id);
+							}
+							return;
+						}
+						if (!curDl.modelId.isEmpty()) {
+							if (const auto c = weakController.get()) {
+								c->showToast(isRu
+									? u"\u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0438\u044F \u0442\u0435\u043A\u0443\u0449\u0435\u0439 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438"_q
+									: u"Wait for the current download to finish"_q);
+							}
+							return;
+						}
+						if (const auto c = weakController.get()) {
+							c->showToast((isRu
+								? u"\u0421\u043A\u0430\u0447\u0438\u0432\u0430\u043D\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0438: "_q
+								: u"Downloading model: "_q) + m.id);
+						}
+						StartModelDownload(
+							m,
+							[=] {
+								if (weakBox && *rebuild) {
+									(*rebuild)();
+								}
+							},
+							[=](bool ok, QString msg) {
+								Q_UNUSED(ok);
+								if (weakBox && *rebuild) {
+									(*rebuild)();
+								}
+								if (const auto c = weakController.get()) {
+									c->showToast(msg);
+								}
+							});
 					},
-					isActive ? (isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430"_q : u"Selected"_q) : QString(),
+					badge,
 					QColor(),
 					QColor(),
-					isActive);
+					isActive || isDownloading);
 			}
 			weakModels->resizeToWidth(weakBox->width());
 		};
 		(*rebuild)();
+
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u0424\u0430\u0439\u043B\u044B"_q : u"Storage"_q);
+		const auto storageCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			storageCard,
+			isRu ? u"\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u043F\u0430\u043F\u043A\u0443 \u043C\u043E\u0434\u0435\u043B\u0435\u0439"_q : u"Open Models Folder"_q,
+			QDir::toNativeSeparators(VoskModelsDir()),
+			[=] {
+				const auto dir = VoskModelsDir();
+				QDir().mkpath(dir);
+				QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconShowInFolder);
 
 		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });

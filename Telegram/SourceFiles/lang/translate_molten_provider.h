@@ -11,11 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Ui {
 
-// Ported from AltSquad/MoltenGram (Android):
-//  - tw/nekomimi/nekogram/translate/source/DeepLTranslator.kt
-//  - tw/nekomimi/nekogram/translate/source/YandexTranslator.kt
-//  - tw/nekomimi/nekogram/translate/source/LLMTranslator.kt
-//    (OpenAI-compatible branch, llm/net/OpenAICompatClient.java)
+// Multi-provider translation backends for MoltenGram Desktop
+// (DeepL, Yandex, OpenAI-compatible LLM, Baidu, Microsoft).
 //
 // Keys are read from Exd::Config on every request, never logged and
 // never baked into the binary. If no key (or an invalid base URL) is set

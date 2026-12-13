@@ -24,6 +24,7 @@
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "exd/exd_views.h"
 #include "exd/exd_plugin_webview.h"
 #include "history/history.h"
@@ -259,16 +260,36 @@ void ShowAutoSafeModeBox(bool hang = false, int attempt = 0) {
 			}
 			return;
 		}
-		controller->show(Ui::MakeConfirmBox({
-			.text = (hang
-				? tr::lng_exd_safe_mode_hang()
-				: tr::lng_exd_safe_mode_auto()),
-			.confirmed = [=](Fn<void()> close) {
-				close();
+		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setWidth(Exd::Md3::BoxWidth());
+			box->setTitle(tr::lng_exd_safe_mode_title());
+			box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+
+			const auto content = box->verticalLayout();
+			Exd::Md3::AddHeroHeader(
+				content,
+				tr::lng_exd_safe_mode_title(tr::now),
+				QString(),
+				&st::exdIconPlugins,
+				u"SAFE"_q);
+			const auto card = Exd::Md3::AddCard(content, 10);
+			card->add(
+				object_ptr<Ui::FlatLabel>(
+					card,
+					hang
+						? tr::lng_exd_safe_mode_hang()
+						: tr::lng_exd_safe_mode_auto(),
+					st::boxLabel),
+				style::margins(style::ConvertScale(16), style::ConvertScale(4), style::ConvertScale(16), style::ConvertScale(4)));
+
+			Ui::AddSkip(content, style::ConvertScale(8));
+			box->addButton(tr::lng_exd_safe_mode_open(), [=] {
+				box->closeBox();
 				ShowPluginsWindow(controller);
-			},
-			.confirmText = tr::lng_exd_safe_mode_open(),
-			.title = tr::lng_exd_safe_mode_title(),
+			});
+			box->addButton(tr::lng_cancel(), [=] {
+				box->closeBox();
+			});
 		}));
 	});
 }

@@ -9663,7 +9663,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_exd_action_none" = "Disabled";
 "lng_exd_chats_section" = "Chats";
 "lng_exd_disable_ai" = "Disable Telegram AI Features";
-"lng_exd_disable_greeting" = "👋 Instead of Greeting Sticker";
+"lng_exd_disable_greeting" = "Greeting Emoji Instead of Sticker";
 "lng_exd_comma_mention" = "Add Comma after Mention";
 "lng_exd_inline_math" = "Inline Math Results";
 "lng_exd_inline_math_about" = "Preview the result after \"=\", then press Space to insert it.";
@@ -10010,7 +10010,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_exd_badge_info_rarity" = "Rarity";
 "lng_exd_badge_info_second" = "Second badge";
 "lng_exd_badge_kind_porter" = "MoltenGram developer";
-"lng_exd_badge_kind_developer" = "exteraGram developer";
+"lng_exd_badge_kind_developer" = "MoltenGram developer";
 "lng_exd_badge_kind_official" = "Official MoltenGram resource";
 "lng_exd_badge_kind_supporter" = "Project support";
 "lng_exd_badge_kind_custom" = "Personal";
@@ -10028,7 +10028,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_exd_sync_clear" = "Delete Cloud Copy";
 "lng_exd_sync_auto" = "Auto Sync";
 "lng_exd_sync_keys" = "Include API Keys";
-"lng_exd_sync_about" = "MoltenGram settings and presets are stored in the Telegram cloud via @moltenst4r and are available on other devices with this account.";
+"lng_exd_sync_about" = "MoltenGram settings and presets are stored in the Telegram cloud via @MoltenGramBot and are available on other devices with this account.";
 "lng_exd_sync_uploaded" = "Settings uploaded to the cloud";
 "lng_exd_sync_restored" = "Settings restored. Some changes apply after restart.";
 "lng_exd_sync_cleared" = "Cloud copy deleted";
@@ -10432,8 +10432,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_exd_right_click_outgoing" = "Double right click on outgoing";
 "lng_exd_local_premium" = "Local Telegram Premium";
 "lng_exd_local_premium_about" = "Client restrictions are removed and ads are hidden. Voice and video messages are transcribed with the AI Chat Gemini key. Actions checked by the server may be declined.";
-"lng_exd_ayu_title" = "AyuGram";
-"lng_exd_ayu_features" = "AyuGram features";
+"lng_exd_ayu_title" = "Ghost & History";
+"lng_exd_ayu_features" = "Ghost & History features";
 "lng_exd_ayu_ghost" = "Ghost mode";
 "lng_exd_ayu_ghost_read" = "Do not send read receipts";
 "lng_exd_ayu_ghost_online" = "Do not send online status";
@@ -10485,7 +10485,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_exd_description_more" = "Show more";
 "lng_exd_badge_trusted" = "{name} is a trusted source of MoltenGram plugins.";
 "lng_exd_plugins_sdk" = "Plugin SDK";
-"lng_exd_plugins_sdk_version" = "exteraGram SDK";
+"lng_exd_plugins_sdk_version" = "MoltenGram Plugin SDK";
 "lng_exd_plugins_engine" = "MoltenGram plugin engine";
 "lng_exd_changelog_title" = "Changelog";
 "lng_exd_changelog_loading" = "Loading...";
@@ -10732,7 +10732,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_exd_plugins_runtime_python" = "Python 3.11 Runtime";
 "lng_exd_plugins_runtime_running" = "Running";
 "lng_exd_plugins_runtime_stopped" = "Stopped";
-"lng_exd_plugins_runtime_about" = "exteraGram plugins run on the computer through the MoltenGram engine, compatible with exteraGram SDK.";
+"lng_exd_plugins_runtime_about" = "Plugins run on desktop through the MoltenGram engine, compatible with MoltenGram Plugin SDK.";
 "lng_exd_plugins_unknown_allow" = "Allow";
 "lng_exd_plugins_unknown_warning" = "You are agreeing to install plugins from unknown sources. Every plugin has:\n\n**Full access to your account**\nAct on your behalf: read, send and delete messages.\n\n**App files and data**\nRead cached chats, media, settings and authorization data.\n\n**Unrestricted code**\nRun any code and send anything to any server.\n\nA malicious plugin can take over your account.";
 "lng_exd_plugins_shared" = "Plugin file sent";
@@ -11109,7 +11109,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_molten_startup_folder_last" = "Last opened folder";
 "lng_molten_crash_auto_sanitize_about" = "Strip tokens, keys, emails, phone numbers, home paths, and your username before showing, saving, or sending crash logs.";
 "lng_molten_export_include_secrets" = "Include API keys & tokens in backup";
-"lng_molten_import_android_hint" = "Supports Desktop JSON and Android .exteraless.json backups.";
+"lng_molten_import_android_hint" = "Supports Desktop JSON and Android MoltenGram JSON backups.";
 "lng_molten_delete_anim" = "Message delete animation";
 "lng_molten_delete_anim_off" = "Off";
 "lng_molten_delete_anim_spring" = "MD3 Spring";
@@ -11219,3 +11219,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_molten_custom_icon_packs" = "Custom SVG Icon Packs";
 "lng_molten_vosk" = "Offline Speech-to-Text (Vosk)";
 "lng_molten_tor" = "Built-in Tor Proxy";
+"lng_molten_bookmarks" = "Bookmarks";
+"lng_molten_local_names" = "Local Peer Names";
+"lng_molten_regex_filters" = "Regex Message Filters";
+"lng_molten_url_cleaner_paste" = "Strip URL Tracking on Paste";
+"lng_molten_show_reg_date" = "Show Registration Date in Profiles";
+"lng_molten_ghost_history_section" = "Ghost & History";
+"lng_molten_chip_folders" = "MD3 Chip Folders";
+"lng_molten_controls_style" = "MD3 Switches, Sliders & Cards";
+"lng_molten_custom_font" = "Custom Font (.ttf/.otf) & Force Snow";
+"lng_molten_fab" = "Floating Action Button (FAB)";
+"lng_molten_player_settings" = "Player & Seekbar Settings";
+"lng_molten_md3_mini_player" = "MD3 Mini-Player";
+"lng_molten_m3_list_items" = "MD3 Colored Menu Circles";
+"lng_molten_categories_section" = "Categories";
+"lng_molten_links_updates_section" = "Links & Updates";
+"lng_molten_channel_link" = "@MoltenGram Channel";
+"lng_molten_github_source" = "Source Code on GitHub";
+"lng_molten_badge_3d_inspect" = "Inspect 3D Badge";
+"lng_molten_badge_3d_inspect_sub" = "Drag to rotate and inspect back-face engraving";
+"lng_molten_streamer_preview_name" = "Developer";

@@ -1,6 +1,7 @@
 #include "exd/exd_feed.h"
 
 #include "apiwrap.h"
+#include "base/weak_ptr.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_folder.h"
@@ -10,6 +11,7 @@
 #include "dialogs/dialogs_indexed_list.h"
 #include "dialogs/dialogs_main_list.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/view/history_view_element.h"
@@ -47,6 +49,7 @@
 #include "window/section_widget.h"
 #include "window/window_adaptive.h"
 #include "window/window_session_controller.h"
+#include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_info.h"
@@ -55,6 +58,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QPointer>
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "styles/style_window.h"
@@ -183,9 +187,13 @@ void SaveCategories(const std::vector<Category> &list) {
 void CollectChannels(
 		not_null<Dialogs::IndexedList*> list,
 		std::vector<not_null<History*>> &result) {
+	const auto subscriptionsOnly = Bool(u"feed_subscriptions_only"_q);
 	for (const auto &row : list->all()) {
 		if (const auto history = row->history()) {
-			if (history->peer->isBroadcast()) {
+			if (const auto channel = history->peer->asBroadcast()) {
+				if (subscriptionsOnly && !channel->amIn()) {
+					continue;
+				}
 				result.push_back(history);
 			}
 		}
@@ -887,10 +895,16 @@ void FeedWidget::setupTabs() {
 	}, _tabs->lifetime());
 	Config::Instance().changes(
 	) | rpl::filter([](const QString &key) {
-		return key == u"feed_categories"_q || key == u"feed_category"_q;
+		return key == u"feed_categories"_q
+			|| key == u"feed_category"_q
+			|| key == u"feed_subscriptions_only"_q
+			|| key == u"feed_hide_avatars"_q
+			|| key == u"feed_include_archived"_q
+			|| key == u"feed_hidden"_q;
 	}) | rpl::on_next([=] {
 		rebuildTexts();
 		updateControlsGeometry();
+		refresh();
 		_tabs->update();
 		_topBar->update();
 	}, _tabs->lifetime());
@@ -1267,7 +1281,6 @@ void ShowCategoryBox(
 		not_null<Window::SessionController*> controller,
 		int index,
 		Fn<void()> done) {
-	const auto owner = &controller->session().data();
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto list = Categories();
 		const auto exists = (index >= 0 && index < int(list.size()));
@@ -1275,28 +1288,40 @@ void ShowCategoryBox(
 		box->setTitle(exists
 			? tr::lng_exd_feed_category_edit()
 			: tr::lng_exd_feed_category_new());
-		box->setWidth(st::boxWideWidth);
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			exists
+				? tr::lng_exd_feed_category_edit(tr::now)
+				: tr::lng_exd_feed_category_new(tr::now),
+			tr::lng_exd_feed_categories_about(tr::now),
+			&st::menuIconChannel,
+			u"FEED"_q);
 		const auto emoji = box->lifetime().make_state<rpl::variable<QString>>(
 			existing.emoji);
-		const auto name = content->add(
+		const auto selected = box->lifetime().make_state<
+			rpl::variable<base::flat_set<uint64>>>(
+				base::flat_set<uint64>(
+					existing.channels.begin(),
+					existing.channels.end()));
+
+		Exd::Md3::AddSectionLabel(content, tr::lng_exd_feed_category_name(tr::now));
+		const auto nameCard = Exd::Md3::AddCard(content, 8);
+		const auto name = nameCard->add(
 			object_ptr<Ui::InputField>(
-				content,
+				nameCard,
 				st::defaultInputField,
 				tr::lng_exd_feed_category_name(),
 				existing.name),
-			st::boxRowPadding);
+			style::margins(
+				style::ConvertScale(16),
+				style::ConvertScale(4),
+				style::ConvertScale(16),
+				style::ConvertScale(8)));
 		name->setMaxLength(32);
-		Ui::AddSkip(content);
-		const auto emojiButton = Settings::AddButtonWithLabel(
-			content,
-			tr::lng_exd_feed_category_emoji(),
-			emoji->value() | rpl::map([](const QString &value) {
-				return value.startsWith(u"custom:"_q)
-					? tr::lng_exd_feed_category_premium(tr::now)
-					: value;
-			}),
-			st::settingsButtonNoIcon);
+
 		using Selector = ChatHelpers::TabbedSelector;
 		const auto panel = box->lifetime().make_state<
 			base::unique_qptr<ChatHelpers::TabbedPanel>>(
@@ -1318,47 +1343,76 @@ void ShowCategoryBox(
 			st::emojiPanMinHeight);
 		panel->setDropDown(true);
 		panel->hide();
+
+		Exd::Md3::AddSectionLabel(content, tr::lng_exd_feed_category_channels(tr::now));
+		const auto metaCard = Exd::Md3::AddCard(content);
+		const auto weakCard = QPointer<Ui::VerticalLayout>(metaCard);
+		const auto weakBox = base::make_weak(box.get());
+		const auto rebuildMeta = box->lifetime().make_state<Fn<void()>>();
+		*rebuildMeta = [=] {
+			if (!weakCard || !weakBox) {
+				return;
+			}
+			weakCard->clear();
+			const auto curEmoji = emoji->current();
+			const auto emojiLabel = curEmoji.startsWith(u"custom:"_q)
+				? tr::lng_exd_feed_category_premium(tr::now)
+				: curEmoji;
+			const auto emojiRow = Exd::Md3::AddCardRow(
+				weakCard,
+				tr::lng_exd_feed_category_emoji(tr::now),
+				emojiLabel.isEmpty()
+					? tr::lng_exd_feed_category_name(tr::now)
+					: emojiLabel,
+				[] {},
+				emojiLabel);
+			emojiRow->setClickedCallback([=] {
+				const auto parent = panel->parentWidget();
+				const auto global = emojiRow->mapToGlobal(
+					QPoint(emojiRow->width(), emojiRow->height()));
+				const auto local = parent->mapFromGlobal(global);
+				panel->moveTopRight(local.y(), local.x());
+				panel->toggleAnimated();
+			});
+			const auto count = selected->current().size();
+			Exd::Md3::AddCardRow(
+				weakCard,
+				tr::lng_exd_feed_category_channels(tr::now),
+				tr::lng_exd_feed_channels_about(tr::now),
+				[=] {
+					ShowChannelsPicker(
+						controller,
+						tr::lng_exd_feed_category_channels(),
+						selected->current(),
+						[=](base::flat_set<uint64> result) {
+							*selected = std::move(result);
+							if (weakBox && *rebuildMeta) {
+								(*rebuildMeta)();
+							}
+						});
+				},
+				QString::number(count));
+			weakCard->resizeToWidth(weakBox->width());
+		};
 		panel->selector()->emojiChosen(
 		) | rpl::on_next([=](ChatHelpers::EmojiChosen data) {
 			*emoji = data.emoji->text();
 			panel->hideAnimated();
-		}, emojiButton->lifetime());
+			if (weakBox && *rebuildMeta) {
+				(*rebuildMeta)();
+			}
+		}, box->lifetime());
 		panel->selector()->customEmojiChosen(
 		) | rpl::on_next([=](ChatHelpers::FileChosen data) {
 			*emoji = u"custom:"_q + QString::number(data.document->id);
 			panel->hideAnimated();
-		}, emojiButton->lifetime());
-		emojiButton->setClickedCallback([=] {
-			const auto parent = panel->parentWidget();
-			const auto global = emojiButton->mapToGlobal(
-				QPoint(emojiButton->width(), emojiButton->height()));
-			const auto local = parent->mapFromGlobal(global);
-			panel->moveTopRight(local.y(), local.x());
-			panel->toggleAnimated();
-		});
-		const auto selected = box->lifetime().make_state<
-			rpl::variable<base::flat_set<uint64>>>(
-				base::flat_set<uint64>(
-					existing.channels.begin(),
-					existing.channels.end()));
-		const auto channelsButton = Settings::AddButtonWithLabel(
-			content,
-			tr::lng_exd_feed_category_channels(),
-			selected->value(
-			) | rpl::map([](const base::flat_set<uint64> &list) {
-				return QString::number(list.size());
-			}),
-			st::settingsButtonNoIcon);
-		channelsButton->setClickedCallback([=] {
-			ShowChannelsPicker(
-				controller,
-				tr::lng_exd_feed_category_channels(),
-				selected->current(),
-				[=](base::flat_set<uint64> result) {
-					*selected = std::move(result);
-				});
-		});
-		Ui::AddSkip(content);
+			if (weakBox && *rebuildMeta) {
+				(*rebuildMeta)();
+			}
+		}, box->lifetime());
+		(*rebuildMeta)();
+
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->setFocusCallback([=] { name->setFocusFast(); });
 		box->addButton(tr::lng_settings_save(), [=] {
 			const auto title = name->getLastText().trimmed();
@@ -1405,19 +1459,16 @@ void ShowCategoryBox(
 }
 
 void AddSettingsToggle(
-		not_null<Ui::VerticalLayout*> container,
+		not_null<Ui::VerticalLayout*> card,
 		const QString &key,
-		rpl::producer<QString> title) {
-	const auto button = container->add(
-		object_ptr<Ui::SettingsButton>(
-			container,
-			std::move(title),
-			st::settingsButtonNoIcon));
-	button->toggleOn(rpl::single(Bool(key)));
-	button->toggledChanges(
-	) | rpl::on_next([=](bool value) {
-		Config::Instance().setBool(key, value);
-	}, button->lifetime());
+		const QString &title) {
+	Exd::Md3::AddCardToggle(
+		card,
+		title,
+		Bool(key),
+		[=](bool value) {
+			Config::Instance().setBool(key, value);
+		});
 }
 
 } // namespace
@@ -1427,7 +1478,7 @@ void ShowChannelFeed(not_null<Window::SessionController*> controller) {
 }
 
 bool IsFeedList(const void *delegate) {
-	return FeedLists().contains(delegate);
+	return !Bool(u"feed_hide_avatars"_q) && FeedLists().contains(delegate);
 }
 
 int FeedUnreadCount(not_null<Main::Session*> session) {
@@ -1438,50 +1489,66 @@ void ShowFeedSettings(not_null<Window::SessionController*> controller) {
 	const auto owner = &controller->session().data();
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(tr::lng_exd_feed_settings());
-		box->setWidth(st::boxWideWidth);
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto content = box->verticalLayout();
-		AddSettingsToggle(
+		Exd::Md3::AddHeroHeader(
 			content,
+			tr::lng_exd_feed(tr::now),
+			tr::lng_exd_feed_archived_about(tr::now),
+			&st::menuIconChannel,
+			u"FEED"_q);
+		const auto optionsCard = Exd::Md3::AddCard(content);
+		AddSettingsToggle(
+			optionsCard,
 			u"feed_in_menu"_q,
-			tr::lng_exd_feed_in_menu());
+			tr::lng_exd_feed_in_menu(tr::now));
 		AddSettingsToggle(
-			content,
+			optionsCard,
 			u"feed_wide_posts"_q,
-			tr::lng_exd_feed_wide());
+			tr::lng_exd_feed_wide(tr::now));
 		AddSettingsToggle(
-			content,
+			optionsCard,
 			u"feed_unread_counter"_q,
-			tr::lng_exd_feed_counter());
+			tr::lng_exd_feed_counter(tr::now));
 		AddSettingsToggle(
-			content,
+			optionsCard,
 			u"feed_include_archived"_q,
-			tr::lng_exd_feed_archived());
-		Ui::AddDividerText(content, tr::lng_exd_feed_archived_about());
-		Ui::AddSubsectionTitle(content, tr::lng_exd_feed_categories());
+			tr::lng_exd_feed_archived(tr::now));
+		AddSettingsToggle(
+			optionsCard,
+			u"feed_subscriptions_only"_q,
+			tr::lng_molten_feed_subscriptions_only(tr::now));
+		AddSettingsToggle(
+			optionsCard,
+			u"feed_hide_avatars"_q,
+			tr::lng_molten_feed_hide_avatars(tr::now));
+
+		Exd::Md3::AddSectionLabel(content, tr::lng_exd_feed_categories(tr::now));
+		const auto catCard = Exd::Md3::AddCard(content);
 		const auto reopen = [=] {
 			box->closeBox();
 			ShowFeedSettings(controller);
 		};
 		const auto categories = Categories();
 		for (auto i = 0; i != int(categories.size()); ++i) {
-			const auto button = content->add(
-				object_ptr<Ui::SettingsButton>(
-					content,
-					rpl::single(CategoryTitle(categories[i])),
-					st::settingsButtonNoIcon));
-			button->setClickedCallback([=] {
-				ShowCategoryBox(controller, i, reopen);
-			});
+			Exd::Md3::AddCardRow(
+				catCard,
+				CategoryTitle(categories[i]),
+				QString::number(categories[i].channels.size()),
+				[=] { ShowCategoryBox(controller, i, reopen); });
 		}
-		const auto create = content->add(
-			object_ptr<Ui::SettingsButton>(
-				content,
-				tr::lng_exd_feed_category_new(),
-				st::settingsButtonActive));
-		create->setClickedCallback([=] {
-			ShowCategoryBox(controller, -1, reopen);
-		});
-		Ui::AddDividerText(content, tr::lng_exd_feed_categories_about());
+		Exd::Md3::AddCardRow(
+			catCard,
+			tr::lng_exd_feed_category_new(tr::now),
+			tr::lng_exd_feed_categories_about(tr::now),
+			[=] { ShowCategoryBox(controller, -1, reopen); },
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconAdd);
+
 		const auto shownCount = [=] {
 			const auto hidden = HiddenChannels();
 			const auto all = AllChannels(owner);
@@ -1495,36 +1562,50 @@ void ShowFeedSettings(not_null<Window::SessionController*> controller) {
 				lt_total,
 				QString::number(all.size()));
 		};
-		const auto shownLabel = box->lifetime().make_state<
-			rpl::variable<QString>>(shownCount());
-		const auto shownButton = Settings::AddButtonWithLabel(
-			content,
-			tr::lng_exd_feed_shown(),
-			shownLabel->value(),
-			st::settingsButtonNoIcon);
-		shownButton->setClickedCallback([=] {
-			const auto hidden = HiddenChannels();
-			auto selected = base::flat_set<uint64>();
-			for (const auto history : AllChannels(owner)) {
-				const auto id = history->peer->id.value;
-				if (!hidden.contains(id)) {
-					selected.emplace(id);
-				}
+		Exd::Md3::AddSectionLabel(content, tr::lng_exd_feed_shown(tr::now));
+		const auto channelsCard = Exd::Md3::AddCard(content);
+		const auto weakChannelsCard = QPointer<Ui::VerticalLayout>(channelsCard);
+		const auto weakBox = base::make_weak(box.get());
+		const auto rebuildShown = box->lifetime().make_state<Fn<void()>>();
+		*rebuildShown = [=] {
+			if (!weakChannelsCard || !weakBox) {
+				return;
 			}
-			ShowChannelsPicker(
-				controller,
-				tr::lng_exd_feed_shown(),
-				std::move(selected),
-				[=](base::flat_set<uint64> result) {
+			weakChannelsCard->clear();
+			Exd::Md3::AddCardRow(
+				weakChannelsCard,
+				tr::lng_exd_feed_shown(tr::now),
+				tr::lng_exd_feed_channels_about(tr::now),
+				[=] {
+					const auto hidden = HiddenChannels();
+					auto selected = base::flat_set<uint64>();
 					for (const auto history : AllChannels(owner)) {
-						SetChannelHidden(
-							history->peer,
-							!result.contains(history->peer->id.value));
+						const auto id = history->peer->id.value;
+						if (!hidden.contains(id)) {
+							selected.emplace(id);
+						}
 					}
-					*shownLabel = shownCount();
-				});
-		});
-		Ui::AddDividerText(content, tr::lng_exd_feed_channels_about());
+					ShowChannelsPicker(
+						controller,
+						tr::lng_exd_feed_shown(),
+						std::move(selected),
+						[=](base::flat_set<uint64> result) {
+							for (const auto history : AllChannels(owner)) {
+								SetChannelHidden(
+									history->peer,
+									!result.contains(history->peer->id.value));
+							}
+							if (weakBox && *rebuildShown) {
+								(*rebuildShown)();
+							}
+						});
+				},
+				shownCount());
+			weakChannelsCard->resizeToWidth(weakBox->width());
+		};
+		(*rebuildShown)();
+
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }

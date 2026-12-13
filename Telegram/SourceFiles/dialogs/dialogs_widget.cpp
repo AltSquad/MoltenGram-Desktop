@@ -694,6 +694,17 @@ Widget::Widget(
 	setupSupportMode();
 	setupScrollUpButton();
 	setupTouchChatPreview();
+	Exd::Config::Instance().changes(
+	) | rpl::filter([](const QString &key) {
+		return key == u"fab_enabled"_q
+			|| key == u"fab_alignment"_q
+			|| key == u"fab_size"_q;
+	}) | rpl::on_next([=](const QString &) {
+		if (_updateScrollGeometryCached) {
+			_updateScrollGeometryCached();
+		}
+		updateScrollUpPosition();
+	}, lifetime());
 
 	const auto overscrollBg = [=] {
 		return anim::color(
@@ -1623,9 +1634,16 @@ void Widget::startScrollUpButtonAnimation(bool shown) {
 
 void Widget::updateScrollUpPosition() {
 	// _scrollToTop is a child widget of _scroll, not me.
+	const auto fabOffset = (_fab
+		&& !_fab->isHidden()
+		&& Exd::Fab::Enabled()
+		&& Exd::Fab::CurrentAlignment() == Exd::Fab::Alignment::Right)
+		? (Exd::Fab::ButtonPixelSize(Exd::Fab::CurrentSize())
+			+ style::ConvertScale(28))
+		: 0;
 	auto top = anim::interpolate(
 		0,
-		_scrollToTop->height() + st::connectingMargin.top(),
+		_scrollToTop->height() + st::connectingMargin.top() + fabOffset,
 		_scrollToTopShown.value(_scrollToTopIsShown ? 1. : 0.));
 	_scrollToTop->moveToRight(
 		st::historyToDownPosition.x(),
@@ -3188,6 +3206,10 @@ void Widget::escape() {
 }
 
 void Widget::escape(CancelSearchOptions options) {
+	if (_fab && _fab->isSpeedDialOpen()) {
+		_fab->closeSpeedDial(true);
+		return;
+	}
 	if (!cancelSearch(options)) {
 		if (const auto forum = controller()->shownForum().current()) {
 			const auto id = controller()->windowId();
@@ -5137,9 +5159,14 @@ void Widget::updateControlsGeometry() {
 			const auto canHostFab = !_scroll->isHidden()
 				&& !_searchControls->isHidden()
 				&& _searchState.query.isEmpty()
-				&& !searchInPeer();
+				&& !searchInPeer()
+				&& !suggestionsCoverList()
+				&& (scrollWidth >= style::ConvertScale(180));
 			if (canHostFab) {
-				_fab->updateHostBounds(_scroll->geometry());
+				const auto scrollbarInset = (_scroll->scrollTopMax() > 0)
+					? style::ConvertScale(10)
+					: 0;
+				_fab->updateHostBounds(_scroll->geometry(), scrollbarInset);
 			} else {
 				_fab->closeSpeedDial(false);
 				_fab->hide();

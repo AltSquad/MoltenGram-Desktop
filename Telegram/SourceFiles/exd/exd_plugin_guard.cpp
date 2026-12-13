@@ -481,7 +481,7 @@ void Score(Report &report, const VectorStats &stats, const QString &entropy) {
 	const auto russian = Lang::Id().startsWith(u"ru"_q);
 	return u"You are an expert security arbiter for MoltenGram plugins. "
 		"MoltenGram is a Telegram Desktop client that runs Python plugins "
-		"compatible with exteraGram. You receive static findings, network "
+		"compatible with MoltenGram Desktop. You receive static findings, network "
 		"endpoints, vector similarity results and a slice of the plugin "
 		"code. Separate legitimate functionality from real threats.\n"
 		"LEGITIMATE (never malicious by itself): method hooks of the client, "
@@ -549,7 +549,7 @@ void Arbitrate(
 		{ u"code_slice"_q, scan.value(u"slice"_q).toString().left(14000) },
 		{ u"obfuscated_layers"_q, scan.value(u"decoded_layers"_q).toInt() },
 	};
-	auto request = QNetworkRequest(QUrl(endpoint));
+	auto request = QNetworkRequest{ QUrl(endpoint) };
 	request.setHeader(
 		QNetworkRequest::ContentTypeHeader,
 		u"application/json"_q);
@@ -668,7 +668,7 @@ void EnsureModel(Fn<void()> done) {
 		return;
 	}
 	const auto get = [](const QString &name) {
-		auto request = QNetworkRequest(QUrl(kModelBase + name));
+		auto request = QNetworkRequest{ QUrl(kModelBase + name) };
 		request.setTransferTimeout(100000);
 		return Network()->get(request);
 	};
