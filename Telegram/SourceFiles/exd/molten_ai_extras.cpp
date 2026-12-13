@@ -57,6 +57,27 @@ std::vector<ProviderPreset> ProviderPresets() {
 			.requiresKey = true,
 		},
 		{
+			.id = u"requesty"_q,
+			.title = u"Requesty Router (openai/gpt-4o-mini)"_q,
+			.baseUrl = u"https://router.requesty.ai/v1/"_q,
+			.defaultModel = u"openai/gpt-4o-mini"_q,
+			.requiresKey = true,
+		},
+		{
+			.id = u"deepseek"_q,
+			.title = u"DeepSeek (deepseek-chat)"_q,
+			.baseUrl = u"https://api.deepseek.com/v1/"_q,
+			.defaultModel = u"deepseek-chat"_q,
+			.requiresKey = true,
+		},
+		{
+			.id = u"groq"_q,
+			.title = u"Groq Fast Inference (llama-3.3-70b-versatile)"_q,
+			.baseUrl = u"https://api.groq.com/openai/v1/"_q,
+			.defaultModel = u"llama-3.3-70b-versatile"_q,
+			.requiresKey = true,
+		},
+		{
 			.id = u"openrouter"_q,
 			.title = u"OpenRouter (deepseek/deepseek-r1)"_q,
 			.baseUrl = u"https://openrouter.ai/api/v1/"_q,
@@ -136,6 +157,14 @@ void ApplyProviderPreset(const ProviderPreset &preset) {
 		cfg.setString(kKeyLlmModel, preset.defaultModel);
 	} else if (preset.id == u"openrouter"_q) {
 		cfg.setInt(kKeyLlmProvider, 3);
+		cfg.setString(kKeyLlmEndpoint, preset.baseUrl);
+		cfg.setString(kKeyLlmModel, preset.defaultModel);
+	} else if (preset.id == u"groq"_q) {
+		cfg.setInt(kKeyLlmProvider, 4);
+		cfg.setString(kKeyLlmEndpoint, preset.baseUrl);
+		cfg.setString(kKeyLlmModel, preset.defaultModel);
+	} else if (preset.id == u"deepseek"_q) {
+		cfg.setInt(kKeyLlmProvider, 5);
 		cfg.setString(kKeyLlmEndpoint, preset.baseUrl);
 		cfg.setString(kKeyLlmModel, preset.defaultModel);
 	} else if (preset.id == u"ollama"_q) {

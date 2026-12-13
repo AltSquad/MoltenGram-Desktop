@@ -44,6 +44,12 @@ enum class PillType : int {
 	Proxy = 4,
 	Weather = 5,
 	Rates = 6,
+	Cpu = 7,
+	Cache = 8,
+	Btc = 9,
+	Eth = 10,
+	Usd = 11,
+	Eur = 12,
 };
 
 enum class NetSpeedDisplayMode : int {
@@ -88,6 +94,8 @@ void SetPillEnabled(PillType type, bool enabled);
 [[nodiscard]] QString CurrentRamText();
 [[nodiscard]] QString CurrentWeatherText();
 [[nodiscard]] QString CurrentRatesText();
+[[nodiscard]] QString CurrentCpuText();
+[[nodiscard]] QString CurrentCacheText();
 
 // Weather location & unit helpers
 [[nodiscard]] WeatherUnit CurrentWeatherUnit();

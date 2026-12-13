@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+class PeerData;
 class UserData;
 
 namespace Main {
@@ -124,5 +125,10 @@ void UpdateSelfMetadata(
 void ResyncSelfMetadata(
 	not_null<Main::Session*> session,
 	Fn<void(bool)> callback = nullptr);
+
+// Account registration date estimation (server registration_month + ID anchor table).
+[[nodiscard]] bool ShowRegistrationDateEnabled();
+[[nodiscard]] QString EstimateRegistrationDateByUserId(uint64 userId, bool isRu);
+[[nodiscard]] QString FormatRegistrationDate(not_null<PeerData*> peer);
 
 } // namespace Exd::MoltenProfile

@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_widgets.h"
 
 #include <QtCore/QDateTime>
+#include <QtCore/QDirIterator>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -87,6 +88,12 @@ const auto kGhostKey = u"pillstack_ghost"_q;
 const auto kProxyKey = u"pillstack_proxy"_q;
 const auto kWeatherKey = u"pillstack_weather"_q;
 const auto kRatesKey = u"pillstack_rates"_q;
+const auto kCpuKey = u"pillstack_cpu"_q;
+const auto kCacheKey = u"pillstack_cache"_q;
+const auto kBtcKey = u"pillstack_btc"_q;
+const auto kEthKey = u"pillstack_eth"_q;
+const auto kUsdKey = u"pillstack_usd"_q;
+const auto kEurKey = u"pillstack_eur"_q;
 const auto kWeatherCityKey = u"pillstack_location_city"_q;
 const auto kWeatherLatKey = u"pillstack_location_lat"_q;
 const auto kWeatherLonKey = u"pillstack_location_lon"_q;
@@ -95,6 +102,128 @@ const auto kRatePairKey = u"pillstack_rate_pair"_q;
 const auto kRateTickersKey = u"pillstack_rate_tickers"_q;
 const auto kNetSpeedModeKey = u"pillstack_speed_mode"_q;
 const auto kRamModeKey = u"pillstack_ram_mode"_q;
+
+
+struct CpuState {
+	double percent = -1.0;
+	uint64 prevTotal = 0;
+	uint64 prevIdle = 0;
+};
+
+CpuState &GetCpuState() {
+	static CpuState state;
+	return state;
+}
+
+void SampleCpuUsage() {
+	auto &state = GetCpuState();
+#if defined(Q_OS_LINUX)
+	QFile f(u"/proc/stat"_q);
+	if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+		return;
+	}
+	const auto line = QString::fromLatin1(f.readLine()).trimmed();
+	const auto parts = line.split(' ', Qt::SkipEmptyParts);
+	if (parts.size() < 5 || parts[0] != u"cpu"_q) {
+		return;
+	}
+	uint64 total = 0;
+	for (int i = 1; i < parts.size(); ++i) {
+		total += parts[i].toULongLong();
+	}
+	const uint64 idle = parts[4].toULongLong()
+		+ (parts.size() > 5 ? parts[5].toULongLong() : 0ULL);
+	if (state.prevTotal > 0 && total > state.prevTotal) {
+		const auto dTotal = total - state.prevTotal;
+		const auto dIdle = (idle >= state.prevIdle) ? (idle - state.prevIdle) : 0ULL;
+		const auto busy = (dTotal > dIdle) ? (dTotal - dIdle) : 0ULL;
+		state.percent = std::clamp(100.0 * double(busy) / double(dTotal), 0.0, 100.0);
+	}
+	state.prevTotal = total;
+	state.prevIdle = idle;
+#elif defined(Q_OS_WIN)
+	FILETIME idleFt{}, kernelFt{}, userFt{};
+	if (!GetSystemTimes(&idleFt, &kernelFt, &userFt)) {
+		return;
+	}
+	const auto toU64 = [](const FILETIME &ft) -> uint64 {
+		return (uint64(ft.dwHighDateTime) << 32) | uint64(ft.dwLowDateTime);
+	};
+	const auto idle = toU64(idleFt);
+	const auto total = toU64(kernelFt) + toU64(userFt);
+	if (state.prevTotal > 0 && total > state.prevTotal) {
+		const auto dTotal = total - state.prevTotal;
+		const auto dIdle = (idle >= state.prevIdle) ? (idle - state.prevIdle) : 0ULL;
+		const auto busy = (dTotal > dIdle) ? (dTotal - dIdle) : 0ULL;
+		state.percent = std::clamp(100.0 * double(busy) / double(dTotal), 0.0, 100.0);
+	}
+	state.prevTotal = total;
+	state.prevIdle = idle;
+#elif defined(Q_OS_MAC)
+	host_cpu_load_info_data_t cpuInfo{};
+	mach_msg_type_number_t count = HOST_CPU_LOAD_INFO_COUNT;
+	if (host_statistics(
+			mach_host_self(),
+			HOST_CPU_LOAD_INFO,
+			reinterpret_cast<host_info_t>(&cpuInfo),
+			&count) != KERN_SUCCESS) {
+		return;
+	}
+	const uint64 total = uint64(cpuInfo.cpu_ticks[CPU_STATE_USER])
+		+ uint64(cpuInfo.cpu_ticks[CPU_STATE_SYSTEM])
+		+ uint64(cpuInfo.cpu_ticks[CPU_STATE_IDLE])
+		+ uint64(cpuInfo.cpu_ticks[CPU_STATE_NICE]);
+	const uint64 idle = uint64(cpuInfo.cpu_ticks[CPU_STATE_IDLE]);
+	if (state.prevTotal > 0 && total > state.prevTotal) {
+		const auto dTotal = total - state.prevTotal;
+		const auto dIdle = (idle >= state.prevIdle) ? (idle - state.prevIdle) : 0ULL;
+		const auto busy = (dTotal > dIdle) ? (dTotal - dIdle) : 0ULL;
+		state.percent = std::clamp(100.0 * double(busy) / double(dTotal), 0.0, 100.0);
+	}
+	state.prevTotal = total;
+	state.prevIdle = idle;
+#endif
+}
+
+struct CacheState {
+	int64 bytes = -1;
+	int64 lastScanMs = 0;
+};
+
+CacheState &GetCacheState() {
+	static CacheState state;
+	return state;
+}
+
+void SampleCacheSize(bool force = false) {
+	auto &state = GetCacheState();
+	const auto now = QDateTime::currentMSecsSinceEpoch();
+	if (!force && state.lastScanMs > 0 && (now - state.lastScanMs < 60 * 1000)) {
+		return;
+	}
+	state.lastScanMs = now;
+	const auto cacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+	if (cacheDir.isEmpty()) {
+		return;
+	}
+	int64 total = 0;
+	int scanned = 0;
+	QDirIterator it(cacheDir, QDir::Files, QDirIterator::Subdirectories);
+	while (it.hasNext() && scanned < 2500) {
+		it.next();
+		total += it.fileInfo().size();
+		++scanned;
+	}
+	state.bytes = total;
+}
+
+[[nodiscard]] bool AnyRatesPillEnabled() {
+	return PillEnabled(PillType::Rates)
+		|| PillEnabled(PillType::Btc)
+		|| PillEnabled(PillType::Eth)
+		|| PillEnabled(PillType::Usd)
+		|| PillEnabled(PillType::Eur);
+}
 
 [[nodiscard]] bool ConfigBool(const QString &key, bool defaultValue = true) {
 	const auto val = Config::Instance().valueOf(key);
@@ -583,6 +712,55 @@ void PaintPillIcon(QPainter &p, PillType type, const QRect &r, const QColor &fg)
 		p.drawText(QRectF(cx - 4, cy - 4, 8, 8), Qt::AlignCenter, u"$"_q);
 		break;
 	}
+	case PillType::Cpu: {
+		p.setPen(QPen(fg, 1.2));
+		p.setBrush(Qt::NoBrush);
+		p.drawRoundedRect(QRectF(cx - 3.5, cy - 3.5, 7.0, 7.0), 1.4, 1.4);
+		p.setBrush(fg);
+		p.drawRect(QRectF(cx - 1.3, cy - 1.3, 2.6, 2.6));
+		for (int i = -1; i <= 1; i += 2) {
+			p.drawLine(QPointF(cx + i * 2.0, cy - 5.2), QPointF(cx + i * 2.0, cy - 3.5));
+			p.drawLine(QPointF(cx + i * 2.0, cy + 3.5), QPointF(cx + i * 2.0, cy + 5.2));
+			p.drawLine(QPointF(cx - 5.2, cy + i * 2.0), QPointF(cx - 3.5, cy + i * 2.0));
+			p.drawLine(QPointF(cx + 3.5, cy + i * 2.0), QPointF(cx + 5.2, cy + i * 2.0));
+		}
+		break;
+	}
+	case PillType::Cache: {
+		p.setPen(QPen(fg, 1.2));
+		p.setBrush(Qt::NoBrush);
+		p.drawEllipse(QPointF(cx, cy - 3.0), 4.2, 1.7);
+		p.drawLine(QPointF(cx - 4.2, cy - 3.0), QPointF(cx - 4.2, cy + 3.0));
+		p.drawLine(QPointF(cx + 4.2, cy - 3.0), QPointF(cx + 4.2, cy + 3.0));
+		p.drawArc(QRectF(cx - 4.2, cy + 1.3, 8.4, 3.4), 180 * 16, 180 * 16);
+		break;
+	}
+	case PillType::Btc:
+	case PillType::Eth:
+	case PillType::Usd:
+	case PillType::Eur: {
+		const auto sym = (type == PillType::Btc)
+			? u"B"_q
+			: (type == PillType::Eth)
+			? u"E"_q
+			: (type == PillType::Usd)
+			? u"$"_q
+			: u"€"_q;
+		const auto coinColor = (type == PillType::Btc)
+			? QColor(247, 147, 26)
+			: (type == PillType::Eth)
+			? QColor(98, 126, 234)
+			: (type == PillType::Usd)
+			? QColor(56, 161, 105)
+			: QColor(59, 130, 246);
+		p.setPen(QPen(coinColor, 1.2));
+		p.setBrush(QColor(coinColor.red(), coinColor.green(), coinColor.blue(), 55));
+		p.drawEllipse(QPointF(cx, cy), 4.8, 4.8);
+		p.setFont(QFont(u"Arial"_q, 7, QFont::Bold));
+		p.setPen(coinColor);
+		p.drawText(QRectF(cx - 4, cy - 4, 8, 8), Qt::AlignCenter, sym);
+		break;
+	}
 	}
 
 	p.restore();
@@ -607,6 +785,12 @@ bool PillEnabled(PillType type) {
 	case PillType::Proxy: return ConfigBool(kProxyKey, true);
 	case PillType::Weather: return ConfigBool(kWeatherKey, true);
 	case PillType::Rates: return ConfigBool(kRatesKey, true);
+	case PillType::Cpu: return ConfigBool(kCpuKey, false);
+	case PillType::Cache: return ConfigBool(kCacheKey, false);
+	case PillType::Btc: return ConfigBool(kBtcKey, false);
+	case PillType::Eth: return ConfigBool(kEthKey, false);
+	case PillType::Usd: return ConfigBool(kUsdKey, false);
+	case PillType::Eur: return ConfigBool(kEurKey, false);
 	}
 	return true;
 }
@@ -620,6 +804,12 @@ void SetPillEnabled(PillType type, bool enabled) {
 	case PillType::Proxy: SetConfigBool(kProxyKey, enabled); break;
 	case PillType::Weather: SetConfigBool(kWeatherKey, enabled); break;
 	case PillType::Rates: SetConfigBool(kRatesKey, enabled); break;
+	case PillType::Cpu: SetConfigBool(kCpuKey, enabled); break;
+	case PillType::Cache: SetConfigBool(kCacheKey, enabled); break;
+	case PillType::Btc: SetConfigBool(kBtcKey, enabled); break;
+	case PillType::Eth: SetConfigBool(kEthKey, enabled); break;
+	case PillType::Usd: SetConfigBool(kUsdKey, enabled); break;
+	case PillType::Eur: SetConfigBool(kEurKey, enabled); break;
 	}
 }
 
@@ -757,6 +947,16 @@ QString CurrentWeatherText() {
 		.arg(emoji)
 		.arg(rounded > 0 ? u"+"_q : QString())
 		.arg(rounded);
+}
+
+QString CurrentCpuText() {
+	const auto &s = GetCpuState();
+	return (s.percent >= 0.0) ? u"CPU: %1%"_q.arg(qRound(s.percent)) : u"CPU: --"_q;
+}
+
+QString CurrentCacheText() {
+	const auto &s = GetCacheState();
+	return (s.bytes >= 0) ? (u"Cache: "_q + FormatBytes(s.bytes)) : u"Cache: --"_q;
 }
 
 QString CurrentRatesText() {
@@ -929,14 +1129,14 @@ void RefreshRates(bool force) {
 	if (!QCoreApplication::instance() || Core::Quitting()) {
 		return;
 	}
-	if (!force && (!Enabled() || !PillEnabled(PillType::Rates))) {
+	if (!force && (!Enabled() || !AnyRatesPillEnabled())) {
 		return;
 	}
 	auto &state = GetRatesState();
 	const auto now = QDateTime::currentMSecsSinceEpoch();
 	const auto tickers = CurrentRatesTickers().split(',', Qt::SkipEmptyParts);
-	auto needsCrypto = tickers.isEmpty();
-	auto needsFiat = false;
+	auto needsCrypto = tickers.isEmpty() || PillEnabled(PillType::Btc) || PillEnabled(PillType::Eth);
+	auto needsFiat = PillEnabled(PillType::Usd) || PillEnabled(PillType::Eur);
 	for (const auto &ticker : tickers) {
 		if (IsCryptoTicker(ticker)) {
 			needsCrypto = true;
@@ -1288,12 +1488,18 @@ void Widget::updateData() {
 	if (PillEnabled(PillType::Ram)) {
 		SampleMemoryUsage();
 	}
+	if (PillEnabled(PillType::Cpu)) {
+		SampleCpuUsage();
+	}
+	if (PillEnabled(PillType::Cache)) {
+		SampleCacheSize(false);
+	}
 
 	// Only fetch weather/rates when their corresponding pills are actually enabled.
 	if (PillEnabled(PillType::Weather)) {
 		RefreshWeather(false);
 	}
-	if (PillEnabled(PillType::Rates)) {
+	if (AnyRatesPillEnabled()) {
 		RefreshRates(false);
 	}
 
@@ -1374,6 +1580,48 @@ void Widget::rebuildPills() {
 		CurrentRatesText(),
 		u"Exchange Rates (%1 - Click to cycle tickers)"_q.arg(activeTicker),
 		QColor(247, 147, 26));
+
+	addPill(
+		PillType::Cpu,
+		u"cpu"_q,
+		CurrentCpuText(),
+		u"System CPU Usage"_q,
+		QColor(239, 83, 80));
+
+	addPill(
+		PillType::Cache,
+		u"cache"_q,
+		CurrentCacheText(),
+		u"Local Cache Size (Click to rescan)"_q,
+		QColor(0, 150, 136));
+
+	addPill(
+		PillType::Btc,
+		u"btc"_q,
+		FormatTickerValue(u"BTC"_q, rstate),
+		u"Bitcoin (BTC/USD) - Click to refresh"_q,
+		QColor(247, 147, 26));
+
+	addPill(
+		PillType::Eth,
+		u"eth"_q,
+		FormatTickerValue(u"ETH"_q, rstate),
+		u"Ethereum (ETH/USD) - Click to refresh"_q,
+		QColor(98, 126, 234));
+
+	addPill(
+		PillType::Usd,
+		u"usd"_q,
+		FormatTickerValue(u"USD/RUB"_q, rstate),
+		u"US Dollar (USD/RUB) - Click to refresh"_q,
+		QColor(56, 161, 105));
+
+	addPill(
+		PillType::Eur,
+		u"eur"_q,
+		FormatTickerValue(u"EUR/RUB"_q, rstate),
+		u"Euro (EUR/RUB) - Click to refresh"_q,
+		QColor(59, 130, 246));
 
 	// Compute geometries adhering to MD3 8dp spatial grid
 	const auto font = st::semiboldFont;
@@ -1617,6 +1865,21 @@ void Widget::onPillClicked(int index) {
 		CycleRatesPair();
 		updateData();
 		break;
+	case PillType::Cpu:
+		SampleCpuUsage();
+		updateData();
+		break;
+	case PillType::Cache:
+		SampleCacheSize(true);
+		updateData();
+		break;
+	case PillType::Btc:
+	case PillType::Eth:
+	case PillType::Usd:
+	case PillType::Eur:
+		RefreshRates(true);
+		updateData();
+		break;
 	}
 }
 
@@ -1853,6 +2116,27 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		saveTickersBtn->setClickedCallback([=] {
 			SetRatesTickers(tickersField->getLastText());
 		});
+
+		Ui::AddSkip(container, 12);
+		Ui::AddSubsectionTitle(container, rpl::single(u"Additional Telemetry & Ticker Pills"_q));
+		Ui::AddSkip(container, 6);
+		const auto addSimpleToggle = [&](const QString &label, PillType t) {
+			const auto btn = container->add(
+				object_ptr<Ui::SettingsButton>(
+					container,
+					rpl::single(label),
+					st::settingsButtonNoIcon));
+			btn->toggleOn(rpl::single(PillEnabled(t)));
+			btn->toggledChanges() | rpl::on_next([t](bool val) {
+				SetPillEnabled(t, val);
+			}, btn->lifetime());
+		};
+		addSimpleToggle(u"CPU Usage Badge"_q, PillType::Cpu);
+		addSimpleToggle(u"Cache Size Badge"_q, PillType::Cache);
+		addSimpleToggle(u"Dedicated BTC Badge"_q, PillType::Btc);
+		addSimpleToggle(u"Dedicated ETH Badge"_q, PillType::Eth);
+		addSimpleToggle(u"Dedicated USD Badge"_q, PillType::Usd);
+		addSimpleToggle(u"Dedicated EUR Badge"_q, PillType::Eur);
 
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));

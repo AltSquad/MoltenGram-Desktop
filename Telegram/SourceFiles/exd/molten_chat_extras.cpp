@@ -50,6 +50,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -1407,6 +1408,240 @@ void SetupSettings(
 	});
 }
 
+
+namespace {
+
+struct BookmarkStore {
+	bool loaded = false;
+	uint64 accountId = 0;
+	std::vector<MessageBookmark> items;
+};
+
+BookmarkStore &GetBookmarkStore() {
+	static BookmarkStore store;
+	return store;
+}
+
+[[nodiscard]] QString BookmarksFilePath(uint64 accountId) {
+	const auto dirPath = QStandardPaths::writableLocation(
+		QStandardPaths::AppDataLocation) + u"/molten_bookmarks"_q;
+	QDir().mkpath(dirPath);
+	return dirPath + u"/acc_%1.json"_q.arg(accountId);
+}
+
+void EnsureBookmarksLoaded(uint64 accountId) {
+	auto &store = GetBookmarkStore();
+	if (store.loaded && store.accountId == accountId) {
+		return;
+	}
+	store.loaded = true;
+	store.accountId = accountId;
+	store.items.clear();
+	QFile f(BookmarksFilePath(accountId));
+	if (!f.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	const auto doc = QJsonDocument::fromJson(f.readAll());
+	if (!doc.isArray()) {
+		return;
+	}
+	for (const auto &v : doc.array()) {
+		const auto o = v.toObject();
+		MessageBookmark bm;
+		bm.peerId = o.value(u"peerId"_q).toString().toULongLong();
+		bm.msgId = o.value(u"msgId"_q).toString().toLongLong();
+		bm.chatTitle = o.value(u"chatTitle"_q).toString();
+		bm.authorName = o.value(u"authorName"_q).toString();
+		bm.snippet = o.value(u"snippet"_q).toString();
+		bm.savedAt = o.value(u"savedAt"_q).toVariant().toLongLong();
+		if (bm.peerId != 0 && bm.msgId != 0) {
+			store.items.push_back(std::move(bm));
+		}
+	}
+}
+
+void SaveBookmarks(uint64 accountId) {
+	const auto &store = GetBookmarkStore();
+	QJsonArray arr;
+	for (const auto &bm : store.items) {
+		QJsonObject o;
+		o.insert(u"peerId"_q, QString::number(bm.peerId));
+		o.insert(u"msgId"_q, QString::number(bm.msgId));
+		o.insert(u"chatTitle"_q, bm.chatTitle);
+		o.insert(u"authorName"_q, bm.authorName);
+		o.insert(u"snippet"_q, bm.snippet);
+		o.insert(u"savedAt"_q, qint64(bm.savedAt));
+		arr.push_back(o);
+	}
+	QSaveFile sf(BookmarksFilePath(accountId));
+	if (sf.open(QIODevice::WriteOnly)) {
+		sf.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+		sf.commit();
+	}
+}
+
+[[nodiscard]] uint64 ResolveAccountId(uint64 accountId) {
+	return accountId ? accountId : ActiveAccountId();
+}
+
+} // namespace
+
+bool IsBookmarked(FullMsgId id, uint64 accountId) {
+	const auto acc = ResolveAccountId(accountId);
+	EnsureBookmarksLoaded(acc);
+	const auto &items = GetBookmarkStore().items;
+	const auto p = uint64(id.peer.value);
+	const auto m = int64(id.msg.bare);
+	return std::any_of(items.begin(), items.end(), [&](const MessageBookmark &bm) {
+		return bm.peerId == p && bm.msgId == m;
+	});
+}
+
+bool ToggleBookmark(not_null<const HistoryItem*> item) {
+	const auto acc = item->history()->session().userId().bare;
+	EnsureBookmarksLoaded(acc);
+	auto &items = GetBookmarkStore().items;
+	const auto fullId = item->fullId();
+	const auto p = uint64(fullId.peer.value);
+	const auto m = int64(fullId.msg.bare);
+	const auto it = std::find_if(items.begin(), items.end(), [&](const MessageBookmark &bm) {
+		return bm.peerId == p && bm.msgId == m;
+	});
+	if (it != items.end()) {
+		items.erase(it);
+		SaveBookmarks(acc);
+		return false;
+	}
+	MessageBookmark bm;
+	bm.peerId = p;
+	bm.msgId = m;
+	bm.chatTitle = item->history()->peer->name();
+	bm.authorName = item->from() ? item->from()->name() : bm.chatTitle;
+	auto rawText = item->originalText().text.simplified();
+	if (rawText.isEmpty()) {
+		rawText = u"[Media]"_q;
+	} else if (rawText.size() > 140) {
+		rawText = rawText.left(137) + u"..."_q;
+	}
+	bm.snippet = rawText;
+	bm.savedAt = QDateTime::currentSecsSinceEpoch();
+	items.insert(items.begin(), std::move(bm));
+	if (items.size() > 1000) {
+		items.resize(1000);
+	}
+	SaveBookmarks(acc);
+	return true;
+}
+
+void RemoveBookmark(FullMsgId id, uint64 accountId) {
+	const auto acc = ResolveAccountId(accountId);
+	EnsureBookmarksLoaded(acc);
+	auto &items = GetBookmarkStore().items;
+	const auto p = uint64(id.peer.value);
+	const auto m = int64(id.msg.bare);
+	items.erase(
+		std::remove_if(items.begin(), items.end(), [&](const MessageBookmark &bm) {
+			return bm.peerId == p && bm.msgId == m;
+		}),
+		items.end());
+	SaveBookmarks(acc);
+}
+
+std::vector<MessageBookmark> AllBookmarks(uint64 accountId) {
+	const auto acc = ResolveAccountId(accountId);
+	EnsureBookmarksLoaded(acc);
+	return GetBookmarkStore().items;
+}
+
+size_t BookmarksCount(uint64 accountId) {
+	const auto acc = ResolveAccountId(accountId);
+	EnsureBookmarksLoaded(acc);
+	return GetBookmarkStore().items.size();
+}
+
+void ClearBookmarks(uint64 accountId) {
+	const auto acc = ResolveAccountId(accountId);
+	EnsureBookmarksLoaded(acc);
+	GetBookmarkStore().items.clear();
+	SaveBookmarks(acc);
+}
+
+void ShowBookmarksBox(not_null<Window::SessionController*> controller) {
+	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	const auto acc = controller->session().userId().bare;
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setWidth(st::boxWideWidth);
+		box->setTitle(rpl::single(isRu
+			? u"Локальные закладки"_q
+			: u"Local Message Bookmarks"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+
+		const auto container = box->verticalLayout();
+		const auto weakBox = base::make_weak(box.get());
+		const auto weakController = base::make_weak(controller);
+		const auto list = AllBookmarks(acc);
+		if (list.empty()) {
+			container->add(
+				object_ptr<Ui::FlatLabel>(
+					container,
+					rpl::single(isRu
+						? u"Закладок пока нет. Добавьте сообщение через контекстное меню."_q
+						: u"No bookmarks yet. Right-click any message to bookmark it locally."_q),
+					st::boxDividerLabel),
+				st::boxRowPadding);
+		} else {
+			// Group by chatTitle preserving recency order
+			std::map<uint64, std::vector<MessageBookmark>> grouped;
+			std::vector<uint64> peerOrder;
+			for (const auto &bm : list) {
+				if (grouped.find(bm.peerId) == grouped.end()) {
+					peerOrder.push_back(bm.peerId);
+				}
+				grouped[bm.peerId].push_back(bm);
+			}
+			for (const auto peerRaw : peerOrder) {
+				const auto &group = grouped[peerRaw];
+				const auto title = group.front().chatTitle.isEmpty()
+					? u"Chat %1"_q.arg(peerRaw)
+					: group.front().chatTitle;
+				Ui::AddSubsectionTitle(container, rpl::single(title));
+				for (const auto &bm : group) {
+					const auto label = bm.authorName + u": "_q + bm.snippet;
+					const auto btn = container->add(
+						object_ptr<Ui::SettingsButton>(
+							container,
+							rpl::single(label),
+							st::settingsButtonNoIcon));
+					btn->setClickedCallback([=] {
+						if (const auto c = weakController.get()) {
+							c->showPeerHistory(
+								PeerId(bm.peerId),
+								Window::SectionShow::Way::Forward,
+								MsgId(bm.msgId));
+						}
+						if (const auto b = weakBox.get()) {
+							b->closeBox();
+						}
+					});
+				}
+				Ui::AddSkip(container, 6);
+			}
+			box->addLeftButton(
+				rpl::single(isRu ? u"Очистить все"_q : u"Clear All"_q),
+				[=] {
+					ClearBookmarks(acc);
+					if (const auto c = weakController.get()) {
+						c->showToast(isRu ? u"Закладки очищены"_q : u"Bookmarks cleared"_q);
+					}
+					if (const auto b = weakBox.get()) {
+						b->closeBox();
+					}
+				});
+		}
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setWidth(st::boxWideWidth);
@@ -1420,6 +1655,17 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		Ui::AddDivider(container);
 		Ui::AddSkip(container, 16);
 		AddDeletedReplyQuoteSettings(container, controller);
+		Ui::AddSkip(container, 12);
+		Ui::AddDivider(container);
+		Ui::AddSkip(container, 12);
+		const auto bmBtn = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(u"Local Message Bookmarks (%1)"_q.arg(BookmarksCount(controller->session().userId().bare))),
+				st::settingsButtonNoIcon));
+		bmBtn->setClickedCallback([=] {
+			ShowBookmarksBox(controller);
+		});
 
 		box->addButton(tr::lng_close(), [=] {
 			box->closeBox();

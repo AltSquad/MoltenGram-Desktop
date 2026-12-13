@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_actions.h"
 
 #include "exd/exd_config.h"
+#include "exd/molten_profile_metadata.h"
 #include "exd/molten_qr.h"
 #include "exd/exd_streamer.h"
 #include "exd/exd_plugins.h"
@@ -368,6 +369,10 @@ base::options::toggle ShowChannelJoinedBelowAbout({
 			value.append(Link(Italic(PeerIdText(peer)), kPeerIdLinkIndex));
 			if (const auto dc = PeerDcId(peer)) {
 				value.append(Italic(u" · DC "_q + QString::number(dc)));
+			}
+			if (const auto regDate = Exd::MoltenProfile::FormatRegistrationDate(peer);
+				!regDate.isEmpty()) {
+				value.append(Italic(u" · "_q + regDate));
 			}
 		}
 		if (ShowChannelJoinedBelowAbout.value()) {

@@ -9,11 +9,15 @@
 #include "data/stickers/data_custom_emoji.h"
 #include "exd/exd_config.h"
 #include "exd/molten_bot_sync.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_config.h"
 #include "ui/chat/chat_style.h"
 
+#include <QtCore/QDateTime>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QTimeZone>
+#include <array>
 #include <algorithm>
 #include <limits>
 #include <vector>
@@ -1213,6 +1217,144 @@ void ResyncSelfMetadata(
 	const auto self = session->user();
 	const auto currentMeta = LoadSelfMetadata(self);
 	SaveSelfMetadata(session, currentMeta, std::move(callback));
+}
+
+
+namespace {
+
+struct IdDateAnchor {
+	uint64 id;
+	int64 ts;
+};
+
+constexpr std::array<IdDateAnchor, 139> kIdDateAnchors = {{
+	{1000000ULL, 1380326400LL}, {2768409ULL, 1383264000LL}, {7679610ULL, 1388448000LL},
+	{11538514ULL, 1391212000LL}, {15835244ULL, 1392940000LL}, {23646077ULL, 1393459000LL},
+	{38015510ULL, 1393632000LL}, {44634663ULL, 1399334000LL}, {46145305ULL, 1400198000LL},
+	{54845238ULL, 1411257000LL}, {63263518ULL, 1414454000LL}, {101260938ULL, 1425600000LL},
+	{101323197ULL, 1426204000LL}, {103151531ULL, 1433073500LL}, {109393468ULL, 1434326000LL},
+	{111220210ULL, 1434326000LL}, {112594714ULL, 1438387000LL}, {116812045ULL, 1438387000LL},
+	{122600695ULL, 1438387000LL}, {124872445ULL, 1439856000LL}, {125828524ULL, 1442663500LL},
+	{130029930ULL, 1442663500LL}, {133909606ULL, 1444176000LL}, {143445125ULL, 1448928000LL},
+	{148670295ULL, 1450799667LL}, {152079341ULL, 1450799667LL}, {157242073ULL, 1450799667LL},
+	{171295414ULL, 1457481000LL}, {181783990ULL, 1460246000LL}, {222021233ULL, 1465344000LL},
+	{225034354ULL, 1466208000LL}, {278941742ULL, 1473465000LL}, {285253072ULL, 1476835000LL},
+	{294851037ULL, 1479600000LL}, {297621225ULL, 1481846000LL}, {328594461ULL, 1482969000LL},
+	{337808429ULL, 1487707000LL}, {341546272ULL, 1487782000LL}, {352940995ULL, 1487894000LL},
+	{369669043ULL, 1490918000LL}, {400169472ULL, 1501459000LL}, {616816630ULL, 1529625600LL},
+	{681896077ULL, 1532821500LL}, {727572658ULL, 1542540300LL}, {796147074ULL, 1542540300LL},
+	{925078064ULL, 1563290000LL}, {928636984ULL, 1581513420LL}, {1054883348ULL, 1583034030LL},
+	{1057704545ULL, 1583034030LL}, {1145856008ULL, 1586342040LL}, {1227964864ULL, 1596127860LL},
+	{1382531194ULL, 1600188120LL}, {1658586909ULL, 1613148540LL}, {1660971491ULL, 1613329440LL},
+	{1692464211ULL, 1615402500LL}, {1719536397ULL, 1619019560LL}, {1721844091ULL, 1619019560LL},
+	{1772991138ULL, 1619019560LL}, {1807942741ULL, 1623780150LL}, {1893429550ULL, 1623780150LL},
+	{1972424006ULL, 1631669400LL}, {1974255900ULL, 1632660767LL}, {2030606431ULL, 1632660767LL},
+	{2041327411ULL, 1632660767LL}, {2078711279ULL, 1634321820LL}, {2104178931ULL, 1637190140LL},
+	{2120496865ULL, 1637190140LL}, {2123596685ULL, 1637190140LL}, {2138472342ULL, 1637590800LL},
+	{5162494923ULL, 1650607080LL}, {5186883095ULL, 1650607080LL}, {5304951856ULL, 1652057620LL},
+	{5317829834ULL, 1652057620LL}, {5336336790ULL, 1652057620LL}, {5362593868ULL, 1652057620LL},
+	{5387234031ULL, 1655076250LL}, {5396587273ULL, 1655076250LL}, {5409444610ULL, 1659025020LL},
+	{5416026704ULL, 1659414306LL}, {5465223076ULL, 1659414306LL}, {5480654757ULL, 1659414306LL},
+	{5499934702ULL, 1659414306LL}, {5513192189ULL, 1659414306LL}, {5522237606ULL, 1659414306LL},
+	{5537251684ULL, 1659414306LL}, {5559167331ULL, 1659414306LL}, {5568348673ULL, 1659414306LL},
+	{5591759222ULL, 1659414306LL}, {5608562550ULL, 1662451545LL}, {5614111200ULL, 1662451545LL},
+	{5666819340ULL, 1662451545LL}, {5684254605ULL, 1662451545LL}, {5707112959ULL, 1662451545LL},
+	{5756095415ULL, 1662451545LL}, {5772670706ULL, 1662451545LL}, {5778063231ULL, 1667477640LL},
+	{5802242180ULL, 1671821040LL}, {5853442730ULL, 1673021900LL}, {5859878513ULL, 1673021900LL},
+	{5885964106ULL, 1673021900LL}, {5982648124ULL, 1681238250LL}, {6020888206ULL, 1681238250LL},
+	{6032606998ULL, 1681598495LL}, {6057123350ULL, 1681598495LL}, {6058560984ULL, 1684923600LL},
+	{6101607245ULL, 1684923600LL}, {6108011341ULL, 1684923600LL}, {6132325730ULL, 1689434580LL},
+	{6182056052ULL, 1689434580LL}, {6279839148ULL, 1689434580LL}, {6306077724ULL, 1690464840LL},
+	{6321562426ULL, 1690464840LL}, {6364973680ULL, 1692604515LL}, {6386727079ULL, 1692604515LL},
+	{6429580803ULL, 1692604515LL}, {6527226055ULL, 1692604515LL}, {6813121418ULL, 1698489600LL},
+	{6865576492ULL, 1699052400LL}, {6925870357ULL, 1701192327LL}, {7000000000ULL, 1711889200LL},
+	{7100000000ULL, 1720224000LL}, {7229898489ULL, 1723075200LL}, {7423300000ULL, 1723716000LL},
+	{7444300000ULL, 1723975200LL}, {7469400000ULL, 1725098400LL}, {7469700000ULL, 1726221600LL},
+	{7533900000ULL, 1726480800LL}, {7600158321ULL, 1731225600LL}, {7657400000ULL, 1731841200LL},
+	{7683400000ULL, 1732446000LL}, {7939700000ULL, 1732791600LL}, {7958700000ULL, 1735642800LL},
+	{8060910775ULL, 1736294400LL}, {8085100000ULL, 1738494000LL}, {8102800000ULL, 1739012400LL},
+	{8174700000ULL, 1740567600LL}, {8178600000ULL, 1740999600LL}, {8454563873ULL, 1760304000LL},
+	{8461412540ULL, 1760304000LL},
+}};
+
+[[nodiscard]] QString FormatMonthYear(int month, int year, bool isRu) {
+	static constexpr const char *kMonthsEn[12] = {
+		"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+		"Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+	};
+	static constexpr const char *kMonthsRu[12] = {
+		"\xD1\x8F\xD0\xBD\xD0\xB2.", "\xD1\x84\xD0\xB5\xD0\xB2\xD1\x80.",
+		"\xD0\xBC\xD0\xB0\xD1\x80.", "\xD0\xB0\xD0\xBF\xD1\x80.",
+		"\xD0\xBC\xD0\xB0\xD0\xB9", "\xD0\xB8\xD1\x8E\xD0\xBD.",
+		"\xD0\xB8\xD1\x8E\xD0\xBB.", "\xD0\xB0\xD0\xB2\xD0\xB3.",
+		"\xD1\x81\xD0\xB5\xD0\xBD\xD1\x82.", "\xD0\xBE\xD0\xBA\xD1\x82.",
+		"\xD0\xBD\xD0\xBE\xD1\x8F\xD0\xB1.", "\xD0\xB4\xD0\xB5\xD0\xBA.",
+	};
+	if (month < 1 || month > 12 || year <= 0) {
+		return QString();
+	}
+	const auto name = isRu
+		? QString::fromUtf8(kMonthsRu[month - 1])
+		: QString::fromLatin1(kMonthsEn[month - 1]);
+	return name + u" "_q + QString::number(year);
+}
+
+[[nodiscard]] QString FormatEpochMonthYear(int64 ts, bool isRu) {
+	const auto dt = QDateTime::fromSecsSinceEpoch(ts, QTimeZone::utc());
+	if (!dt.isValid()) {
+		return QString();
+	}
+	return FormatMonthYear(dt.date().month(), dt.date().year(), isRu);
+}
+
+} // namespace
+
+bool ShowRegistrationDateEnabled() {
+	return Exd::Bool(u"show_reg_date"_q);
+}
+
+QString EstimateRegistrationDateByUserId(uint64 userId, bool isRu) {
+	if (userId == 0) {
+		return QString();
+	}
+	if (userId <= kIdDateAnchors.front().id) {
+		return u"< "_q + FormatEpochMonthYear(kIdDateAnchors.front().ts, isRu);
+	}
+	if (userId >= kIdDateAnchors.back().id) {
+		return u"> "_q + FormatEpochMonthYear(kIdDateAnchors.back().ts, isRu);
+	}
+	const auto it = std::lower_bound(
+		kIdDateAnchors.begin(),
+		kIdDateAnchors.end(),
+		userId,
+		[](const IdDateAnchor &a, uint64 id) { return a.id < id; });
+	if (it == kIdDateAnchors.end()) {
+		return u"> "_q + FormatEpochMonthYear(kIdDateAnchors.back().ts, isRu);
+	}
+	if (it->id == userId || it == kIdDateAnchors.begin()) {
+		return u"~"_q + FormatEpochMonthYear(it->ts, isRu);
+	}
+	const auto prev = std::prev(it);
+	const auto idSpan = double(it->id - prev->id);
+	const auto ratio = (idSpan > 0.0)
+		? (double(userId - prev->id) / idSpan)
+		: 0.0;
+	const auto estTs = prev->ts + int64(double(it->ts - prev->ts) * ratio);
+	return u"~"_q + FormatEpochMonthYear(estTs, isRu);
+}
+
+QString FormatRegistrationDate(not_null<PeerData*> peer) {
+	if (!ShowRegistrationDateEnabled() || !peer->isUser()) {
+		return QString();
+	}
+	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	const auto exactMonth = peer->registrationMonth();
+	const auto exactYear = peer->registrationYear();
+	if (exactMonth >= 1 && exactMonth <= 12 && exactYear >= 2013) {
+		return FormatMonthYear(exactMonth, exactYear, isRu);
+	}
+	const auto userId = peerToUser(peer->id).bare;
+	return EstimateRegistrationDateByUserId(userId, isRu);
 }
 
 } // namespace Exd::MoltenProfile

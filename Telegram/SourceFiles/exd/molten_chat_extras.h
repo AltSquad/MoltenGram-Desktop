@@ -202,6 +202,25 @@ bool ResolveDeletedReplyState(
 void ClearRetainedQuotes(uint64 accountId = 0);
 [[nodiscard]] size_t RetainedQuotesCount(uint64 accountId = 0);
 
+
+// --- Local Message Bookmarks ---
+struct MessageBookmark {
+	uint64 peerId = 0;
+	int64 msgId = 0;
+	QString chatTitle;
+	QString authorName;
+	QString snippet;
+	int64 savedAt = 0;
+};
+
+[[nodiscard]] bool IsBookmarked(FullMsgId id, uint64 accountId = 0);
+bool ToggleBookmark(not_null<const HistoryItem*> item);
+void RemoveBookmark(FullMsgId id, uint64 accountId = 0);
+[[nodiscard]] std::vector<MessageBookmark> AllBookmarks(uint64 accountId = 0);
+[[nodiscard]] size_t BookmarksCount(uint64 accountId = 0);
+void ClearBookmarks(uint64 accountId = 0);
+void ShowBookmarksBox(not_null<Window::SessionController*> controller);
+
 // --- Settings UI ---
 void ShowSettingsBox(not_null<Window::SessionController*> controller);
 void SetupSettings(
