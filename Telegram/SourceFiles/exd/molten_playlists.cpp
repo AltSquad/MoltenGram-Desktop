@@ -1,6 +1,7 @@
 #include "exd/molten_playlists.h"
 
 #include "base/random.h"
+#include "base/weak_ptr.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/file_location.h"
@@ -12,6 +13,7 @@
 #include "data/data_session.h"
 #include "exd/exd_md3.h"
 #include "history/history_item.h"
+#include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "media/media_common.h"
@@ -22,6 +24,7 @@
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
+#include "ui/abstract_button.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/layers/generic_box.h"
 #include "ui/vertical_list.h"

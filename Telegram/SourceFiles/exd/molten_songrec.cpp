@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_config.h"
 #include "exd/exd_md3.h"
 #include "ffmpeg/ffmpeg_utility.h"
+#include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "media/audio/media_audio_capture.h"
 #include "media/player/media_player_instance.h"
@@ -1676,7 +1677,7 @@ void Service::showSettingsBox(not_null<Window::SessionController*> controller) {
 			});
 
 		engineWrap->toggle(*enabledState, anim::type::instant);
-		enabledToggle->toggledValue(
+		enabledToggle->toggledChanges(
 		) | rpl::on_next([=](bool checked) {
 			*enabledState = checked;
 			engineWrap->toggle(checked, anim::type::normal);

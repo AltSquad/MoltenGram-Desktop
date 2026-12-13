@@ -4,6 +4,7 @@
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "base/timer.h"
+#include "base/weak_ptr.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/data_document.h"
@@ -270,7 +271,7 @@ constexpr auto kMaxCoverBytes = qint64(8 * 1024 * 1024);
 			continue;
 		}
 		double secs = 0.0;
-		const auto parts = begin.split(':');
+		const auto parts = begin.split(QLatin1Char(':'));
 		if (parts.size() == 3) {
 			secs = parts[0].toDouble() * 3600.0
 				+ parts[1].toDouble() * 60.0
@@ -279,7 +280,7 @@ constexpr auto kMaxCoverBytes = qint64(8 * 1024 * 1024);
 			secs = parts[0].toDouble() * 60.0 + parts[1].toDouble();
 		} else {
 			auto cleaned = begin;
-			cleaned.remove('s', Qt::CaseInsensitive);
+			cleaned.remove(QLatin1Char('s'), Qt::CaseInsensitive);
 			secs = cleaned.toDouble();
 		}
 		const auto mins = int(secs / 60.0);

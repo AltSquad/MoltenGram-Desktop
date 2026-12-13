@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "exd/molten_nowplaying.h"
 
+#include "base/weak_ptr.h"
 #include "core/application.h"
 #include "main/main_domain.h"
 #include "data/data_document.h"
@@ -17,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "exd/exd_config.h"
 #include "exd/exd_md3.h"
+#include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
@@ -813,7 +815,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				style::ConvertScale(4)));
 
 		broadcastWrap->toggle(*enabledState, anim::type::instant);
-		enabledToggle->toggledValue(
+		enabledToggle->toggledChanges(
 		) | rpl::on_next([=](bool checked) {
 			*enabledState = checked;
 			broadcastWrap->toggle(checked, anim::type::normal);

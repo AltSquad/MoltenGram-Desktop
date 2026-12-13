@@ -79,8 +79,8 @@ constexpr int kPbkdf2Iters = 100000;
 	if (CompanionFiles().contains(key)) {
 		return true;
 	}
-	const auto slash = key.indexOf(u'/'_q);
-	if (slash <= 0 || key.indexOf(u'/'_q, slash + 1) >= 0) {
+	const auto slash = key.indexOf(QLatin1Char('/'));
+	if (slash <= 0 || key.indexOf(QLatin1Char('/'), slash + 1) >= 0) {
 		return false;
 	}
 	const auto dirName = key.left(slash);
@@ -89,7 +89,7 @@ constexpr int kPbkdf2Iters = 100000;
 		return false;
 	}
 	if (fileName.isEmpty()
-		|| fileName.contains(u'\\'_q)
+		|| fileName.contains(QLatin1Char('\\'))
 		|| fileName.contains(u".."_q)
 		|| !fileName.endsWith(u".json"_q)) {
 		return false;

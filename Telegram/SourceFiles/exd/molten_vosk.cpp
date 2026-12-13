@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 #include "exd/exd_config.h"
 #include "ffmpeg/ffmpeg_utility.h"
+#include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
@@ -128,9 +129,9 @@ struct DownloadState {
 		return true;
 	}
 	auto escapedZip = zipPath;
-	escapedZip.replace(u'\'', u"''"_q);
+	escapedZip.replace(QLatin1Char('\''), u"''"_q);
 	auto escapedDest = destDir;
-	escapedDest.replace(u'\'', u"''"_q);
+	escapedDest.replace(QLatin1Char('\''), u"''"_q);
 	const auto psCmd = u"Expand-Archive -LiteralPath '%1' -DestinationPath '%2' -Force"_q
 		.arg(escapedZip, escapedDest);
 	return RunExtractor(
@@ -169,7 +170,7 @@ void StartModelDownload(
 		}
 		return;
 	}
-	const auto zipPath = modelsDir + u'/' + model.id + u".zip.part"_q;
+	const auto zipPath = modelsDir + u"/"_q + model.id + u".zip.part"_q;
 	QFile::remove(zipPath);
 	auto outFile = std::make_shared<QFile>(zipPath);
 	if (!outFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -270,7 +271,7 @@ void StartModelDownload(
 			crl::async([zipPath, modelsDir, modelId, onStateChanged, onFinished] {
 				const auto extracted = ExtractZipArchive(zipPath, modelsDir);
 				QFile::remove(zipPath);
-				const auto ok = extracted && QDir(modelsDir + u'/' + modelId).exists();
+				const auto ok = extracted && QDir(modelsDir + u"/"_q + modelId).exists();
 				crl::on_main([ok, modelId, onStateChanged, onFinished] {
 					auto &s = ActiveDownload();
 					s.modelId.clear();
@@ -612,7 +613,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 						status = isRu
 							? u"\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430... \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043E\u0442\u043C\u0435\u043D\u044B"_q
 							: u"Downloading... Click to cancel"_q;
-						badge = QString::number(std::max(0, dl.percent)) + u'%' ;
+						badge = QString::number(std::max(0, dl.percent)) + u"%"_q;
 					}
 				} else if (m.installed) {
 					status = isRu ? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430"_q : u"Installed"_q;
