@@ -1307,7 +1307,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				Config::Instance().setBool(u"glass_enabled"_q, true);
 			}
 			Config::Instance().setBool(u"glass_messages"_q, value);
-			RepaintAllTopLevel();
+			Exd::Md3::RepaintAll();
 		}, enableBtn->lifetime());
 
 		const auto strokeBtn = toggleCard->add(
@@ -1320,7 +1320,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		strokeBtn->toggleOn(rpl::single(StrokeEnabled()));
 		strokeBtn->toggledChanges() | rpl::on_next([](bool value) {
 			Config::Instance().setBool(u"glass_messages_stroke"_q, value);
-			RepaintAllTopLevel();
+			Exd::Md3::RepaintAll();
 		}, strokeBtn->lifetime());
 
 		Ui::AddSkip(container);
@@ -1346,7 +1346,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				opacityLabel->setText(
 					opacityPrefix + QString::number(value) + u"%"_q);
 				Config::Instance().setInt(u"glass_messages_opacity"_q, value);
-				RepaintAllTopLevel();
+				Exd::Md3::RepaintAll();
 			});
 
 		Ui::AddSkip(container);
