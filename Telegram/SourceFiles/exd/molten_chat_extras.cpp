@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_types.h"
 #include "data/data_user.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
@@ -1571,7 +1572,7 @@ void ShowBookmarksBox(not_null<Window::SessionController*> controller) {
 	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 	const auto acc = controller->session().userId().bare;
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(st::boxWideWidth);
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"Локальные закладки"_q
 			: u"Local Message Bookmarks"_q));
@@ -1582,16 +1583,16 @@ void ShowBookmarksBox(not_null<Window::SessionController*> controller) {
 		const auto weakController = base::make_weak(controller);
 		const auto list = AllBookmarks(acc);
 		if (list.empty()) {
-			container->add(
+			const auto card = Exd::Md3::AddCard(container, 12);
+			card->add(
 				object_ptr<Ui::FlatLabel>(
-					container,
+					card,
 					rpl::single(isRu
 						? u"Закладок пока нет. Добавьте сообщение через контекстное меню."_q
 						: u"No bookmarks yet. Right-click any message to bookmark it locally."_q),
 					st::boxDividerLabel),
-				st::boxRowPadding);
+				QMargins(16, 4, 16, 4));
 		} else {
-			// Group by chatTitle preserving recency order
 			std::map<uint64, std::vector<MessageBookmark>> grouped;
 			std::vector<uint64> peerOrder;
 			for (const auto &bm : list) {
@@ -1605,27 +1606,25 @@ void ShowBookmarksBox(not_null<Window::SessionController*> controller) {
 				const auto title = group.front().chatTitle.isEmpty()
 					? u"Chat %1"_q.arg(peerRaw)
 					: group.front().chatTitle;
-				Ui::AddSubsectionTitle(container, rpl::single(title));
+				Exd::Md3::AddSectionLabel(container, title);
+				const auto card = Exd::Md3::AddCard(container);
 				for (const auto &bm : group) {
-					const auto label = bm.authorName + u": "_q + bm.snippet;
-					const auto btn = container->add(
-						object_ptr<Ui::SettingsButton>(
-							container,
-							rpl::single(label),
-							st::settingsButtonNoIcon));
-					btn->setClickedCallback([=] {
-						if (const auto c = weakController.get()) {
-							c->showPeerHistory(
-								PeerId(bm.peerId),
-								Window::SectionShow::Way::Forward,
-								MsgId(bm.msgId));
-						}
-						if (const auto b = weakBox.get()) {
-							b->closeBox();
-						}
-					});
+					Exd::Md3::AddCardRow(
+						card,
+						bm.authorName.isEmpty() ? title : bm.authorName,
+						bm.snippet,
+						[=] {
+							if (const auto c = weakController.get()) {
+								c->showPeerHistory(
+									PeerId(bm.peerId),
+									Window::SectionShow::Way::Forward,
+									MsgId(bm.msgId));
+							}
+							if (const auto b = weakBox.get()) {
+								b->closeBox();
+							}
+						});
 				}
-				Ui::AddSkip(container, 6);
 			}
 			box->addLeftButton(
 				rpl::single(isRu ? u"Очистить все"_q : u"Clear All"_q),
@@ -1642,7 +1641,6 @@ void ShowBookmarksBox(not_null<Window::SessionController*> controller) {
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
-
 
 namespace {
 
@@ -1820,34 +1818,39 @@ void ShowLocalNamesManagerBox(not_null<Window::SessionController*> controller) {
 	const auto acc = controller->session().userId().bare;
 	EnsureLocalNamesLoaded(acc);
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(st::boxWideWidth);
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu ? u"Локальные имена (алиасы)"_q : u"Local Names (Aliases)"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto container = box->verticalLayout();
 		const auto &names = GetLocalNamesStore().names;
 		if (names.empty()) {
-			container->add(
+			const auto card = Exd::Md3::AddCard(container, 12);
+			card->add(
 				object_ptr<Ui::FlatLabel>(
-					container,
+					card,
 					rpl::single(isRu
 						? u"Локальных имён пока нет. Задайте алиас через контекстное меню чата."_q
 						: u"No local aliases yet. Right-click a chat to assign a local name."_q),
 					st::boxDividerLabel),
-				st::boxRowPadding);
+				QMargins(16, 4, 16, 4));
 		} else {
+			Exd::Md3::AddSectionLabel(
+				container,
+				isRu ? u"Нажмите на строку, чтобы сбросить алиас"_q : u"Click a row to reset alias"_q);
+			const auto card = Exd::Md3::AddCard(container);
 			for (const auto &[peerRaw, alias] : names) {
 				const auto peer = controller->session().data().peerLoaded(PeerId(peerRaw));
-				const auto label = (peer ? (peer->name() + u" -> "_q) : (u"ID %1 -> "_q.arg(peerRaw))) + alias;
-				const auto btn = container->add(
-					object_ptr<Ui::SettingsButton>(
-						container,
-						rpl::single(label),
-						st::settingsButtonNoIcon));
-				btn->setClickedCallback([=] {
-					ClearLocalName(peerRaw, acc);
-					controller->showToast(isRu ? u"Алиас удалён"_q : u"Alias removed"_q);
-					box->closeBox();
-				});
+				const auto orig = peer ? peer->name() : u"ID %1"_q.arg(peerRaw);
+				Exd::Md3::AddCardRow(
+					card,
+					alias,
+					orig,
+					[=] {
+						ClearLocalName(peerRaw, acc);
+						controller->showToast(isRu ? u"Алиас удалён"_q : u"Alias removed"_q);
+						box->closeBox();
+					},
+					isRu ? u"Сбросить"_q : u"Reset"_q);
 			}
 		}
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
@@ -1908,50 +1911,54 @@ void ShowRegexFiltersBox(not_null<Window::SessionController*> controller) {
 	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 	const auto acc = controller->session().userId().bare;
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(st::boxWideWidth);
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu ? u"Regex-фильтры сообщений"_q : u"Regex Message Filters"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto container = box->verticalLayout();
 
-		const auto patternField = container->add(
+		Exd::Md3::AddSectionLabel(container, isRu ? u"Новое правило"_q : u"New Rule"_q);
+		const auto addCard = Exd::Md3::AddCard(container, 8);
+		const auto patternField = addCard->add(
 			object_ptr<Ui::InputField>(
-				container,
+				addCard,
 				st::defaultInputField,
-				rpl::single(isRu ? u"Регулярное выражение (напр. \bspam\b)"_q : u"Regular expression (e.g. \bspam\b)"_q)),
-			st::boxRowPadding);
-
-		const auto addBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(isRu ? u"Добавить глобальный фильтр"_q : u"Add Global Regex Filter"_q),
-				st::settingsButtonNoIcon));
-		addBtn->setClickedCallback([=] {
-			if (AddRegexFilter(patternField->getLastText(), 0, acc)) {
-				controller->showToast(isRu ? u"Фильтр добавлен"_q : u"Regex filter added"_q);
-				box->closeBox();
-				ShowRegexFiltersBox(controller);
-			} else {
-				controller->showToast(isRu ? u"Некорректное регулярное выражение"_q : u"Invalid regular expression"_q);
-			}
-		});
-
-		Ui::AddSkip(container, 12);
-		const auto rules = AllRegexFilters(acc);
-		if (!rules.empty()) {
-			Ui::AddSubsectionTitle(container, rpl::single(isRu ? u"Активные правила (нажмите для удаления)"_q : u"Active Rules (click to remove)"_q));
-			for (int i = 0; i < int(rules.size()); ++i) {
-				const auto &r = rules[i];
-				const auto scope = (r.peerId == 0) ? u"[Global] "_q : u"[Chat %1] "_q.arg(r.peerId);
-				const auto rowBtn = container->add(
-					object_ptr<Ui::SettingsButton>(
-						container,
-						rpl::single(scope + r.pattern),
-						st::settingsButtonNoIcon));
-				rowBtn->setClickedCallback([=] {
-					RemoveRegexFilter(i, acc);
+				rpl::single(isRu ? u"Регулярное выражение (напр. \\bspam\\b)"_q : u"Regular expression (e.g. \\bspam\\b)"_q)),
+			QMargins(16, 4, 16, 8));
+		Exd::Md3::AddCardRow(
+			addCard,
+			isRu ? u"Добавить глобальный фильтр"_q : u"Add Global Regex Filter"_q,
+			isRu ? u"Скрывать подходящие сообщения во всех чатах"_q : u"Hide matching messages in all chats"_q,
+			[=] {
+				if (AddRegexFilter(patternField->getLastText(), 0, acc)) {
+					controller->showToast(isRu ? u"Фильтр добавлен"_q : u"Regex filter added"_q);
 					box->closeBox();
 					ShowRegexFiltersBox(controller);
-				});
+				} else {
+					controller->showToast(isRu ? u"Некорректное регулярное выражение"_q : u"Invalid regular expression"_q);
+				}
+			});
+
+		const auto rules = AllRegexFilters(acc);
+		if (!rules.empty()) {
+			Exd::Md3::AddSectionLabel(
+				container,
+				isRu ? u"Активные правила (нажмите для удаления)"_q : u"Active Rules (click to remove)"_q);
+			const auto listCard = Exd::Md3::AddCard(container);
+			for (int i = 0; i < int(rules.size()); ++i) {
+				const auto &r = rules[i];
+				const auto scope = (r.peerId == 0)
+					? (isRu ? u"Глобальный"_q : u"Global"_q)
+					: (isRu ? u"Чат %1"_q.arg(r.peerId) : u"Chat %1"_q.arg(r.peerId));
+				Exd::Md3::AddCardRow(
+					listCard,
+					r.pattern,
+					scope,
+					[=] {
+						RemoveRegexFilter(i, acc);
+						box->closeBox();
+						ShowRegexFiltersBox(controller);
+					},
+					isRu ? u"Удалить"_q : u"Remove"_q);
 			}
 		}
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });

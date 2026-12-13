@@ -377,9 +377,7 @@ bool IsKpmSigned(const QString &path) {
 }
 
 std::vector<Source> Sources() {
-	auto result = std::vector<Source>{
-		{ .id = 3914431400ULL, .username = u"exDesktopPlugins"_q },
-	};
+	auto result = std::vector<Source>{};
 	if (const auto remote = Exd::TrustedSources()) {
 		for (const auto &source : *remote) {
 			const auto exists = ranges::contains(

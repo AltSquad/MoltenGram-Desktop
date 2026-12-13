@@ -1373,7 +1373,7 @@ void PaintLiquidGlass(
 	auto path = QPainterPath();
 	path.addRoundedRect(rect, clampedRadius, clampedRadius);
 
-	if (style.shadow > 0) {
+	if (style.shadow > 0 && clampedRadius > 0.5) {
 		const auto shadowK = style.shadow / 100.;
 		for (auto i = 3; i >= 1; --i) {
 			const auto spread = i * 2.2;

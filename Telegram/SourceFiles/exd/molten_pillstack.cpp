@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/molten_pillstack.h"
 
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/core_settings_proxy.h"
@@ -710,7 +711,9 @@ void PaintPillIcon(QPainter &p, PillType type, const QRect &r, const QColor &fg)
 		p.setPen(QPen(coinColor, 1.2));
 		p.setBrush(QColor(coinColor.red(), coinColor.green(), coinColor.blue(), 60));
 		p.drawEllipse(QPointF(cx, cy), 4.8, 4.8);
-		p.setFont(QFont(u"Arial"_q, 7, QFont::Bold));
+		auto badgeFont = st::semiboldFont->f;
+		badgeFont.setPointSizeF(7.0);
+		p.setFont(badgeFont);
 		p.setPen(coinColor);
 		p.drawText(QRectF(cx - 4, cy - 4, 8, 8), Qt::AlignCenter, u"$"_q);
 		break;
@@ -757,17 +760,20 @@ void PaintPillIcon(QPainter &p, PillType type, const QRect &r, const QColor &fg)
 			: (type == PillType::Usd)
 			? u"$"_q
 			: u"€"_q;
+		const auto lightTheme = (fg.lightness() < 128);
 		const auto coinColor = (type == PillType::Btc)
-			? QColor(247, 147, 26)
+			? (lightTheme ? QColor(196, 108, 0) : QColor(247, 147, 26))
 			: (type == PillType::Eth)
-			? QColor(98, 126, 234)
+			? (lightTheme ? QColor(65, 88, 196) : QColor(122, 148, 245))
 			: (type == PillType::Usd)
-			? QColor(56, 161, 105)
-			: QColor(59, 130, 246);
+			? (lightTheme ? QColor(34, 134, 78) : QColor(72, 187, 120))
+			: (lightTheme ? QColor(37, 99, 210) : QColor(96, 165, 250));
 		p.setPen(QPen(coinColor, 1.2));
 		p.setBrush(QColor(coinColor.red(), coinColor.green(), coinColor.blue(), 55));
 		p.drawEllipse(QPointF(cx, cy), 4.8, 4.8);
-		p.setFont(QFont(u"Arial"_q, 7, QFont::Bold));
+		auto badgeFont = st::semiboldFont->f;
+		badgeFont.setPointSizeF(7.0);
+		p.setFont(badgeFont);
 		p.setPen(coinColor);
 		p.drawText(QRectF(cx - 4, cy - 4, 8, 8), Qt::AlignCenter, sym);
 		break;
@@ -2136,121 +2142,124 @@ void RefreshCustomPills(bool force) {
 void ShowCustomPillsBox(not_null<Window::SessionController*> controller) {
 	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(st::boxWideWidth);
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu ? u"Конструктор кастомных пиллов"_q : u"Custom Pills Builder"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto container = box->verticalLayout();
 
-		const auto labelField = container->add(
-			object_ptr<Ui::InputField>(container, st::defaultInputField, rpl::single(isRu ? u"Название (напр. TON)"_q : u"Label (e.g. TON)"_q)),
-			st::boxRowPadding);
-		const auto urlField = container->add(
-			object_ptr<Ui::InputField>(container, st::defaultInputField, rpl::single(u"HTTP(S) JSON URL"_q)),
-			st::boxRowPadding);
-		const auto pathField = container->add(
-			object_ptr<Ui::InputField>(container, st::defaultInputField, rpl::single(u"JSONPath (e.g. data.price or items[0].val)"_q)),
-			st::boxRowPadding);
-		const auto fmtField = container->add(
-			object_ptr<Ui::InputField>(container, st::defaultInputField, rpl::single(u"Template ({label}: {v})"_q), u"{label}: {v}"_q),
-			st::boxRowPadding);
-		const auto colorField = container->add(
-			object_ptr<Ui::InputField>(container, st::defaultInputField, rpl::single(u"Accent Hex (#64B5F6)"_q), u"#64B5F6"_q),
-			st::boxRowPadding);
+		Exd::Md3::AddSectionLabel(container, isRu ? u"Новый пилл"_q : u"New Custom Pill"_q);
+		const auto formCard = Exd::Md3::AddCard(container, 8);
+		const auto fieldMargins = QMargins(16, 2, 16, 6);
+		const auto labelField = formCard->add(
+			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(isRu ? u"Название (напр. TON)"_q : u"Label (e.g. TON)"_q)),
+			fieldMargins);
+		const auto urlField = formCard->add(
+			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(u"HTTP(S) JSON URL"_q)),
+			fieldMargins);
+		const auto pathField = formCard->add(
+			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(u"JSONPath (e.g. data.price or items[0].val)"_q)),
+			fieldMargins);
+		const auto fmtField = formCard->add(
+			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(u"Template ({label}: {v})"_q), u"{label}: {v}"_q),
+			fieldMargins);
+		const auto colorField = formCard->add(
+			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(u"Accent Hex (#64B5F6)"_q), u"#64B5F6"_q),
+			fieldMargins);
 
-		const auto addBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(isRu ? u"Добавить кастомный пилл"_q : u"Add Custom Pill"_q),
-				st::settingsButtonNoIcon));
-		addBtn->setClickedCallback([=] {
-			const auto url = urlField->getLastText().trimmed();
-			const auto label = labelField->getLastText().trimmed();
-			if (url.isEmpty() || label.isEmpty()) {
-				controller->showToast(isRu ? u"Укажите название и URL"_q : u"Enter both label and URL"_q);
-				return;
-			}
-			auto list = CustomPills();
-			CustomPillDef d;
-			d.id = u"custom_%1"_q.arg(QDateTime::currentMSecsSinceEpoch());
-			d.label = label;
-			d.url = url;
-			d.jsonPath = pathField->getLastText().trimmed();
-			d.formatTemplate = fmtField->getLastText().trimmed().isEmpty() ? u"{label}: {v}"_q : fmtField->getLastText().trimmed();
-			d.colorHex = colorField->getLastText().trimmed().isEmpty() ? u"#64B5F6"_q : colorField->getLastText().trimmed();
-			list.push_back(std::move(d));
-			SaveCustomPills(list);
-			RefreshCustomPills(true);
-			box->closeBox();
-			ShowCustomPillsBox(controller);
-		});
-
-		const auto exportBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(isRu ? u"Экспорт JSON в буфер"_q : u"Export Pills JSON to Clipboard"_q),
-				st::settingsButtonNoIcon));
-		exportBtn->setClickedCallback([=] {
-			if (auto cb = QApplication::clipboard()) {
-				cb->setText(QString::fromUtf8(SerializeCustomPillsJson(CustomPills())));
-				controller->showToast(isRu ? u"JSON скопирован"_q : u"Copied JSON to clipboard"_q);
-			}
-		});
-
-		const auto importBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(isRu ? u"Импорт JSON из буфера"_q : u"Import Pills JSON from Clipboard"_q),
-				st::settingsButtonNoIcon));
-		importBtn->setClickedCallback([=] {
-			const auto cb = QApplication::clipboard();
-			const auto doc = cb ? QJsonDocument::fromJson(cb->text().toUtf8()) : QJsonDocument();
-			if (!doc.isArray()) {
-				controller->showToast(isRu ? u"В буфере нет корректного JSON-массива"_q : u"Clipboard does not contain a valid JSON array"_q);
-				return;
-			}
-			std::vector<CustomPillDef> imported;
-			for (const auto &v : doc.array()) {
-				const auto o = v.toObject();
-				CustomPillDef d;
-				d.id = o.value(u"id"_q).toString(u"imp_%1"_q.arg(imported.size()));
-				d.label = o.value(u"label"_q).toString();
-				d.url = o.value(u"url"_q).toString();
-				d.jsonPath = o.value(u"jsonPath"_q).toString();
-				d.formatTemplate = o.value(u"format"_q).toString(u"{label}: {v}"_q);
-				d.colorHex = o.value(u"color"_q).toString(u"#64B5F6"_q);
-				d.refreshSec = std::clamp(o.value(u"refreshSec"_q).toInt(60), 10, 86400);
-				d.enabled = o.value(u"enabled"_q).toBool(true);
-				if (!d.label.isEmpty() && !d.url.isEmpty()) {
-					imported.push_back(std::move(d));
+		Exd::Md3::AddCardRow(
+			formCard,
+			isRu ? u"Добавить кастомный пилл"_q : u"Add Custom Pill"_q,
+			isRu ? u"Сохранить и сразу запросить данные"_q : u"Save and fetch live value"_q,
+			[=] {
+				const auto url = urlField->getLastText().trimmed();
+				const auto label = labelField->getLastText().trimmed();
+				if (url.isEmpty() || label.isEmpty()) {
+					controller->showToast(isRu ? u"Укажите название и URL"_q : u"Enter both label and URL"_q);
+					return;
 				}
-			}
-			SaveCustomPills(imported);
-			RefreshCustomPills(true);
-			controller->showToast(isRu ? u"Импортировано: %1"_q.arg(imported.size()) : u"Imported %1 custom pills"_q.arg(imported.size()));
-			box->closeBox();
-			ShowCustomPillsBox(controller);
-		});
+				auto list = CustomPills();
+				CustomPillDef d;
+				d.id = u"custom_%1"_q.arg(QDateTime::currentMSecsSinceEpoch());
+				d.label = label;
+				d.url = url;
+				d.jsonPath = pathField->getLastText().trimmed();
+				d.formatTemplate = fmtField->getLastText().trimmed().isEmpty() ? u"{label}: {v}"_q : fmtField->getLastText().trimmed();
+				d.colorHex = colorField->getLastText().trimmed().isEmpty() ? u"#64B5F6"_q : colorField->getLastText().trimmed();
+				list.push_back(std::move(d));
+				SaveCustomPills(list);
+				RefreshCustomPills(true);
+				box->closeBox();
+				ShowCustomPillsBox(controller);
+			});
+
+		Exd::Md3::AddSectionLabel(container, isRu ? u"Импорт и экспорт"_q : u"Import & Export"_q);
+		const auto ioCard = Exd::Md3::AddCard(container);
+		Exd::Md3::AddCardRow(
+			ioCard,
+			isRu ? u"Экспорт JSON в буфер"_q : u"Export Pills JSON to Clipboard"_q,
+			isRu ? u"Скопировать список пиллов для обмена"_q : u"Copy pill definitions to share"_q,
+			[=] {
+				if (auto cb = QApplication::clipboard()) {
+					cb->setText(QString::fromUtf8(SerializeCustomPillsJson(CustomPills())));
+					controller->showToast(isRu ? u"JSON скопирован"_q : u"Copied JSON to clipboard"_q);
+				}
+			});
+		Exd::Md3::AddCardRow(
+			ioCard,
+			isRu ? u"Импорт JSON из буфера"_q : u"Import Pills JSON from Clipboard"_q,
+			isRu ? u"Загрузить массив пиллов из буфера обмена"_q : u"Load pill array from clipboard"_q,
+			[=] {
+				const auto cb = QApplication::clipboard();
+				const auto doc = cb ? QJsonDocument::fromJson(cb->text().toUtf8()) : QJsonDocument();
+				if (!doc.isArray()) {
+					controller->showToast(isRu ? u"В буфере нет корректного JSON-массива"_q : u"Clipboard does not contain a valid JSON array"_q);
+					return;
+				}
+				std::vector<CustomPillDef> imported;
+				for (const auto &v : doc.array()) {
+					const auto o = v.toObject();
+					CustomPillDef d;
+					d.id = o.value(u"id"_q).toString(u"imp_%1"_q.arg(imported.size()));
+					d.label = o.value(u"label"_q).toString();
+					d.url = o.value(u"url"_q).toString();
+					d.jsonPath = o.value(u"jsonPath"_q).toString();
+					d.formatTemplate = o.value(u"format"_q).toString(u"{label}: {v}"_q);
+					d.colorHex = o.value(u"color"_q).toString(u"#64B5F6"_q);
+					d.refreshSec = std::clamp(o.value(u"refreshSec"_q).toInt(60), 10, 86400);
+					d.enabled = o.value(u"enabled"_q).toBool(true);
+					if (!d.label.isEmpty() && !d.url.isEmpty()) {
+						imported.push_back(std::move(d));
+					}
+				}
+				SaveCustomPills(imported);
+				RefreshCustomPills(true);
+				controller->showToast(isRu ? u"Импортировано: %1"_q.arg(imported.size()) : u"Imported %1 custom pills"_q.arg(imported.size()));
+				box->closeBox();
+				ShowCustomPillsBox(controller);
+			});
 
 		const auto existing = CustomPills();
 		if (!existing.empty()) {
-			Ui::AddSkip(container, 8);
-			Ui::AddSubsectionTitle(container, rpl::single(isRu ? u"Сохранённые (нажмите для удаления)"_q : u"Saved Custom Pills (click to remove)"_q));
+			Exd::Md3::AddSectionLabel(
+				container,
+				isRu ? u"Сохранённые (нажмите для удаления)"_q : u"Saved Custom Pills (click to remove)"_q);
+			const auto listCard = Exd::Md3::AddCard(container);
 			for (int i = 0; i < int(existing.size()); ++i) {
 				const auto &d = existing[i];
-				const auto row = container->add(
-					object_ptr<Ui::SettingsButton>(
-						container,
-						rpl::single(d.label + u"  |  "_q + d.jsonPath),
-						st::settingsButtonNoIcon));
-				row->setClickedCallback([=] {
-					auto list = CustomPills();
-					if (i >= 0 && i < int(list.size())) {
-						list.erase(list.begin() + i);
-						SaveCustomPills(list);
-					}
-					box->closeBox();
-					ShowCustomPillsBox(controller);
-				});
+				Exd::Md3::AddCardRow(
+					listCard,
+					d.label,
+					d.jsonPath.isEmpty() ? d.url : d.jsonPath,
+					[=] {
+						auto list = CustomPills();
+						if (i >= 0 && i < int(list.size())) {
+							list.erase(list.begin() + i);
+							SaveCustomPills(list);
+						}
+						box->closeBox();
+						ShowCustomPillsBox(controller);
+					},
+					isRu ? u"Удалить"_q : u"Remove"_q);
 			}
 		}
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
@@ -2260,13 +2269,18 @@ void ShowCustomPillsBox(not_null<Window::SessionController*> controller) {
 void ShowDcStatusBox(not_null<Window::SessionController*> controller) {
 	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(st::boxWideWidth);
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"Статус дата-центров Telegram"_q
 			: u"Telegram Datacenter Status"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto container = box->verticalLayout();
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"Задержка до серверов (TCP 443)"_q : u"Live Server Latency (TCP 443)"_q);
+		const auto card = Exd::Md3::AddCard(container, 8);
+
 		struct DcRow {
 			int id;
 			QString region;
@@ -2281,15 +2295,19 @@ void ShowDcStatusBox(not_null<Window::SessionController*> controller) {
 			{ 5, u"DC5 - Singapore, SG"_q },
 		};
 		for (const auto &[id, region] : dcs) {
-			Ui::AddSubsectionTitle(container, rpl::single(region));
-			const auto lbl = container->add(
+			card->add(
 				object_ptr<Ui::FlatLabel>(
-					container,
-					rpl::single(isRu ? u"Проверка..."_q : u"Checking..."_q),
+					card,
+					rpl::single(region),
 					st::defaultFlatLabel),
-				st::boxRowPadding);
+				QMargins(16, 6, 16, 0));
+			const auto lbl = card->add(
+				object_ptr<Ui::FlatLabel>(
+					card,
+					rpl::single(isRu ? u"Проверка..."_q : u"Checking..."_q),
+					st::boxDividerLabel),
+				QMargins(16, 1, 16, 6));
 			rows->push_back({ id, region, lbl });
-			Ui::AddSkip(container, 4);
 		}
 
 		const auto runProbes = [=] {

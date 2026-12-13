@@ -214,11 +214,11 @@ private:
 	if (QFile::exists(appData + u"extera/extera_host.py"_q)) {
 		return appData;
 	}
-	const auto localShare = QDir::homePath() + u"/.local/share/exDesktop/python/"_q;
+	const auto localShare = QDir::homePath() + u"/.local/share/MoltenGram/python/"_q;
 	if (QFile::exists(localShare + u"extera/extera_host.py"_q)) {
 		return localShare;
 	}
-	const auto systemShare = u"/usr/share/exDesktop/python/"_q;
+	const auto systemShare = u"/usr/share/MoltenGram/python/"_q;
 	if (QFile::exists(systemShare + u"extera/extera_host.py"_q)) {
 		return systemShare;
 	}
@@ -2545,7 +2545,7 @@ PyObject *NativeSendRawRequest(PyObject *self, PyObject *args) {
 		crl::on_main([=] {
 			Call(u"request_callback"_q, QJsonObject{
 				{ u"id"_q, callback },
-				{ u"error"_q, u"REQUEST_BLOCKED_BY_EXDESKTOP"_q },
+				{ u"error"_q, u"REQUEST_BLOCKED_BY_MOLTENGRAM"_q },
 				{ u"code"_q, 403 },
 			});
 		});

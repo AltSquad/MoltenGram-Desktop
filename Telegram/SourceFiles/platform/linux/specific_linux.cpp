@@ -734,7 +734,7 @@ QString ExecutablePathForShortcuts() {
 
 QString psAppDataPath() {
 	return QStandardPaths::writableLocation(
-		QStandardPaths::GenericDataLocation) + u"/exDesktop/"_q;
+		QStandardPaths::GenericDataLocation) + u"/MoltenGram/"_q;
 }
 
 void psDoCleanup() {
@@ -779,7 +779,7 @@ void start() {
 				Core::Launcher::Instance().instanceHash().constData());
 		}
 
-		return u"io.github.exdesktop"_q;
+		return u"org.altsquad.moltengram"_q;
 	}());
 
 	LOG(("App ID: %1").arg(QGuiApplication::desktopFileName()));

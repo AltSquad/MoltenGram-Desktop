@@ -12208,9 +12208,10 @@ void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 		backy += margins.top();
 	} else {
 		const auto barRect = myrtlrect(0, backy, width(), backh);
-		p.fillRect(barRect, st::historyReplyBg);
 		if (glassCompose) {
 			Exd::Md3::PaintLiquidGlass(p, QRectF(barRect), 0., glass);
+		} else {
+			p.fillRect(barRect, st::historyReplyBg);
 		}
 	}
 
