@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_peer_menu.h"
 #include "ayu/features/forward/ayu_forward.h"
+#include "exd/exd_config.h"
 #include "exd/exd_cross_send.h"
 #include "exd/exd_streamer.h"
 #include "exd/molten_chat_extras.h"
