@@ -51,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -1642,6 +1643,321 @@ void ShowBookmarksBox(not_null<Window::SessionController*> controller) {
 	}));
 }
 
+
+namespace {
+
+struct LocalNamesStore {
+	bool loaded = false;
+	uint64 accountId = 0;
+	std::map<uint64, QString> names;
+};
+
+LocalNamesStore &GetLocalNamesStore() {
+	static LocalNamesStore store;
+	return store;
+}
+
+[[nodiscard]] QString LocalNamesPath(uint64 accountId) {
+	const auto dirPath = QStandardPaths::writableLocation(
+		QStandardPaths::AppDataLocation) + u"/molten_local_names"_q;
+	QDir().mkpath(dirPath);
+	return dirPath + u"/acc_%1.json"_q.arg(accountId);
+}
+
+void EnsureLocalNamesLoaded(uint64 accountId) {
+	auto &s = GetLocalNamesStore();
+	if (s.loaded && s.accountId == accountId) {
+		return;
+	}
+	s.loaded = true;
+	s.accountId = accountId;
+	s.names.clear();
+	QFile f(LocalNamesPath(accountId));
+	if (!f.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	const auto obj = QJsonDocument::fromJson(f.readAll()).object();
+	for (auto it = obj.begin(); it != obj.end(); ++it) {
+		const auto id = it.key().toULongLong();
+		const auto val = it.value().toString().trimmed();
+		if (id != 0 && !val.isEmpty()) {
+			s.names[id] = val;
+		}
+	}
+}
+
+void SaveLocalNames(uint64 accountId) {
+	QJsonObject obj;
+	for (const auto &[id, name] : GetLocalNamesStore().names) {
+		obj.insert(QString::number(id), name);
+	}
+	QSaveFile sf(LocalNamesPath(accountId));
+	if (sf.open(QIODevice::WriteOnly)) {
+		sf.write(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+		sf.commit();
+	}
+}
+
+struct RegexFiltersStore {
+	bool loaded = false;
+	uint64 accountId = 0;
+	std::vector<RegexFilterRule> rules;
+};
+
+RegexFiltersStore &GetRegexFiltersStore() {
+	static RegexFiltersStore store;
+	return store;
+}
+
+[[nodiscard]] QString RegexFiltersPath(uint64 accountId) {
+	const auto dirPath = QStandardPaths::writableLocation(
+		QStandardPaths::AppDataLocation) + u"/molten_regex_filters"_q;
+	QDir().mkpath(dirPath);
+	return dirPath + u"/acc_%1.json"_q.arg(accountId);
+}
+
+void EnsureRegexFiltersLoaded(uint64 accountId) {
+	auto &s = GetRegexFiltersStore();
+	if (s.loaded && s.accountId == accountId) {
+		return;
+	}
+	s.loaded = true;
+	s.accountId = accountId;
+	s.rules.clear();
+	QFile f(RegexFiltersPath(accountId));
+	if (!f.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	for (const auto &v : QJsonDocument::fromJson(f.readAll()).array()) {
+		const auto o = v.toObject();
+		RegexFilterRule r;
+		r.pattern = o.value(u"pattern"_q).toString();
+		r.peerId = o.value(u"peerId"_q).toString().toULongLong();
+		r.enabled = o.value(u"enabled"_q).toBool(true);
+		if (!r.pattern.isEmpty()) {
+			s.rules.push_back(std::move(r));
+		}
+	}
+}
+
+void SaveRegexFilters(uint64 accountId) {
+	QJsonArray arr;
+	for (const auto &r : GetRegexFiltersStore().rules) {
+		QJsonObject o;
+		o.insert(u"pattern"_q, r.pattern);
+		o.insert(u"peerId"_q, QString::number(r.peerId));
+		o.insert(u"enabled"_q, r.enabled);
+		arr.push_back(o);
+	}
+	QSaveFile sf(RegexFiltersPath(accountId));
+	if (sf.open(QIODevice::WriteOnly)) {
+		sf.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+		sf.commit();
+	}
+}
+
+} // namespace
+
+QString LocalNameFor(uint64 peerId, uint64 accountId) {
+	const auto acc = ResolveAccountId(accountId);
+	EnsureLocalNamesLoaded(acc);
+	const auto &m = GetLocalNamesStore().names;
+	const auto it = m.find(peerId);
+	return (it != m.end()) ? it->second : QString();
+}
+
+void SetLocalName(uint64 peerId, const QString &alias, uint64 accountId) {
+	const auto acc = ResolveAccountId(accountId);
+	EnsureLocalNamesLoaded(acc);
+	const auto trimmed = alias.trimmed();
+	if (trimmed.isEmpty()) {
+		GetLocalNamesStore().names.erase(peerId);
+	} else {
+		GetLocalNamesStore().names[peerId] = trimmed;
+	}
+	SaveLocalNames(acc);
+}
+
+void ClearLocalName(uint64 peerId, uint64 accountId) {
+	SetLocalName(peerId, QString(), accountId);
+}
+
+void ShowLocalNameBox(
+		not_null<Window::SessionController*> controller,
+		not_null<PeerData*> peer) {
+	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	const auto peerId = peer->id.value;
+	const auto acc = controller->session().userId().bare;
+	const auto origName = peer->name();
+	const auto currentAlias = LocalNameFor(peerId, acc);
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setWidth(st::boxWidth);
+		box->setTitle(rpl::single(isRu ? u"Локальное имя"_q : u"Local Name (Alias)"_q));
+		const auto container = box->verticalLayout();
+		const auto field = container->add(
+			object_ptr<Ui::InputField>(
+				container,
+				st::defaultInputField,
+				rpl::single(origName),
+				currentAlias),
+			st::boxRowPadding);
+		box->setFocusCallback([=] { field->setFocusFast(); });
+		const auto save = [=] {
+			SetLocalName(peerId, field->getLastText(), acc);
+			controller->showToast(field->getLastText().trimmed().isEmpty()
+				? (isRu ? u"Локальное имя сброшено"_q : u"Local name cleared"_q)
+				: (isRu ? u"Локальное имя сохранено"_q : u"Local name saved"_q));
+			box->closeBox();
+		};
+		field->submits() | rpl::on_next(save, field->lifetime());
+		box->addButton(tr::lng_settings_save(), save);
+		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+	}));
+}
+
+void ShowLocalNamesManagerBox(not_null<Window::SessionController*> controller) {
+	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	const auto acc = controller->session().userId().bare;
+	EnsureLocalNamesLoaded(acc);
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setWidth(st::boxWideWidth);
+		box->setTitle(rpl::single(isRu ? u"Локальные имена (алиасы)"_q : u"Local Names (Aliases)"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+		const auto container = box->verticalLayout();
+		const auto &names = GetLocalNamesStore().names;
+		if (names.empty()) {
+			container->add(
+				object_ptr<Ui::FlatLabel>(
+					container,
+					rpl::single(isRu
+						? u"Локальных имён пока нет. Задайте алиас через контекстное меню чата."_q
+						: u"No local aliases yet. Right-click a chat to assign a local name."_q),
+					st::boxDividerLabel),
+				st::boxRowPadding);
+		} else {
+			for (const auto &[peerRaw, alias] : names) {
+				const auto peer = controller->session().data().peerLoaded(PeerId(peerRaw));
+				const auto label = (peer ? (peer->name() + u" -> "_q) : (u"ID %1 -> "_q.arg(peerRaw))) + alias;
+				const auto btn = container->add(
+					object_ptr<Ui::SettingsButton>(
+						container,
+						rpl::single(label),
+						st::settingsButtonNoIcon));
+				btn->setClickedCallback([=] {
+					ClearLocalName(peerRaw, acc);
+					controller->showToast(isRu ? u"Алиас удалён"_q : u"Alias removed"_q);
+					box->closeBox();
+				});
+			}
+		}
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
+std::vector<RegexFilterRule> AllRegexFilters(uint64 accountId) {
+	const auto acc = ResolveAccountId(accountId);
+	EnsureRegexFiltersLoaded(acc);
+	return GetRegexFiltersStore().rules;
+}
+
+bool AddRegexFilter(const QString &pattern, uint64 peerId, uint64 accountId) {
+	const auto trimmed = pattern.trimmed();
+	if (trimmed.isEmpty()) {
+		return false;
+	}
+	const QRegularExpression re(trimmed);
+	if (!re.isValid()) {
+		return false;
+	}
+	const auto acc = ResolveAccountId(accountId);
+	EnsureRegexFiltersLoaded(acc);
+	GetRegexFiltersStore().rules.push_back({ trimmed, peerId, true });
+	SaveRegexFilters(acc);
+	return true;
+}
+
+void RemoveRegexFilter(int index, uint64 accountId) {
+	const auto acc = ResolveAccountId(accountId);
+	EnsureRegexFiltersLoaded(acc);
+	auto &rules = GetRegexFiltersStore().rules;
+	if (index >= 0 && index < int(rules.size())) {
+		rules.erase(rules.begin() + index);
+		SaveRegexFilters(acc);
+	}
+}
+
+bool MatchesRegexFilter(uint64 peerId, const QString &text, uint64 accountId) {
+	if (text.isEmpty()) {
+		return false;
+	}
+	const auto acc = ResolveAccountId(accountId);
+	EnsureRegexFiltersLoaded(acc);
+	for (const auto &r : GetRegexFiltersStore().rules) {
+		if (!r.enabled || (r.peerId != 0 && r.peerId != peerId)) {
+			continue;
+		}
+		const QRegularExpression re(r.pattern, QRegularExpression::CaseInsensitiveOption);
+		if (re.isValid() && re.match(text).hasMatch()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void ShowRegexFiltersBox(not_null<Window::SessionController*> controller) {
+	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	const auto acc = controller->session().userId().bare;
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setWidth(st::boxWideWidth);
+		box->setTitle(rpl::single(isRu ? u"Regex-фильтры сообщений"_q : u"Regex Message Filters"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+		const auto container = box->verticalLayout();
+
+		const auto patternField = container->add(
+			object_ptr<Ui::InputField>(
+				container,
+				st::defaultInputField,
+				rpl::single(isRu ? u"Регулярное выражение (напр. \bspam\b)"_q : u"Regular expression (e.g. \bspam\b)"_q)),
+			st::boxRowPadding);
+
+		const auto addBtn = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(isRu ? u"Добавить глобальный фильтр"_q : u"Add Global Regex Filter"_q),
+				st::settingsButtonNoIcon));
+		addBtn->setClickedCallback([=] {
+			if (AddRegexFilter(patternField->getLastText(), 0, acc)) {
+				controller->showToast(isRu ? u"Фильтр добавлен"_q : u"Regex filter added"_q);
+				box->closeBox();
+				ShowRegexFiltersBox(controller);
+			} else {
+				controller->showToast(isRu ? u"Некорректное регулярное выражение"_q : u"Invalid regular expression"_q);
+			}
+		});
+
+		Ui::AddSkip(container, 12);
+		const auto rules = AllRegexFilters(acc);
+		if (!rules.empty()) {
+			Ui::AddSubsectionTitle(container, rpl::single(isRu ? u"Активные правила (нажмите для удаления)"_q : u"Active Rules (click to remove)"_q));
+			for (int i = 0; i < int(rules.size()); ++i) {
+				const auto &r = rules[i];
+				const auto scope = (r.peerId == 0) ? u"[Global] "_q : u"[Chat %1] "_q.arg(r.peerId);
+				const auto rowBtn = container->add(
+					object_ptr<Ui::SettingsButton>(
+						container,
+						rpl::single(scope + r.pattern),
+						st::settingsButtonNoIcon));
+				rowBtn->setClickedCallback([=] {
+					RemoveRegexFilter(i, acc);
+					box->closeBox();
+					ShowRegexFiltersBox(controller);
+				});
+			}
+		}
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setWidth(st::boxWideWidth);
@@ -1665,6 +1981,22 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				st::settingsButtonNoIcon));
 		bmBtn->setClickedCallback([=] {
 			ShowBookmarksBox(controller);
+		});
+		const auto namesBtn = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(u"Local Names (Aliases)"_q),
+				st::settingsButtonNoIcon));
+		namesBtn->setClickedCallback([=] {
+			ShowLocalNamesManagerBox(controller);
+		});
+		const auto regexBtn = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(u"Regex Message Filters (%1)"_q.arg(AllRegexFilters(controller->session().userId().bare).size())),
+				st::settingsButtonNoIcon));
+		regexBtn->setClickedCallback([=] {
+			ShowRegexFiltersBox(controller);
 		});
 
 		box->addButton(tr::lng_close(), [=] {

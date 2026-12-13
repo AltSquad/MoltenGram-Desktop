@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <vector>
 
 class HistoryItem;
+class PeerData;
 class QWidget;
 
 namespace HistoryView {
@@ -220,6 +221,31 @@ void RemoveBookmark(FullMsgId id, uint64 accountId = 0);
 [[nodiscard]] size_t BookmarksCount(uint64 accountId = 0);
 void ClearBookmarks(uint64 accountId = 0);
 void ShowBookmarksBox(not_null<Window::SessionController*> controller);
+
+
+// --- Local Names (Per-Peer Aliases) ---
+[[nodiscard]] QString LocalNameFor(uint64 peerId, uint64 accountId = 0);
+void SetLocalName(uint64 peerId, const QString &alias, uint64 accountId = 0);
+void ClearLocalName(uint64 peerId, uint64 accountId = 0);
+void ShowLocalNameBox(
+	not_null<Window::SessionController*> controller,
+	not_null<PeerData*> peer);
+void ShowLocalNamesManagerBox(not_null<Window::SessionController*> controller);
+
+// --- Regex Message Filters (Global & Per-Chat) ---
+struct RegexFilterRule {
+	QString pattern;
+	uint64 peerId = 0; // 0 = global
+	bool enabled = true;
+};
+[[nodiscard]] std::vector<RegexFilterRule> AllRegexFilters(uint64 accountId = 0);
+bool AddRegexFilter(const QString &pattern, uint64 peerId = 0, uint64 accountId = 0);
+void RemoveRegexFilter(int index, uint64 accountId = 0);
+[[nodiscard]] bool MatchesRegexFilter(
+	uint64 peerId,
+	const QString &text,
+	uint64 accountId = 0);
+void ShowRegexFiltersBox(not_null<Window::SessionController*> controller);
 
 // --- Settings UI ---
 void ShowSettingsBox(not_null<Window::SessionController*> controller);

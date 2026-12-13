@@ -153,7 +153,7 @@ void SendProgressManager::send(const Key &key, int progress) {
 }
 
 bool SendProgressManager::skipRequest(const Key &key) const {
-	if (Exd::GhostTyping()) {
+	if (Exd::GhostTypingFor(key.history->peer->id.value)) {
 		return true;
 	}
 	const auto user = key.history->peer->asUser();

@@ -71,6 +71,10 @@ void AllowGhostRead(uint64 peerId);
 [[nodiscard]] bool GhostReadAfterAction();
 [[nodiscard]] bool GhostOnline();
 [[nodiscard]] bool GhostTyping();
+[[nodiscard]] bool GhostExcludedFor(uint64 peerId);
+void SetGhostExcludedFor(uint64 peerId, bool value);
+[[nodiscard]] bool GhostReadFor(uint64 peerId);
+[[nodiscard]] bool GhostTypingFor(uint64 peerId);
 [[nodiscard]] bool SaveDeleted();
 
 } // namespace Exd

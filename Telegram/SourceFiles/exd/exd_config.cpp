@@ -166,6 +166,7 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"profile_music_cover"_q, true },
 		{ u"exd_profile_music_card"_q, true },
 		{ u"keep_locally_peers"_q, QString() },
+		{ u"ghost_excluded_peers"_q, QString() },
 		{ u"chars_counter"_q, true },
 		{ u"select_service"_q, true },
 		{ u"gif_bot"_q, QString() },
@@ -926,6 +927,36 @@ bool GhostOnline() {
 bool GhostTyping() {
 	return GhostOption(u"ghost_typing"_q);
 }
+
+bool GhostExcludedFor(uint64 peerId) {
+	return String(u"ghost_excluded_peers"_q).split(
+		',',
+		Qt::SkipEmptyParts).contains(QString::number(peerId));
+}
+
+void SetGhostExcludedFor(uint64 peerId, bool value) {
+	auto list = String(u"ghost_excluded_peers"_q).split(
+		',',
+		Qt::SkipEmptyParts);
+	const auto key = QString::number(peerId);
+	if (value) {
+		if (!list.contains(key)) {
+			list.push_back(key);
+		}
+	} else {
+		list.removeAll(key);
+	}
+	Config::Instance().setString(u"ghost_excluded_peers"_q, list.join(','));
+}
+
+bool GhostReadFor(uint64 peerId) {
+	return GhostRead() && !GhostExcludedFor(peerId);
+}
+
+bool GhostTypingFor(uint64 peerId) {
+	return GhostTyping() && !GhostExcludedFor(peerId);
+}
+
 
 bool GhostOffline() {
 	return GhostOption(u"ghost_offline"_q);

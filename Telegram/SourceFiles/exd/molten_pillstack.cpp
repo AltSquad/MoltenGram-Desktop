@@ -1766,6 +1766,11 @@ void Widget::contextMenuEvent(QContextMenuEvent *e) {
 	const auto weakController = _controller;
 
 	if (weakController.get()) {
+		_menu->addAction(u"Datacenter Status (DC1-DC5)..."_q, [=] {
+			if (const auto strong = weakController.get()) {
+				ShowDcStatusBox(strong);
+			}
+		}, &st::menuIconInfo);
 		_menu->addAction(u"PillStack Settings..."_q, [=] {
 			if (const auto strong = weakController.get()) {
 				ShowSettingsBox(strong);
@@ -1887,6 +1892,104 @@ void Widget::onPillClicked(int index) {
 // Settings Box Implementation
 // ---------------------------------------------------------------------------
 
+
+void ShowDcStatusBox(not_null<Window::SessionController*> controller) {
+	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setWidth(st::boxWideWidth);
+		box->setTitle(rpl::single(isRu
+			? u"Статус дата-центров Telegram"_q
+			: u"Telegram Datacenter Status"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+
+		const auto container = box->verticalLayout();
+		struct DcRow {
+			int id;
+			QString region;
+			QPointer<Ui::FlatLabel> status;
+		};
+		auto rows = std::make_shared<std::vector<DcRow>>();
+		const std::pair<int, QString> dcs[] = {
+			{ 1, u"DC1 - Miami, US"_q },
+			{ 2, u"DC2 - Amsterdam, NL"_q },
+			{ 3, u"DC3 - Miami, US"_q },
+			{ 4, u"DC4 - Amsterdam, NL"_q },
+			{ 5, u"DC5 - Singapore, SG"_q },
+		};
+		for (const auto &[id, region] : dcs) {
+			Ui::AddSubsectionTitle(container, rpl::single(region));
+			const auto lbl = container->add(
+				object_ptr<Ui::FlatLabel>(
+					container,
+					rpl::single(isRu ? u"Проверка..."_q : u"Checking..."_q),
+					st::defaultFlatLabel),
+				st::boxRowPadding);
+			rows->push_back({ id, region, lbl });
+			Ui::AddSkip(container, 4);
+		}
+
+		const auto runProbes = [=] {
+			auto socketProxy = QNetworkProxy(QNetworkProxy::NoProxy);
+			const auto &proxySettings = Core::App().settings().proxy();
+			if (proxySettings.isEnabled()) {
+				const auto selected = proxySettings.selected();
+				if (selected.type == MTP::ProxyData::Type::Socks5
+					|| selected.type == MTP::ProxyData::Type::Http) {
+					socketProxy = MTP::ToNetworkProxy(selected);
+				} else {
+					for (const auto &row : *rows) {
+						if (row.status) {
+							row.status->setText(isRu
+								? u"Пропущено (активен MTProto-прокси)"_q
+								: u"Skipped (MTProto proxy active)"_q);
+						}
+					}
+					return;
+				}
+			} else if (proxySettings.isSystem()) {
+				socketProxy = QNetworkProxy(QNetworkProxy::DefaultProxy);
+			}
+			for (const auto &row : *rows) {
+				if (row.status) {
+					row.status->setText(isRu ? u"Проверка..."_q : u"Checking..."_q);
+				}
+				const auto host = GetDcHost(row.id);
+				auto socket = new QTcpSocket(qApp);
+				socket->setProxy(socketProxy);
+				const auto guardSocket = QPointer<QTcpSocket>(socket);
+				const auto statusLbl = row.status;
+				const auto timer = std::make_shared<QElapsedTimer>();
+				const auto done = std::make_shared<bool>(false);
+				timer->start();
+				const auto finish = [guardSocket, statusLbl, done, timer, host, isRu](bool ok) {
+					if (*done) {
+						return;
+					}
+					*done = true;
+					const auto ms = int(timer->elapsed());
+					if (statusLbl) {
+						statusLbl->setText(ok
+							? (isRu ? u"Доступен  |  %1 ms  (%2)"_q : u"Online  |  %1 ms  (%2)"_q).arg(ms).arg(host)
+							: (isRu ? u"Недоступен  (%1)"_q : u"Unreachable  (%1)"_q).arg(host));
+					}
+					if (guardSocket) {
+						guardSocket->abort();
+						guardSocket->deleteLater();
+					}
+				};
+				QObject::connect(socket, &QTcpSocket::connected, socket, [finish] { finish(true); });
+				QObject::connect(socket, &QTcpSocket::errorOccurred, socket, [finish](QAbstractSocket::SocketError) { finish(false); });
+				QTimer::singleShot(4000, socket, [finish] { finish(false); });
+				socket->connectToHost(host, 443);
+			}
+		};
+
+		runProbes();
+		box->addLeftButton(rpl::single(isRu ? u"Обновить"_q : u"Refresh"_q), runProbes);
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setWidth(st::boxWideWidth);
@@ -1954,6 +2057,14 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				st::settingsButtonNoIcon));
 		pingBtn->setClickedCallback([=] {
 			TriggerDcPingProbe(controller);
+		});
+		const auto dcStatusBtn = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(u"Check All Datacenters (DC1 - DC5)"_q),
+				st::settingsButtonNoIcon));
+		dcStatusBtn->setClickedCallback([=] {
+			ShowDcStatusBox(controller);
 		});
 
 		Ui::AddSkip(container, 8);

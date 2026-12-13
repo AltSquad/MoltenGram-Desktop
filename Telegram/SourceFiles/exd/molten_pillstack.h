@@ -169,5 +169,6 @@ private:
 
 // Settings Box
 void ShowSettingsBox(not_null<Window::SessionController*> controller);
+void ShowDcStatusBox(not_null<Window::SessionController*> controller);
 
 } // namespace Exd::PillStack

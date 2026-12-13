@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/features/forward/ayu_forward.h"
 #include "exd/exd_cross_send.h"
 #include "exd/exd_streamer.h"
+#include "exd/molten_chat_extras.h"
 #include "exd/exd_plugins_ui.h"
 
 #include "api/api_blocked_peers.h"
@@ -2106,6 +2107,32 @@ void Filler::fillHistoryActions() {
 	addClearHistory();
 	addDeleteChat();
 	addLeaveChat();
+	if (_peer && Exd::GhostActive()) {
+		const auto peerId = _peer->id.value;
+		const auto excluded = Exd::GhostExcludedFor(peerId);
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		_addAction(PeerMenuCallback::Args{
+			.text = excluded
+				? (isRu ? u"\u0412\u0435\u0440\u043D\u0443\u0442\u044C \u0432 Ghost Mode"_q : u"Enable Ghost Mode Here"_q)
+				: (isRu ? u"\u0418\u0441\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0438\u0437 Ghost Mode"_q : u"Exclude from Ghost Mode"_q),
+			.handler = [=] {
+				Exd::SetGhostExcludedFor(peerId, !excluded);
+			},
+			.icon = excluded ? &st::menuIconSelect : &st::menuIconUserHide,
+		});
+	}
+	if (_peer) {
+		const auto peer = _peer;
+		const auto ctrl = _controller;
+		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+		_addAction(PeerMenuCallback::Args{
+			.text = isRu ? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0435 \u0438\u043C\u044F"_q : u"Set Local Name"_q,
+			.handler = [=] {
+				Exd::ChatExtras::ShowLocalNameBox(ctrl, peer);
+			},
+			.icon = &st::menuIconEdit,
+		});
+	}
 	if (_peer && Exd::Streamer::Active()) {
 		const auto peer = _peer;
 		_addAction(PeerMenuCallback::Args{

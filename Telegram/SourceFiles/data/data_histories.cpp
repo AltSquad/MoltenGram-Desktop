@@ -808,7 +808,7 @@ void Histories::sendReadRequest(not_null<History*> history, State &state) {
 	const auto tillId = state.sentReadTill = base::take(state.willReadTill);
 	state.willReadWhen = 0;
 	state.sentReadDone = false;
-	if (Exd::GhostRead()
+	if (Exd::GhostReadFor(history->peer->id.value)
 		&& !Exd::ConsumeGhostRead(history->peer->id.value)) {
 		state.sentReadDone = true;
 		state.sentReadTill = 0;
