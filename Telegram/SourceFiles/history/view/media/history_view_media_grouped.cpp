@@ -1182,40 +1182,62 @@ TextState GroupedMedia::getPartState(
 			: _carouselLayout.viewport;
 		const auto isAnimating = _carouselSpringAnim.animating()
 			|| _carouselGestureActive;
+		int hitIndex = -1;
+		QRect hitRect;
+		bool hitFocused = false;
 		for (const auto &card : _carouselLayout.cards) {
 			if (card.index < 0 || card.index >= count) {
 				continue;
 			}
-			const auto visible = card.rect.intersected(viewport);
-			if (visible.contains(point)) {
-				// Continuously interruptible hover retargeting (Rec 2 Multi-Browse)
-				if (!_carouselGestureActive
-					&& card.index != _carouselState.activeIndex
-					&& card.index != _carouselLastHoveredCard) {
-					_carouselLastHoveredCard = card.index;
-					setCarouselActiveIndex(card.index, true);
+			if (card.rect.intersected(viewport).contains(point)) {
+				hitIndex = card.index;
+				hitRect = card.rect;
+				hitFocused = card.focused;
+				break;
+			}
+		}
+		if (hitIndex >= 0 && hitIndex < count) {
+			// Continuously interruptible hover retargeting (Rec 2 Multi-Browse),
+			// gated on genuine pointer movement to prevent stationary-cursor oscillation.
+			const auto movedEnough = (_carouselLastHoverPoint.x() < -5000)
+				|| ((point - _carouselLastHoverPoint).manhattanLength() >= style::ConvertScale(3));
+			if (!_carouselGestureActive
+				&& movedEnough
+				&& hitIndex != _carouselState.activeIndex) {
+				_carouselLastHoverPoint = point;
+				_carouselLastHoveredCard = hitIndex;
+				setCarouselActiveIndex(hitIndex, true);
+				hitFocused = (hitIndex == _carouselState.activeIndex);
+				for (const auto &updated : _carouselLayout.cards) {
+					if (updated.index == hitIndex) {
+						hitRect = updated.rect;
+						break;
+					}
 				}
-				const auto &part = _parts[card.index];
-				if (!card.focused && card.index != _carouselState.activeIndex) {
-					auto result = TextState(part.item);
-					result.link = carouselCardHandler(card.index);
-					result.horizontalScroll = true;
-					return result;
-				}
-				const auto cardSides = isAnimating
-					? RectPart::None
-					: (RectPart::Left | RectPart::Right);
-				auto result = part.content->getStateGrouped(
-					card.rect,
-					cardSides,
-					point,
-					request);
-				result.itemId = part.item->fullId();
+			} else if (movedEnough) {
+				_carouselLastHoverPoint = point;
+			}
+			const auto &part = _parts[hitIndex];
+			if (!hitFocused && hitIndex != _carouselState.activeIndex) {
+				auto result = TextState(part.item);
+				result.link = carouselCardHandler(hitIndex);
 				result.horizontalScroll = true;
 				return result;
 			}
+			const auto cardSides = isAnimating
+				? RectPart::None
+				: (RectPart::Left | RectPart::Right);
+			auto result = part.content->getStateGrouped(
+				hitRect,
+				cardSides,
+				point,
+				request);
+			result.itemId = part.item->fullId();
+			result.horizontalScroll = true;
+			return result;
 		}
 		_carouselLastHoveredCard = -1;
+		_carouselLastHoverPoint = QPoint(-10000, -10000);
 		auto result = TextState(_parent->data());
 		result.horizontalScroll = inBounds;
 		return result;
@@ -1682,6 +1704,8 @@ bool GroupedMedia::consumeHorizontalScrollPhase(
 			return false;
 		}
 		_carouselGestureActive = true;
+		_carouselLastHoveredCard = -1;
+		_carouselLastHoverPoint = QPoint(-10000, -10000);
 		_carouselDragStartIndex = _carouselState.activeIndex;
 		_carouselScrollPos = startPos;
 		_carouselSpringAnim.stop();

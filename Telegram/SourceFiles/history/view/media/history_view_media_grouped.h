@@ -195,6 +195,7 @@ private:
 	mutable int _carouselDragStartIndex = 0;
 	mutable int _lastFocusedHighlightIndex = -1;
 	mutable int _carouselLastHoveredCard = -1;
+	mutable QPoint _carouselLastHoverPoint = QPoint(-10000, -10000);
 	std::vector<QSize> _carouselItemSizes;
 	std::vector<Part> _parts;
 	Mode _mode = Mode::Grid;

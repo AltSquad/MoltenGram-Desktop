@@ -340,6 +340,27 @@ struct FabColors {
 	return target;
 }
 
+[[nodiscard]] float64 ComputeMorphCornerRadius(
+		const QRectF &rect,
+		int idleShapeId,
+		int activeShapeId,
+		float64 morphT,
+		bool isExtended,
+		bool md3Enabled) {
+	const auto minSide = std::min(rect.width(), rect.height());
+	if (!md3Enabled) {
+		return minSide * 0.5;
+	}
+	const auto idleRadius = std::min(
+		minSide * 0.5,
+		(idleShapeId == 2)
+			? (minSide * 0.22)
+			: std::clamp(float64(style::ConvertScale(17)), minSide * 0.28, minSide * 0.34));
+	const auto r0 = (idleShapeId == 1 && !isExtended) ? (minSide * 0.5) : idleRadius;
+	const auto r1 = (activeShapeId == 1) ? (minSide * 0.5) : idleRadius;
+	return r0 + (r1 - r0) * std::clamp(morphT, 0.0, 1.0);
+}
+
 [[nodiscard]] QPainterPath BuildMorphFabPath(
 		const QRectF &rect,
 		int idleShapeId,
@@ -352,31 +373,23 @@ struct FabColors {
 		circle.addEllipse(rect);
 		return circle;
 	}
-	// When extended horizontally past square, always render as a clean MD3
-	// expressive squircle/rounded-rect with r=17px (matching Rec 1 16-18px).
 	const auto minSide = std::min(rect.width(), rect.height());
-	const auto idleRadius = std::min(
-		minSide * 0.5,
-		(idleShapeId == 2)
-			? (minSide * 0.22)
-			: std::clamp(float64(style::ConvertScale(17)), minSide * 0.28, minSide * 0.34));
-	const auto activeRadius = (activeShapeId == 1)
-		? (minSide * 0.5)
-		: idleRadius;
-
 	const auto simpleIdle = (idleShapeId == 0 || idleShapeId == 1 || idleShapeId == 2);
 	const auto simpleActive = (activeShapeId == 0 || activeShapeId == 1 || activeShapeId == 2);
 
 	if (isExtended || (simpleIdle && simpleActive)) {
-		const auto r0 = (idleShapeId == 1 && !isExtended) ? (minSide * 0.5) : idleRadius;
-		const auto r1 = activeRadius;
-		const auto r = r0 + (r1 - r0) * std::clamp(morphT, 0.0, 1.0);
+		const auto r = ComputeMorphCornerRadius(
+			rect,
+			idleShapeId,
+			activeShapeId,
+			morphT,
+			isExtended,
+			md3Enabled);
 		if (r >= minSide * 0.495 && std::abs(rect.width() - rect.height()) < 1.0) {
 			QPainterPath circle;
 			circle.addEllipse(rect);
 			return circle;
 		}
-		// Smooth MD3 rounded-rect / squircle
 		QPainterPath path;
 		path.addRoundedRect(rect, r, r);
 		return path;
@@ -427,6 +440,7 @@ void PaintFabButtonSurface(
 		QPainter &p,
 		const QRectF &rect,
 		const QPainterPath &path,
+		float64 glassRadius,
 		const QColor &bg,
 		const QColor &fg,
 		bool glass,
@@ -444,9 +458,10 @@ void PaintFabButtonSurface(
 		glassStyle.tint = bg;
 		glassStyle.tintAmount = std::max(glassStyle.tintAmount, 38);
 		glassStyle.shadow = 0; // Avoid double/clipped outer shadow inside clipPath
-		const auto radius = std::min(
-			std::min(rect.width(), rect.height()) * 0.5,
-			float64(style::ConvertScale(17)));
+		const auto radius = std::clamp(
+			glassRadius,
+			0.0,
+			std::min(rect.width(), rect.height()) * 0.5);
 		p.save();
 		p.setClipPath(path);
 		Exd::Md3::PaintLiquidGlass(p, rect, radius, glassStyle);
@@ -1057,7 +1072,17 @@ void Widget::startRipple(const QPointF &origin, bool onFab, int actionIdx) {
 	_rippleActive = true;
 	_rippleOnFab = onFab;
 	_rippleActionIdx = actionIdx;
-	_rippleOrigin = origin;
+	if (onFab) {
+		const auto alignLeft = (CurrentAlignment() == Alignment::Left);
+		const auto anchor = alignLeft
+			? QPointF(_fabRect.bottomLeft())
+			: QPointF(_fabRect.bottomRight());
+		_rippleOrigin = origin - anchor;
+	} else if (actionIdx >= 0 && actionIdx < int(_actions.size())) {
+		_rippleOrigin = origin - QPointF(_actions[actionIdx].rect.topLeft());
+	} else {
+		_rippleOrigin = QPointF();
+	}
 	_rippleStartedAt = crl::now();
 	_rippleProgress = 0.01;
 	ensureMotionRunning();
@@ -1592,7 +1617,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 					p,
 					pillPath,
 					baseRect,
-					_rippleOrigin,
+					baseRect.topLeft() + _rippleOrigin,
 					idleColors.pillFg,
 					_rippleProgress);
 			}
@@ -1635,11 +1660,22 @@ void Widget::paintEvent(QPaintEvent *e) {
 		morphT,
 		isExtended,
 		md3Enabled);
+	const auto glassRadius = ComputeMorphCornerRadius(
+		fabRectF,
+		CurrentShapeId(),
+		CurrentActiveShapeId(),
+		morphT,
+		isExtended,
+		md3Enabled);
+	const auto fabRippleOrigin = (alignLeft
+		? fabRectF.bottomLeft()
+		: fabRectF.bottomRight()) + _rippleOrigin;
 
 	PaintFabButtonSurface(
 		p,
 		fabRectF,
 		fabPath,
+		glassRadius,
 		fabBg,
 		fabFg,
 		glass,
@@ -1647,7 +1683,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 		_hoverAlpha,
 		_fabPressed,
 		_rippleActive && _rippleOnFab,
-		_rippleOrigin,
+		fabRippleOrigin,
 		_rippleProgress);
 
 	// 3. Hover-Extended Leading Label ("New" / "Новое"), clipped strictly to expanding rect
@@ -1675,7 +1711,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 					fabRectF.top(),
 					std::max(1.0, fabRectF.width() - btnSize - labelPad),
 					fabRectF.height());
-			p.drawText(labelRect, Qt::AlignVCenter | Qt::AlignLeft, labelText);
+			p.drawText(labelRect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextDontClip, labelText);
 			p.restore();
 		}
 	}
@@ -1938,10 +1974,18 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				expanded ? 1.0 : 0.0,
 				extended,
 				md3Enabled);
+			const auto previewGlassRadius = ComputeMorphCornerRadius(
+				btnRect,
+				CurrentShapeId(),
+				CurrentActiveShapeId(),
+				expanded ? 1.0 : 0.0,
+				extended,
+				md3Enabled);
 			PaintFabButtonSurface(
 				p,
 				btnRect,
 				fabPath,
+				previewGlassRadius,
 				colors.bg,
 				colors.fg,
 				GlassEnabled(),
@@ -1959,7 +2003,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 					: QRectF(btnRect.left() + pad, btnRect.top(), std::max(1.0, btnRect.width() - btnSize - pad), btnRect.height());
 				p.setPen(colors.fg);
 				p.setFont(st::semiboldFont);
-				p.drawText(lblRect, Qt::AlignVCenter | Qt::AlignLeft, labelText);
+				p.drawText(lblRect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextDontClip, labelText);
 			}
 
 			const auto iconZone = alignLeft

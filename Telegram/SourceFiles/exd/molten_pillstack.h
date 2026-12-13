@@ -51,6 +51,7 @@ enum class PillType : int {
 	Usd = 11,
 	Eur = 12,
 	Custom = 13,
+	Gold = 14,
 };
 
 enum class NetSpeedDisplayMode : int {

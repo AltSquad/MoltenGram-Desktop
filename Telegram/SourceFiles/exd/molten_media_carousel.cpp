@@ -183,14 +183,24 @@ void NormalizeSlotWidths(
 	const auto active = std::clamp(activeIndex, 0, itemCount - 1);
 	const auto avail = std::max(1.0, float64(innerW) - float64(std::max(0, n - 1)) * float64(gap));
 
-	// Compute stable steady-state hero width for center-crop aspect-fill
+	// Compute stable steady-state hero width for center-crop aspect-fill (do NOT include
+	// overshooting slotWidths so +1..3px spring overshoot never invalidates pixmap caches).
 	const auto steady = ComputeTargetDistribution(width, itemCount, active, 0);
+	float64 heroSteadyW = 0.0;
+	float64 secondSteadyW = 0.0;
 	for (const auto w : steady.widths) {
 		result.heroWidth = std::max(result.heroWidth, int(std::lround(w)));
+		if (w > heroSteadyW) {
+			secondSteadyW = heroSteadyW;
+			heroSteadyW = w;
+		} else if (w > secondSteadyW) {
+			secondSteadyW = w;
+		}
 	}
-	for (int s = 0; s < n; ++s) {
-		result.heroWidth = std::max(result.heroWidth, int(std::lround(slotWidths[s])));
-	}
+	const auto heroRatio = heroSteadyW / avail;
+	const auto mediumRatio = secondSteadyW / avail;
+	const auto fadeStart = std::max(0.24, mediumRatio + 0.01);
+	const auto fadeEnd = std::max(fadeStart + 0.06, heroRatio - 0.02);
 
 	// Quantize widths to exact integer pixels while guaranteeing constant strip width
 	std::vector<int> intWidths(n, 1);
@@ -218,10 +228,11 @@ void NormalizeSlotWidths(
 		const auto w = intWidths[s];
 		const auto ratio = float64(w) / avail;
 		const auto focusWeight = std::clamp(float64(w) / maxCardW, 0.0, 1.0);
-		// Width-driven overlay threshold from visual_spec.md §2.3: [0.24, 0.37]
+		// Adaptive width-driven overlay threshold: matches Rec 2 [0.245, 0.376] for N=6
+		// while keeping unfocused Medium cards clean for N=2..5.
 		const auto overlayOpacity = (n == 1)
 			? 1.0
-			: std::clamp((ratio - 0.24) / 0.13, 0.0, 1.0);
+			: std::clamp((ratio - fadeStart) / (fadeEnd - fadeStart), 0.0, 1.0);
 		const auto dimOpacity = (idx == active)
 			? 0.0
 			: std::clamp((1.0 - focusWeight) * 0.22, 0.0, 0.20);

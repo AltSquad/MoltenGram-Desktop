@@ -1,6 +1,6 @@
 /*
 This file is part of MoltenGram Desktop,
-based on Telegram Desktop and exteraGram.
+based on Telegram Desktop.
 
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
@@ -98,6 +98,8 @@ const auto kBtcKey = u"pillstack_btc"_q;
 const auto kEthKey = u"pillstack_eth"_q;
 const auto kUsdKey = u"pillstack_usd"_q;
 const auto kEurKey = u"pillstack_eur"_q;
+const auto kGoldKey = u"pillstack_gold"_q;
+const auto kPillOrderKey = u"pillstack_order"_q;
 const auto kWeatherCityKey = u"pillstack_location_city"_q;
 const auto kWeatherLatKey = u"pillstack_location_lat"_q;
 const auto kWeatherLonKey = u"pillstack_location_lon"_q;
@@ -106,6 +108,25 @@ const auto kRatePairKey = u"pillstack_rate_pair"_q;
 const auto kRateTickersKey = u"pillstack_rate_tickers"_q;
 const auto kNetSpeedModeKey = u"pillstack_speed_mode"_q;
 const auto kRamModeKey = u"pillstack_ram_mode"_q;
+
+[[nodiscard]] bool IsRu() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+}
+
+[[nodiscard]] QColor BlendOver(const QColor &base, const QColor &overlay) {
+	const auto a = overlay.alphaF();
+	if (a <= 0.001) {
+		return base;
+	}
+	if (a >= 0.999) {
+		return overlay;
+	}
+	return QColor::fromRgbF(
+		base.redF() * (1.0 - a) + overlay.redF() * a,
+		base.greenF() * (1.0 - a) + overlay.greenF() * a,
+		base.blueF() * (1.0 - a) + overlay.blueF() * a,
+		1.0);
+}
 
 
 struct CpuState {
@@ -226,7 +247,8 @@ void SampleCacheSize(bool force = false) {
 		|| PillEnabled(PillType::Btc)
 		|| PillEnabled(PillType::Eth)
 		|| PillEnabled(PillType::Usd)
-		|| PillEnabled(PillType::Eur);
+		|| PillEnabled(PillType::Eur)
+		|| PillEnabled(PillType::Gold);
 }
 
 [[nodiscard]] bool ConfigBool(const QString &key, bool defaultValue = true) {
@@ -508,17 +530,14 @@ struct WeatherState {
 	return state;
 }
 
-[[nodiscard]] QString WeatherCodeToEmoji(int code) {
-	if (code == 0) return u"\u2600\uFE0F"_q;
-	if (code > 0 && code <= 3) return u"\u26C5"_q;
-	if (code == 45 || code == 48) return u"\U0001F32B\uFE0F"_q;
-	if (code >= 51 && code <= 57) return u"\U0001F327\uFE0F"_q;
-	if (code >= 61 && code <= 67) return u"\U0001F327\uFE0F"_q;
-	if (code >= 71 && code <= 77) return u"\u2744\uFE0F"_q;
-	if (code >= 80 && code <= 82) return u"\U0001F326\uFE0F"_q;
-	if (code >= 85 && code <= 86) return u"\U0001F328\uFE0F"_q;
-	if (code >= 95) return u"\u26C8\uFE0F"_q;
-	return u"\u2600\uFE0F"_q;
+[[nodiscard]] QString WeatherCodeToTag(int code, bool isRu) {
+	if (code == 0) return isRu ? u"\u042F\u0441\u043D\u043E"_q : u"Clear"_q;
+	if (code > 0 && code <= 3) return isRu ? u"\u041E\u0431\u043B\u0430\u0447\u043D\u043E"_q : u"Cloudy"_q;
+	if (code == 45 || code == 48) return isRu ? u"\u0422\u0443\u043C\u0430\u043D"_q : u"Fog"_q;
+	if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return isRu ? u"\u0414\u043E\u0436\u0434\u044C"_q : u"Rain"_q;
+	if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return isRu ? u"\u0421\u043D\u0435\u0433"_q : u"Snow"_q;
+	if (code >= 95) return isRu ? u"\u0413\u0440\u043E\u0437\u0430"_q : u"Storm"_q;
+	return isRu ? u"\u042F\u0441\u043D\u043E"_q : u"Clear"_q;
 }
 
 // ---------------------------------------------------------------------------
@@ -542,6 +561,7 @@ struct RatesState {
 	double solUsd = -1.0;
 	double dogeUsd = -1.0;
 	double notUsd = -1.0;
+	double xauUsd = -1.0;
 	double usdRub = -1.0;
 	double eurRub = -1.0;
 	double eurUsd = -1.0;
@@ -560,7 +580,8 @@ struct RatesState {
 		|| t == u"ETH"_q || t == u"ETH/USD"_q || t == u"ETHEREUM"_q
 		|| t == u"SOL"_q || t == u"SOL/USD"_q || t == u"SOLANA"_q
 		|| t == u"DOGE"_q || t == u"DOGE/USD"_q || t == u"DOGECOIN"_q
-		|| t == u"NOT"_q || t == u"NOT/USD"_q || t == u"NOTCOIN"_q);
+		|| t == u"NOT"_q || t == u"NOT/USD"_q || t == u"NOTCOIN"_q
+		|| t == u"XAU"_q || t == u"XAU/USD"_q || t == u"GOLD"_q);
 }
 
 [[nodiscard]] bool IsFiatTicker(const QString &rawTicker) {
@@ -573,35 +594,38 @@ struct RatesState {
 [[nodiscard]] QString FormatTickerValue(const QString &rawTicker, const RatesState &state) {
 	const auto ticker = rawTicker.trimmed().toUpper();
 	if (ticker == u"BTC"_q || ticker == u"BTC/USD"_q || ticker == u"BITCOIN"_q) {
-		if (state.btcUsd < 0.0) return u"\u20BF --"_q;
+		if (state.btcUsd < 0.0) return u"BTC --"_q;
 		return (state.btcUsd >= 1000.0)
-			? u"\u20BF $%1k"_q.arg(state.btcUsd / 1000.0, 0, 'f', 1)
-			: u"\u20BF $%1"_q.arg(qRound(state.btcUsd));
+			? u"BTC $%1k"_q.arg(state.btcUsd / 1000.0, 0, 'f', 1)
+			: u"BTC $%1"_q.arg(qRound(state.btcUsd));
 	} else if (ticker == u"TON"_q || ticker == u"TON/USD"_q || ticker == u"TONCOIN"_q) {
-		if (state.tonUsd < 0.0) return u"\U0001F48E --"_q;
-		return u"\U0001F48E $%1"_q.arg(state.tonUsd, 0, 'f', 2);
+		if (state.tonUsd < 0.0) return u"TON --"_q;
+		return u"TON $%1"_q.arg(state.tonUsd, 0, 'f', 2);
 	} else if (ticker == u"ETH"_q || ticker == u"ETH/USD"_q || ticker == u"ETHEREUM"_q) {
-		if (state.ethUsd < 0.0) return u"\u039E --"_q;
+		if (state.ethUsd < 0.0) return u"ETH --"_q;
 		return (state.ethUsd >= 1000.0)
-			? u"\u039E $%1k"_q.arg(state.ethUsd / 1000.0, 0, 'f', 1)
-			: u"\u039E $%1"_q.arg(qRound(state.ethUsd));
+			? u"ETH $%1k"_q.arg(state.ethUsd / 1000.0, 0, 'f', 1)
+			: u"ETH $%1"_q.arg(qRound(state.ethUsd));
 	} else if (ticker == u"SOL"_q || ticker == u"SOL/USD"_q || ticker == u"SOLANA"_q) {
-		if (state.solUsd < 0.0) return u"\u25CE --"_q;
-		return u"\u25CE $%1"_q.arg(state.solUsd, 0, 'f', 1);
+		if (state.solUsd < 0.0) return u"SOL --"_q;
+		return u"SOL $%1"_q.arg(state.solUsd, 0, 'f', 1);
 	} else if (ticker == u"DOGE"_q || ticker == u"DOGE/USD"_q || ticker == u"DOGECOIN"_q) {
-		if (state.dogeUsd < 0.0) return u"\U0001F436 --"_q;
-		return u"\U0001F436 $%1"_q.arg(state.dogeUsd, 0, 'f', 3);
+		if (state.dogeUsd < 0.0) return u"DOGE --"_q;
+		return u"DOGE $%1"_q.arg(state.dogeUsd, 0, 'f', 3);
 	} else if (ticker == u"NOT"_q || ticker == u"NOT/USD"_q || ticker == u"NOTCOIN"_q) {
-		if (state.notUsd < 0.0) return u"\U0001F994 --"_q;
-		return u"\U0001F994 $%1"_q.arg(state.notUsd, 0, 'f', 4);
+		if (state.notUsd < 0.0) return u"NOT --"_q;
+		return u"NOT $%1"_q.arg(state.notUsd, 0, 'f', 4);
+	} else if (ticker == u"XAU"_q || ticker == u"XAU/USD"_q || ticker == u"GOLD"_q) {
+		if (state.xauUsd < 0.0) return u"XAU --"_q;
+		return u"XAU $%1"_q.arg(qRound(state.xauUsd));
 	} else if (ticker == u"USD/RUB"_q || ticker == u"USDRUB"_q) {
-		if (state.usdRub < 0.0) return u"$ --"_q;
+		if (state.usdRub < 0.0) return u"USD --"_q;
 		return u"$ %1\u20BD"_q.arg(state.usdRub, 0, 'f', 1);
 	} else if (ticker == u"EUR/RUB"_q || ticker == u"EURRUB"_q) {
-		if (state.eurRub < 0.0) return u"\u20AC --"_q;
+		if (state.eurRub < 0.0) return u"EUR --"_q;
 		return u"\u20AC %1\u20BD"_q.arg(state.eurRub, 0, 'f', 1);
 	} else if (ticker == u"EUR/USD"_q || ticker == u"EURUSD"_q) {
-		if (state.eurUsd < 0.0) return u"\u20AC --"_q;
+		if (state.eurUsd < 0.0) return u"EUR --"_q;
 		return u"\u20AC $%1"_q.arg(state.eurUsd, 0, 'f', 2);
 	}
 	return ticker.isEmpty() ? u"--"_q : u"%1: --"_q.arg(ticker);
@@ -688,34 +712,59 @@ void PaintPillIcon(QPainter &p, PillType type, const QRect &r, const QColor &fg)
 		break;
 	}
 	case PillType::Weather: {
-		const auto sunColor = (fg.lightness() < 128)
-			? QColor(200, 125, 0)
-			: QColor(255, 185, 45);
-		p.setPen(QPen(sunColor, 1.2));
-		p.setBrush(QColor(sunColor.red(), sunColor.green(), sunColor.blue(), 140));
-		p.drawEllipse(QPointF(cx, cy), 3.2, 3.2);
-		for (int i = 0; i < 8; ++i) {
-			const double angle = i * (kPi / 4.0);
-			const double r1 = 4.2;
-			const double r2 = 5.7;
-			p.drawLine(
-				QPointF(cx + std::cos(angle) * r1, cy + std::sin(angle) * r1),
-				QPointF(cx + std::cos(angle) * r2, cy + std::sin(angle) * r2));
+		const auto code = GetWeatherState().weatherCode;
+		p.setPen(QPen(fg, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		if (code == 45 || code == 48) {
+			// Fog bars
+			p.drawLine(QPointF(cx - 4.5, cy - 2.5), QPointF(cx + 4.5, cy - 2.5));
+			p.drawLine(QPointF(cx - 3.5, cy), QPointF(cx + 4.5, cy));
+			p.drawLine(QPointF(cx - 4.5, cy + 2.5), QPointF(cx + 3.0, cy + 2.5));
+		} else if ((code > 0 && code <= 3) || (code >= 51 && code <= 86) || code >= 95) {
+			// Cloud outline + optional precipitation
+			QPainterPath cloud;
+			cloud.addRoundedRect(QRectF(cx - 4.8, cy - 2.6, 9.6, 4.6), 2.3, 2.3);
+			cloud.addEllipse(QPointF(cx - 1.2, cy - 2.4), 2.4, 2.4);
+			p.setBrush(QColor(fg.red(), fg.green(), fg.blue(), 48));
+			p.drawPath(cloud);
+			if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
+				p.drawLine(QPointF(cx - 2.2, cy + 2.6), QPointF(cx - 2.8, cy + 4.6));
+				p.drawLine(QPointF(cx + 0.5, cy + 2.6), QPointF(cx - 0.1, cy + 4.6));
+				p.drawLine(QPointF(cx + 3.0, cy + 2.6), QPointF(cx + 2.4, cy + 4.6));
+			} else if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) {
+				p.setPen(Qt::NoPen);
+				p.setBrush(fg);
+				p.drawEllipse(QPointF(cx - 2.5, cy + 3.8), 0.9, 0.9);
+				p.drawEllipse(QPointF(cx, cy + 4.2), 0.9, 0.9);
+				p.drawEllipse(QPointF(cx + 2.5, cy + 3.8), 0.9, 0.9);
+			} else if (code >= 95) {
+				p.drawLine(QPointF(cx + 0.5, cy + 1.8), QPointF(cx - 1.2, cy + 3.8));
+				p.drawLine(QPointF(cx - 1.2, cy + 3.8), QPointF(cx + 0.8, cy + 3.8));
+				p.drawLine(QPointF(cx + 0.8, cy + 3.8), QPointF(cx - 0.6, cy + 5.6));
+			}
+		} else {
+			// Sun
+			p.setBrush(QColor(fg.red(), fg.green(), fg.blue(), 64));
+			p.drawEllipse(QPointF(cx, cy), 3.0, 3.0);
+			for (int i = 0; i < 8; ++i) {
+				const double angle = i * (kPi / 4.0);
+				const double r1 = 4.1;
+				const double r2 = 5.6;
+				p.drawLine(
+					QPointF(cx + std::cos(angle) * r1, cy + std::sin(angle) * r1),
+					QPointF(cx + std::cos(angle) * r2, cy + std::sin(angle) * r2));
+			}
 		}
 		break;
 	}
 	case PillType::Rates: {
-		const auto coinColor = (fg.lightness() < 128)
-			? QColor(196, 108, 0)
-			: QColor(247, 147, 26);
-		p.setPen(QPen(coinColor, 1.2));
-		p.setBrush(QColor(coinColor.red(), coinColor.green(), coinColor.blue(), 60));
+		p.setPen(QPen(fg, 1.2));
+		p.setBrush(QColor(fg.red(), fg.green(), fg.blue(), 42));
 		p.drawEllipse(QPointF(cx, cy), 4.8, 4.8);
 		auto badgeFont = st::semiboldFont->f;
-		badgeFont.setPointSizeF(7.0);
+		badgeFont.setPixelSize(std::max(7, style::ConvertScale(8)));
 		p.setFont(badgeFont);
-		p.setPen(coinColor);
-		p.drawText(QRectF(cx - 4, cy - 4, 8, 8), Qt::AlignCenter, u"$"_q);
+		p.setPen(fg);
+		p.drawText(QRectF(cx - 4.5, cy - 4.5, 9.0, 9.0), Qt::AlignCenter, u"$"_q);
 		break;
 	}
 	case PillType::Cpu: {
@@ -752,30 +801,25 @@ void PaintPillIcon(QPainter &p, PillType type, const QRect &r, const QColor &fg)
 	case PillType::Btc:
 	case PillType::Eth:
 	case PillType::Usd:
-	case PillType::Eur: {
+	case PillType::Eur:
+	case PillType::Gold: {
 		const auto sym = (type == PillType::Btc)
 			? u"B"_q
 			: (type == PillType::Eth)
 			? u"E"_q
 			: (type == PillType::Usd)
 			? u"$"_q
-			: u"€"_q;
-		const auto lightTheme = (fg.lightness() < 128);
-		const auto coinColor = (type == PillType::Btc)
-			? (lightTheme ? QColor(196, 108, 0) : QColor(247, 147, 26))
-			: (type == PillType::Eth)
-			? (lightTheme ? QColor(65, 88, 196) : QColor(122, 148, 245))
-			: (type == PillType::Usd)
-			? (lightTheme ? QColor(34, 134, 78) : QColor(72, 187, 120))
-			: (lightTheme ? QColor(37, 99, 210) : QColor(96, 165, 250));
-		p.setPen(QPen(coinColor, 1.2));
-		p.setBrush(QColor(coinColor.red(), coinColor.green(), coinColor.blue(), 55));
-		p.drawEllipse(QPointF(cx, cy), 4.8, 4.8);
+			: (type == PillType::Gold)
+			? u"Au"_q
+			: u"\u20AC"_q;
+		p.setPen(QPen(fg, 1.2));
+		p.setBrush(QColor(fg.red(), fg.green(), fg.blue(), 42));
+		p.drawEllipse(QPointF(cx, cy), 5.0, 5.0);
 		auto badgeFont = st::semiboldFont->f;
-		badgeFont.setPointSizeF(7.0);
+		badgeFont.setPixelSize(std::max(6, style::ConvertScale(type == PillType::Gold ? 6 : 8)));
 		p.setFont(badgeFont);
-		p.setPen(coinColor);
-		p.drawText(QRectF(cx - 4, cy - 4, 8, 8), Qt::AlignCenter, sym);
+		p.setPen(fg);
+		p.drawText(QRectF(cx - 5.0, cy - 5.0, 10.0, 10.0), Qt::AlignCenter, sym);
 		break;
 	}
 	}
@@ -808,6 +852,7 @@ bool PillEnabled(PillType type) {
 	case PillType::Eth: return ConfigBool(kEthKey, false);
 	case PillType::Usd: return ConfigBool(kUsdKey, false);
 	case PillType::Eur: return ConfigBool(kEurKey, false);
+	case PillType::Gold: return ConfigBool(kGoldKey, false);
 	case PillType::Custom: return true;
 	}
 	return true;
@@ -828,6 +873,7 @@ void SetPillEnabled(PillType type, bool enabled) {
 	case PillType::Eth: SetConfigBool(kEthKey, enabled); break;
 	case PillType::Usd: SetConfigBool(kUsdKey, enabled); break;
 	case PillType::Eur: SetConfigBool(kEurKey, enabled); break;
+	case PillType::Gold: SetConfigBool(kGoldKey, enabled); break;
 	case PillType::Custom: break;
 	}
 }
@@ -952,18 +998,18 @@ QString CurrentWeatherText() {
 	if (!state.hasData) {
 		return u"--"_q;
 	}
-	const auto emoji = WeatherCodeToEmoji(state.weatherCode);
+	const auto tag = WeatherCodeToTag(state.weatherCode, IsRu());
 	if (state.isFahrenheit) {
 		const auto f = state.temperature * 9.0 / 5.0 + 32.0;
 		const auto rounded = qRound(f);
 		return u"%1 %2%3\u00B0F"_q
-			.arg(emoji)
+			.arg(tag)
 			.arg(rounded > 0 ? u"+"_q : QString())
 			.arg(rounded);
 	}
 	const auto rounded = qRound(state.temperature);
 	return u"%1 %2%3\u00B0C"_q
-		.arg(emoji)
+		.arg(tag)
 		.arg(rounded > 0 ? u"+"_q : QString())
 		.arg(rounded);
 }
@@ -1111,7 +1157,7 @@ void RefreshWeather(bool force) {
 	query.addQueryItem(u"current"_q, u"temperature_2m,weather_code"_q);
 	url.setQuery(query);
 
-	auto req = QNetworkRequest(url);
+	QNetworkRequest req{ url };
 	req.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram/2.0"_q);
 	req.setTransferTimeout(15000);
 
@@ -1154,7 +1200,10 @@ void RefreshRates(bool force) {
 	auto &state = GetRatesState();
 	const auto now = QDateTime::currentMSecsSinceEpoch();
 	const auto tickers = CurrentRatesTickers().split(',', Qt::SkipEmptyParts);
-	auto needsCrypto = tickers.isEmpty() || PillEnabled(PillType::Btc) || PillEnabled(PillType::Eth);
+	auto needsCrypto = tickers.isEmpty()
+		|| PillEnabled(PillType::Btc)
+		|| PillEnabled(PillType::Eth)
+		|| PillEnabled(PillType::Gold);
 	auto needsFiat = PillEnabled(PillType::Usd) || PillEnabled(PillType::Eur);
 	for (const auto &ticker : tickers) {
 		if (IsCryptoTicker(ticker)) {
@@ -1170,7 +1219,7 @@ void RefreshRates(bool force) {
 		return;
 	}
 
-	// 1. CoinGecko API for BTC, TON, ETH, SOL, DOGE, NOT
+	// 1. CoinGecko API for BTC, TON, ETH, SOL, DOGE, NOT, XAU (pax-gold)
 	const auto shouldFetchCrypto = needsCrypto
 		&& !state.cryptoInFlight
 		&& (force
@@ -1178,8 +1227,8 @@ void RefreshRates(bool force) {
 				&& (state.nextCryptoRetryAt == 0 || now >= state.nextCryptoRetryAt)));
 	if (shouldFetchCrypto) {
 		state.cryptoInFlight = true;
-		const auto cgUrl = QUrl(u"https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,the-open-network,ethereum,solana,dogecoin,notcoin&vs_currencies=usd,eur,rub"_q);
-		auto cgReq = QNetworkRequest(cgUrl);
+		const auto cgUrl = QUrl(u"https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,the-open-network,ethereum,solana,dogecoin,notcoin,pax-gold&vs_currencies=usd,eur,rub"_q);
+		QNetworkRequest cgReq{ cgUrl };
 		cgReq.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram/2.0"_q);
 		cgReq.setTransferTimeout(15000);
 
@@ -1210,6 +1259,7 @@ void RefreshRates(bool force) {
 				readUsd(u"solana"_q, state.solUsd);
 				readUsd(u"dogecoin"_q, state.dogeUsd);
 				readUsd(u"notcoin"_q, state.notUsd);
+				readUsd(u"pax-gold"_q, state.xauUsd);
 			}
 			if (anyUpdated) {
 				state.lastCryptoFetch = doneAt;
@@ -1231,7 +1281,7 @@ void RefreshRates(bool force) {
 	if (shouldFetchFiat) {
 		state.fiatInFlight = true;
 		const auto cbrUrl = QUrl(u"https://www.cbr-xml-daily.ru/daily_json.js"_q);
-		auto cbrReq = QNetworkRequest(cbrUrl);
+		QNetworkRequest cbrReq{ cbrUrl };
 		cbrReq.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram/2.0"_q);
 		cbrReq.setTransferTimeout(15000);
 
@@ -1315,7 +1365,11 @@ void PaintPills(
 	p.setRenderHint(QPainter::Antialiasing, true);
 	p.setRenderHint(QPainter::TextAntialiasing, true);
 
-	const bool isDark = (st::dialogsBg->c.lightness() < 128);
+	const auto md3Enabled = Exd::Md3::Enabled();
+	const auto useGlass = md3Enabled
+		&& Exd::Bool(u"glass_enabled"_q)
+		&& Exd::Bool(u"glass_headers"_q);
+	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 
 	for (int i = 0; i < int(pills.size()); ++i) {
 		const auto &pill = pills[i];
@@ -1333,48 +1387,72 @@ void PaintPills(
 		QPainterPath path;
 		path.addRoundedRect(QRectF(rect), r, r);
 
-		QColor fill;
-		QColor border;
+		QColor baseFill = md3Enabled ? tokens.surfaceContainerHigh : st::windowBgOver->c;
+		QColor baseText = md3Enabled ? tokens.onSurface : st::windowFg->c;
+		QColor baseIcon = md3Enabled ? tokens.primary : st::windowFg->c;
 
 		if (pill.type == PillType::Ghost && Exd::GhostActive()) {
-			fill = QColor(160, 110, 240, hovered ? 75 : (pressed ? 95 : 55));
-			border = QColor(160, 110, 240, 150);
+			baseFill = md3Enabled ? tokens.primaryContainer : st::windowBgActive->c;
+			baseText = md3Enabled ? tokens.onPrimaryContainer : st::windowFgActive->c;
+			baseIcon = baseText;
 		} else if (pill.type == PillType::Proxy && Core::App().settings().proxy().isEnabled()) {
-			fill = QColor(52, 180, 90, hovered ? 75 : (pressed ? 95 : 55));
-			border = QColor(52, 180, 90, 150);
+			baseFill = md3Enabled ? tokens.secondaryContainer : st::windowBgActive->c;
+			baseText = md3Enabled ? tokens.onSecondaryContainer : st::windowFgActive->c;
+			baseIcon = baseText;
+		} else if (pill.type == PillType::Custom && pill.accentColor.isValid()) {
+			baseIcon = pill.accentColor;
 		} else if (pill.type == PillType::DcPing) {
 			const auto ping = CurrentDcPingMs();
-			if (ping < 0) {
-				if (isDark) {
-					fill = QColor(255, 255, 255, hovered ? 32 : (pressed ? 46 : 20));
-					border = QColor(255, 255, 255, 34);
-				} else {
-					fill = QColor(0, 0, 0, hovered ? 26 : (pressed ? 40 : 15));
-					border = QColor(0, 0, 0, 24);
-				}
-			} else if (ping < 70) {
-				fill = isDark ? QColor(76, 175, 80, hovered ? 55 : 38) : QColor(76, 175, 80, hovered ? 45 : 30);
-				border = QColor(76, 175, 80, 110);
-			} else if (ping < 150) {
-				fill = isDark ? QColor(255, 193, 7, hovered ? 55 : 38) : QColor(255, 193, 7, hovered ? 45 : 30);
-				border = QColor(255, 193, 7, 110);
+			if (ping >= 0 && ping < 70) {
+				baseIcon = tokens.primary;
+			} else if (ping >= 150) {
+				baseIcon = st::attentionButtonFg->c;
 			} else {
-				fill = isDark ? QColor(244, 67, 54, hovered ? 55 : 38) : QColor(244, 67, 54, hovered ? 45 : 30);
-				border = QColor(244, 67, 54, 110);
-			}
-		} else {
-			if (isDark) {
-				fill = QColor(255, 255, 255, hovered ? 32 : (pressed ? 46 : 20));
-				border = QColor(255, 255, 255, 34);
-			} else {
-				fill = QColor(0, 0, 0, hovered ? 26 : (pressed ? 40 : 15));
-				border = QColor(0, 0, 0, 24);
+				baseIcon = baseText;
 			}
 		}
 
-		p.fillPath(path, fill);
-		p.setPen(QPen(border, style::ConvertScale(1)));
-		p.drawPath(path);
+		// Apply tonal hover/pressed state layer over resolved surface (zero 1px borders)
+		QColor effectiveFill = baseFill;
+		if (pressed) {
+			effectiveFill = BlendOver(
+				baseFill,
+				Exd::Md3::StateLayerColor(baseText, Exd::Md3::StateLayer::Pressed, md3Enabled));
+		} else if (hovered) {
+			effectiveFill = BlendOver(
+				baseFill,
+				Exd::Md3::StateLayerColor(baseText, Exd::Md3::StateLayer::Hover, md3Enabled));
+		}
+
+		if (useGlass) {
+			auto glassStyle = Exd::Md3::CurrentLiquidGlassStyle();
+			glassStyle.shadow = 0;
+			glassStyle.tint = baseFill;
+			glassStyle.tintAmount = std::max(glassStyle.tintAmount, 36);
+			p.save();
+			p.setClipPath(path);
+			Exd::Md3::PaintLiquidGlass(p, QRectF(rect), r, glassStyle);
+			p.restore();
+			if (pressed || hovered) {
+				p.setPen(Qt::NoPen);
+				p.setBrush(Exd::Md3::StateLayerColor(
+					baseText,
+					pressed ? Exd::Md3::StateLayer::Pressed : Exd::Md3::StateLayer::Hover,
+					true));
+				p.drawPath(path);
+			}
+		} else {
+			p.setPen(Qt::NoPen);
+			p.setBrush(effectiveFill);
+			p.drawPath(path);
+		}
+
+		// Guarantee WCAG AA (>= 4.5:1) text and icon contrast in both light & dark themes
+		const auto contrastBg = useGlass
+			? BlendOver(st::dialogsBg->c, QColor(effectiveFill.red(), effectiveFill.green(), effectiveFill.blue(), 160))
+			: effectiveFill;
+		const auto textColor = Exd::Md3::EnsureWcagAaBody(baseText, contrastBg);
+		const auto iconColor = Exd::Md3::EnsureWcagAaBody(baseIcon, contrastBg);
 
 		// Icon
 		const auto iconSize = style::ConvertScale(13);
@@ -1384,13 +1462,6 @@ void PaintPills(
 			rect.top() + (h - iconSize) / 2,
 			iconSize,
 			iconSize);
-
-		const auto iconColor = (pill.type == PillType::Ghost && Exd::GhostActive())
-			? (isDark ? QColor(200, 160, 255) : QColor(103, 58, 183))
-			: (pill.type == PillType::Proxy && Core::App().settings().proxy().isEnabled())
-			? (isDark ? QColor(100, 220, 130) : QColor(27, 132, 62))
-			: st::windowFg->c;
-
 		PaintPillIcon(p, pill.type, iconRect, iconColor);
 
 		// Text
@@ -1399,7 +1470,7 @@ void PaintPills(
 		const auto textRect = QRect(textLeft, rect.top(), std::max(1, textRight - textLeft), h);
 
 		p.setFont(st::semiboldFont);
-		p.setPen(st::windowFg);
+		p.setPen(textColor);
 		p.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, pill.text);
 	}
 
@@ -1425,7 +1496,16 @@ Widget::Widget(QWidget *parent, Window::SessionController *controller)
 
 	Config::Instance().changes(
 	) | rpl::filter([](const QString &key) {
-		return key.startsWith(u"pillstack_"_q);
+		return key.startsWith(u"pillstack_"_q)
+			|| key == u"md3"_q
+			|| key == u"ui_style_preset"_q
+			|| key == u"glass_enabled"_q
+			|| key == u"glass_headers"_q
+			|| key == u"md3_monet_palette"_q
+			|| key == u"md3_monet_color"_q
+			|| key == u"md3_monet_dynamic"_q
+			|| key == u"monet_true_amoled"_q
+			|| key == u"monet_contrast_level"_q;
 	}) | rpl::on_next([=](const QString &key) {
 		if (key == kPillStackEnabledKey) {
 			const auto shouldShow = Enabled() && !_suppressedByHeader;
@@ -1532,7 +1612,10 @@ namespace { [[nodiscard]] QString CustomPillLastValue(const QString &id); }
 void Widget::rebuildPills() {
 	_pills.clear();
 
-	const auto addPill = [&](PillType type, const QString &id, const QString &text, const QString &tooltip, const QColor &accent) {
+	const auto isRu = IsRu();
+	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+
+	const auto addPill = [&](PillType type, const QString &id, const QString &text, const QString &tooltip, const QColor &accent = QColor()) {
 		if (PillEnabled(type)) {
 			_pills.push_back({
 				.type = type,
@@ -1553,44 +1636,54 @@ void Widget::rebuildPills() {
 		PillType::DcPing,
 		u"dc_ping"_q,
 		pingText,
-		u"Telegram Data Center RTT (Click to re-ping socket)"_q,
-		QColor(76, 175, 80));
+		isRu
+			? u"\u0417\u0430\u0434\u0435\u0440\u0436\u043A\u0430 \u0434\u043E \u0434\u0430\u0442\u0430-\u0446\u0435\u043D\u0442\u0440\u0430 Telegram (\u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0438)"_q
+			: u"Telegram Data Center RTT (Click to re-ping socket)"_q);
 
 	addPill(
 		PillType::NetSpeed,
 		u"net_speed"_q,
 		CurrentNetSpeedText(),
-		u"Network Throughput (Click to cycle display mode)"_q,
-		QColor(33, 150, 243));
+		isRu
+			? u"\u0421\u043A\u043E\u0440\u043E\u0441\u0442\u044C \u0441\u0435\u0442\u0438 (\u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u0441\u043C\u0435\u043D\u044B \u0440\u0435\u0436\u0438\u043C\u0430)"_q
+			: u"Network Throughput (Click to cycle display mode)"_q);
 
 	addPill(
 		PillType::Ram,
 		u"ram"_q,
 		CurrentRamText(),
-		u"Memory Usage (Click to toggle System % / App Process RSS)"_q,
-		QColor(156, 39, 176));
+		isRu
+			? u"\u041F\u043E\u0442\u0440\u0435\u0431\u043B\u0435\u043D\u0438\u0435 \u041E\u0417\u0423 (\u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u0421\u0438\u0441\u0442\u0435\u043C\u0430 % / \u041F\u0440\u043E\u0446\u0435\u0441\u0441)"_q
+			: u"Memory Usage (Click to toggle System % / App Process RSS)"_q);
 
 	addPill(
 		PillType::Ghost,
 		u"ghost"_q,
-		Exd::GhostActive() ? u"Ghost: ON"_q : u"Ghost: OFF"_q,
-		u"Ghost Mode (Click to toggle stealth ON/OFF)"_q,
-		QColor(160, 110, 240));
+		Exd::GhostActive()
+			? (isRu ? u"\u041F\u0440\u0438\u0437\u0440\u0430\u043A: \u0412\u041A\u041B"_q : u"Ghost: ON"_q)
+			: (isRu ? u"\u041F\u0440\u0438\u0437\u0440\u0430\u043A: \u0412\u042B\u041A\u041B"_q : u"Ghost: OFF"_q),
+		isRu
+			? u"\u0420\u0435\u0436\u0438\u043C \u043F\u0440\u0438\u0437\u0440\u0430\u043A\u0430 (\u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F)"_q
+			: u"Ghost Mode (Click to toggle stealth ON/OFF)"_q);
 
 	addPill(
 		PillType::Proxy,
 		u"proxy"_q,
-		Core::App().settings().proxy().isEnabled() ? u"Proxy: ON"_q : u"Proxy: OFF"_q,
-		u"Proxy Connection (Click to toggle ON/OFF)"_q,
-		QColor(52, 180, 90));
+		Core::App().settings().proxy().isEnabled()
+			? (isRu ? u"\u041F\u0440\u043E\u043A\u0441\u0438: \u0412\u041A\u041B"_q : u"Proxy: ON"_q)
+			: (isRu ? u"\u041F\u0440\u043E\u043A\u0441\u0438: \u0412\u042B\u041A\u041B"_q : u"Proxy: OFF"_q),
+		isRu
+			? u"\u041F\u0440\u043E\u043A\u0441\u0438-\u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 (\u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F)"_q
+			: u"Proxy Connection (Click to toggle ON/OFF)"_q);
 
 	const auto cityName = CurrentWeatherCity();
 	addPill(
 		PillType::Weather,
 		u"weather"_q,
 		CurrentWeatherText(),
-		u"Weather in %1 (Click to toggle \u00B0C / \u00B0F)"_q.arg(cityName),
-		QColor(255, 152, 0));
+		(isRu
+			? u"\u041F\u043E\u0433\u043E\u0434\u0430: %1 (\u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u0441\u043C\u0435\u043D\u044B \u00B0C / \u00B0F)"_q
+			: u"Weather in %1 (Click to toggle \u00B0C / \u00B0F)"_q).arg(cityName));
 
 	const auto tickers = CurrentRatesTickers().split(',', Qt::SkipEmptyParts);
 	const auto &rstate = GetRatesState();
@@ -1600,50 +1693,51 @@ void Widget::rebuildPills() {
 		PillType::Rates,
 		u"rates"_q,
 		CurrentRatesText(),
-		u"Exchange Rates (%1 - Click to cycle tickers)"_q.arg(activeTicker),
-		QColor(247, 147, 26));
+		(isRu
+			? u"\u041A\u0443\u0440\u0441\u044B (%1 - \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u0441\u043C\u0435\u043D\u044B)"_q
+			: u"Exchange Rates (%1 - Click to cycle tickers)"_q).arg(activeTicker));
 
 	addPill(
 		PillType::Cpu,
 		u"cpu"_q,
 		CurrentCpuText(),
-		u"System CPU Usage"_q,
-		QColor(239, 83, 80));
+		isRu ? u"\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u043E\u0440\u0430"_q : u"System CPU Usage"_q);
 
 	addPill(
 		PillType::Cache,
 		u"cache"_q,
 		CurrentCacheText(),
-		u"Local Cache Size (Click to rescan)"_q,
-		QColor(0, 150, 136));
+		isRu ? u"\u0420\u0430\u0437\u043C\u0435\u0440 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0433\u043E \u043A\u044D\u0448\u0430 (\u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F)"_q : u"Local Cache Size (Click to rescan)"_q);
 
 	addPill(
 		PillType::Btc,
 		u"btc"_q,
 		FormatTickerValue(u"BTC"_q, rstate),
-		u"Bitcoin (BTC/USD) - Click to refresh"_q,
-		QColor(247, 147, 26));
+		isRu ? u"Bitcoin (BTC/USD) - \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F"_q : u"Bitcoin (BTC/USD) - Click to refresh"_q);
 
 	addPill(
 		PillType::Eth,
 		u"eth"_q,
 		FormatTickerValue(u"ETH"_q, rstate),
-		u"Ethereum (ETH/USD) - Click to refresh"_q,
-		QColor(98, 126, 234));
+		isRu ? u"Ethereum (ETH/USD) - \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F"_q : u"Ethereum (ETH/USD) - Click to refresh"_q);
 
 	addPill(
 		PillType::Usd,
 		u"usd"_q,
 		FormatTickerValue(u"USD/RUB"_q, rstate),
-		u"US Dollar (USD/RUB) - Click to refresh"_q,
-		QColor(56, 161, 105));
+		isRu ? u"\u0414\u043E\u043B\u043B\u0430\u0440 \u0421\u0428\u0410 (USD/RUB) - \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F"_q : u"US Dollar (USD/RUB) - Click to refresh"_q);
 
 	addPill(
 		PillType::Eur,
 		u"eur"_q,
 		FormatTickerValue(u"EUR/RUB"_q, rstate),
-		u"Euro (EUR/RUB) - Click to refresh"_q,
-		QColor(59, 130, 246));
+		isRu ? u"\u0415\u0432\u0440\u043E (EUR/RUB) - \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F"_q : u"Euro (EUR/RUB) - Click to refresh"_q);
+
+	addPill(
+		PillType::Gold,
+		u"gold"_q,
+		FormatTickerValue(u"XAU"_q, rstate),
+		isRu ? u"\u0417\u043E\u043B\u043E\u0442\u043E (XAU/USD) - \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F"_q : u"Gold (XAU/USD) - Click to refresh"_q);
 
 	for (const auto &def : CustomPills()) {
 		if (!def.enabled) {
@@ -1658,8 +1752,33 @@ void Widget::rebuildPills() {
 			PillType::Custom,
 			def.id,
 			txt,
-			def.url + u" (Click to refresh)"_q,
-			acc.isValid() ? acc : QColor(100, 181, 246));
+			def.url + (isRu ? u" (\u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F)"_q : u" (Click to refresh)"_q),
+			acc.isValid() ? acc : tokens.primary);
+	}
+
+	// Apply user-defined pillstack_order when configured
+	const auto orderRaw = ConfigString(kPillOrderKey, QString()).trimmed();
+	if (!orderRaw.isEmpty() && _pills.size() > 1) {
+		const auto orderList = orderRaw.split(',', Qt::SkipEmptyParts);
+		std::vector<QString> cleanOrder;
+		cleanOrder.reserve(orderList.size());
+		for (const auto &entry : orderList) {
+			const auto t = entry.trimmed();
+			if (!t.isEmpty()) {
+				cleanOrder.push_back(t);
+			}
+		}
+		const auto rankOf = [&](const QString &id) -> int {
+			for (int i = 0; i < int(cleanOrder.size()); ++i) {
+				if (cleanOrder[i] == id) {
+					return i;
+				}
+			}
+			return int(cleanOrder.size()) + 1000;
+		};
+		std::stable_sort(_pills.begin(), _pills.end(), [&](const PillInfo &a, const PillInfo &b) {
+			return rankOf(a.id) < rankOf(b.id);
+		});
 	}
 
 	// Compute geometries adhering to MD3 8dp spatial grid
@@ -1796,6 +1915,7 @@ void Widget::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 void Widget::contextMenuEvent(QContextMenuEvent *e) {
+	const auto isRu = IsRu();
 	const auto idx = pillAt(e->pos());
 	_menu = base::make_unique_q<Ui::PopupMenu>(
 		this,
@@ -1805,43 +1925,58 @@ void Widget::contextMenuEvent(QContextMenuEvent *e) {
 	const auto weakController = _controller;
 
 	if (weakController.get()) {
-		_menu->addAction(u"Datacenter Status (DC1-DC5)..."_q, [=] {
-			if (const auto strong = weakController.get()) {
-				ShowDcStatusBox(strong);
-			}
-		}, &st::menuIconInfo);
-		_menu->addAction(u"PillStack Settings..."_q, [=] {
-			if (const auto strong = weakController.get()) {
-				ShowSettingsBox(strong);
-			}
-		}, &st::menuIconSettings);
+		_menu->addAction(
+			isRu ? u"\u0421\u0442\u0430\u0442\u0443\u0441 \u0434\u0430\u0442\u0430-\u0446\u0435\u043D\u0442\u0440\u043E\u0432 (DC1-DC5)..."_q : u"Datacenter Status (DC1-DC5)..."_q,
+			[=] {
+				if (const auto strong = weakController.get()) {
+					ShowDcStatusBox(strong);
+				}
+			},
+			&st::menuIconInfo);
+		_menu->addAction(
+			isRu ? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 PillStack..."_q : u"PillStack Settings..."_q,
+			[=] {
+				if (const auto strong = weakController.get()) {
+					ShowSettingsBox(strong);
+				}
+			},
+			&st::menuIconSettings);
 		_menu->addSeparator();
 	}
 
-	_menu->addAction(u"Refresh All Telemetry"_q, [=] {
-		if (PillEnabled(PillType::DcPing)) {
-			TriggerDcPingProbe(weakController.get());
-		}
-		if (PillEnabled(PillType::Weather)) {
-			RefreshWeather(true);
-		}
-		if (PillEnabled(PillType::Rates)) {
-			RefreshRates(true);
-		}
-		if (weakWidget) {
-			weakWidget->updateData();
-		}
-	}, &st::menuIconRestore);
-
-	if (idx >= 0 && idx < int(_pills.size())) {
-		const auto pill = _pills[idx];
-		_menu->addSeparator();
-		_menu->addAction(u"Hide '%1' Badge"_q.arg(pill.id), [=] {
-			SetPillEnabled(pill.type, false);
+	_menu->addAction(
+		isRu ? u"\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0432\u0441\u044E \u0442\u0435\u043B\u0435\u043C\u0435\u0442\u0440\u0438\u044E"_q : u"Refresh All Telemetry"_q,
+		[=] {
+			if (PillEnabled(PillType::DcPing)) {
+				TriggerDcPingProbe(weakController.get());
+			}
+			if (PillEnabled(PillType::Weather)) {
+				RefreshWeather(true);
+			}
+			if (AnyRatesPillEnabled()) {
+				RefreshRates(true);
+			}
+			RefreshCustomPills(true);
 			if (weakWidget) {
 				weakWidget->updateData();
 			}
-		}, &st::menuIconRemove);
+		},
+		&st::menuIconRestore);
+
+	if (idx >= 0 && idx < int(_pills.size())) {
+		const auto pill = _pills[idx];
+		if (pill.type != PillType::Custom) {
+			_menu->addSeparator();
+			_menu->addAction(
+				(isRu ? u"\u0421\u043A\u0440\u044B\u0442\u044C \u0431\u0435\u0439\u0434\u0436 '%1'"_q : u"Hide '%1' Badge"_q).arg(pill.id),
+				[=] {
+					SetPillEnabled(pill.type, false);
+					if (weakWidget) {
+						weakWidget->updateData();
+					}
+				},
+				&st::menuIconRemove);
+		}
 	}
 
 	_menu->popup(e->globalPos());
@@ -1889,7 +2024,9 @@ void Widget::onPillClicked(int index) {
 			}
 			if (!selected.valid()) {
 				if (const auto controller = _controller.get()) {
-					controller->showToast(u"No proxy server configured."_q);
+					controller->showToast(IsRu()
+						? u"\u041F\u0440\u043E\u043A\u0441\u0438-\u0441\u0435\u0440\u0432\u0435\u0440 \u043D\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D."_q
+						: u"No proxy server configured."_q);
 				}
 				return;
 			}
@@ -1921,6 +2058,7 @@ void Widget::onPillClicked(int index) {
 	case PillType::Eth:
 	case PillType::Usd:
 	case PillType::Eur:
+	case PillType::Gold:
 		RefreshRates(true);
 		updateData();
 		break;
@@ -2107,7 +2245,7 @@ void RefreshCustomPills(bool force) {
 			continue;
 		}
 		rt.inFlight = true;
-		auto req = QNetworkRequest(url);
+		QNetworkRequest req{ url };
 		req.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram/2.0"_q);
 		req.setTransferTimeout(12000);
 		const auto reply = manager->get(req);
@@ -2160,16 +2298,16 @@ void ShowCustomPillsBox(not_null<Window::SessionController*> controller) {
 			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(isRu ? u"Название (напр. TON)"_q : u"Label (e.g. TON)"_q)),
 			fieldMargins);
 		const auto urlField = formCard->add(
-			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(u"HTTP(S) JSON URL"_q)),
+			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(isRu ? u"HTTP(S) JSON URL"_q : u"HTTP(S) JSON URL"_q)),
 			fieldMargins);
 		const auto pathField = formCard->add(
-			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(u"JSONPath (e.g. data.price or items[0].val)"_q)),
+			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(isRu ? u"JSONPath (напр. data.price или items[0].val)"_q : u"JSONPath (e.g. data.price or items[0].val)"_q)),
 			fieldMargins);
 		const auto fmtField = formCard->add(
-			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(u"Template ({label}: {v})"_q), u"{label}: {v}"_q),
+			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(isRu ? u"Шаблон ({label}: {v})"_q : u"Template ({label}: {v})"_q), u"{label}: {v}"_q),
 			fieldMargins);
 		const auto colorField = formCard->add(
-			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(u"Accent Hex (#64B5F6)"_q), u"#64B5F6"_q),
+			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(isRu ? u"Акцентный цвет Hex (#64B5F6)"_q : u"Accent Hex (#64B5F6)"_q), u"#64B5F6"_q),
 			fieldMargins);
 
 		Exd::Md3::AddCardRow(
@@ -2378,38 +2516,152 @@ void ShowDcStatusBox(not_null<Window::SessionController*> controller) {
 	}));
 }
 
-void ShowSettingsBox(not_null<Window::SessionController*> controller) {
+namespace {
+
+[[nodiscard]] QStringList ResolvedPillOrder() {
+	const QStringList defaults = {
+		u"dc_ping"_q, u"net_speed"_q, u"ram"_q, u"ghost"_q, u"proxy"_q,
+		u"weather"_q, u"rates"_q, u"cpu"_q, u"cache"_q, u"btc"_q,
+		u"eth"_q, u"usd"_q, u"eur"_q, u"gold"_q,
+	};
+	const auto raw = ConfigString(kPillOrderKey, QString()).trimmed();
+	QStringList out;
+	if (!raw.isEmpty()) {
+		for (const auto &part : raw.split(',', Qt::SkipEmptyParts)) {
+			const auto t = part.trimmed();
+			if (!t.isEmpty() && !out.contains(t)) {
+				out.push_back(t);
+			}
+		}
+	}
+	for (const auto &def : defaults) {
+		if (!out.contains(def)) {
+			out.push_back(def);
+		}
+	}
+	for (const auto &cp : CustomPills()) {
+		if (!cp.id.isEmpty() && !out.contains(cp.id)) {
+			out.push_back(cp.id);
+		}
+	}
+	return out;
+}
+
+[[nodiscard]] QString PillOrderDisplayName(const QString &id, bool isRu) {
+	if (id == u"dc_ping"_q) return isRu ? u"\u041F\u0438\u043D\u0433 DC"_q : u"DC Ping"_q;
+	if (id == u"net_speed"_q) return isRu ? u"\u0421\u043A\u043E\u0440\u043E\u0441\u0442\u044C \u0441\u0435\u0442\u0438"_q : u"Network Speed"_q;
+	if (id == u"ram"_q) return u"RAM"_q;
+	if (id == u"ghost"_q) return isRu ? u"\u0420\u0435\u0436\u0438\u043C \u043F\u0440\u0438\u0437\u0440\u0430\u043A\u0430"_q : u"Ghost Mode"_q;
+	if (id == u"proxy"_q) return isRu ? u"\u041F\u0440\u043E\u043A\u0441\u0438"_q : u"Proxy"_q;
+	if (id == u"weather"_q) return isRu ? u"\u041F\u043E\u0433\u043E\u0434\u0430"_q : u"Weather"_q;
+	if (id == u"rates"_q) return isRu ? u"\u041A\u0443\u0440\u0441\u044B"_q : u"Exchange Rates"_q;
+	if (id == u"cpu"_q) return u"CPU"_q;
+	if (id == u"cache"_q) return isRu ? u"\u041A\u044D\u0448"_q : u"Cache"_q;
+	if (id == u"btc"_q) return u"BTC"_q;
+	if (id == u"eth"_q) return u"ETH"_q;
+	if (id == u"usd"_q) return u"USD/RUB"_q;
+	if (id == u"eur"_q) return u"EUR/RUB"_q;
+	if (id == u"gold"_q) return isRu ? u"\u0417\u043E\u043B\u043E\u0442\u043E (XAU)"_q : u"Gold (XAU)"_q;
+	for (const auto &cp : CustomPills()) {
+		if (cp.id == id) {
+			return cp.label.isEmpty() ? cp.id : cp.label;
+		}
+	}
+	return id;
+}
+
+void ShowPillOrderBox(not_null<Window::SessionController*> controller) {
+	const auto isRu = IsRu();
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(st::boxWideWidth);
-		box->setTitle(rpl::single(u"PillStack Information Badges"_q));
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u041F\u043E\u0440\u044F\u0434\u043E\u043A \u043F\u0438\u043B\u043B\u043E\u0432"_q
+			: u"PillStack Order"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+
+		const auto container = box->verticalLayout();
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu
+				? u"\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u043F\u0438\u043B\u043B, \u0447\u0442\u043E\u0431\u044B \u043F\u0435\u0440\u0435\u043C\u0435\u0441\u0442\u0438\u0442\u044C \u0435\u0433\u043E \u0432\u044B\u0448\u0435"_q
+				: u"Click a pill to move it earlier in the bar"_q);
+		const auto card = Exd::Md3::AddCard(container);
+		const auto order = ResolvedPillOrder();
+		for (int i = 0; i < int(order.size()); ++i) {
+			const auto id = order[i];
+			const auto label = QString::number(i + 1) + u". "_q + PillOrderDisplayName(id, isRu);
+			Exd::Md3::AddCardRow(
+				card,
+				label,
+				(i == 0)
+					? (isRu ? u"\u041F\u0435\u0440\u0432\u044B\u0439 \u0432 \u0441\u043F\u0438\u0441\u043A\u0435"_q : u"First in bar"_q)
+					: (isRu ? u"\u041F\u043E\u0434\u043D\u044F\u0442\u044C \u043D\u0430 1 \u043F\u043E\u0437\u0438\u0446\u0438\u044E"_q : u"Move up 1 position"_q),
+				[=] {
+					if (i <= 0) {
+						return;
+					}
+					auto next = ResolvedPillOrder();
+					if (i < int(next.size())) {
+						next.swapItemsAt(i - 1, i);
+						SetConfigString(kPillOrderKey, next.join(u','));
+					}
+					box->closeBox();
+					ShowPillOrderBox(controller);
+				},
+				(i > 0) ? (isRu ? u"\u0412\u044B\u0448\u0435"_q : u"Up"_q) : QString());
+		}
+
+		box->addLeftButton(rpl::single(isRu ? u"\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C"_q : u"Reset"_q), [=] {
+			SetConfigString(kPillOrderKey, QString());
+			box->closeBox();
+			ShowPillOrderBox(controller);
+		});
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
+} // namespace
+
+void ShowSettingsBox(not_null<Window::SessionController*> controller) {
+	const auto isRu = IsRu();
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu
+			? u"\u0418\u043D\u0444\u043E\u0440\u043C\u0430\u0446\u0438\u043E\u043D\u043D\u044B\u0435 \u043F\u0438\u043B\u043B\u044B (PillStack)"_q
+			: u"PillStack Information Badges"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto container = box->verticalLayout();
 
-		Ui::AddSubsectionTitle(container, rpl::single(u"General"_q));
-		Ui::AddSkip(container, 8);
+		Exd::Md3::AddHeroHeader(
+			container,
+			u"PillStack"_q,
+			isRu
+				? u"\u0416\u0438\u0432\u0430\u044F \u0442\u0435\u043B\u0435\u043C\u0435\u0442\u0440\u0438\u044F, \u043F\u043E\u0433\u043E\u0434\u0430, \u043A\u0443\u0440\u0441\u044B \u0438 \u043A\u0430\u0441\u0442\u043E\u043C\u043D\u044B\u0435 JSON-\u043F\u0438\u043B\u043B\u044B"_q
+				: u"Live telemetry, weather, rates, gold (XAU) and custom JSON pills"_q,
+			&st::menuIconInfo,
+			u"MD3"_q);
 
-		const auto masterToggle = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Enable PillStack Bar in Sidebar Header"_q),
-				st::settingsButtonNoIcon));
-		masterToggle->toggleOn(rpl::single(Enabled()));
-		masterToggle->toggledChanges() | rpl::on_next([](bool enabled) {
-			SetConfigBool(kPillStackEnabledKey, enabled);
-			for (const auto w : QApplication::topLevelWidgets()) {
-				if (w) w->update();
-			}
-		}, masterToggle->lifetime());
+		Exd::Md3::AddSectionLabel(container, isRu ? u"\u041E\u0441\u043D\u043E\u0432\u043D\u043E\u0435"_q : u"General"_q);
+		const auto generalCard = Exd::Md3::AddCard(container);
 
-		const auto posBtn = container->add(
+		Exd::Md3::AddCardToggle(
+			generalCard,
+			isRu ? u"\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u043F\u0430\u043D\u0435\u043B\u044C PillStack \u0432 \u0441\u043F\u0438\u0441\u043A\u0435 \u0447\u0430\u0442\u043E\u0432"_q : u"Enable PillStack Bar in Sidebar"_q,
+			Enabled(),
+			[](bool enabled) {
+				SetConfigBool(kPillStackEnabledKey, enabled);
+				Exd::Md3::RepaintAll();
+			});
+
+		const auto posBtn = generalCard->add(
 			object_ptr<Ui::SettingsButton>(
-				container,
+				generalCard,
 				Exd::Config::Instance().intChanges(
 					u"pillstack_position"_q
-				) | rpl::map([](int v) {
+				) | rpl::map([isRu](int v) {
 					return (v == 1)
-						? u"Position: Bottom of Chat List"_q
-						: u"Position: Top of Chat List"_q;
+						? (isRu ? u"\u0420\u0430\u0441\u043F\u043E\u043B\u043E\u0436\u0435\u043D\u0438\u0435: \u0421\u043D\u0438\u0437\u0443 \u0441\u043F\u0438\u0441\u043A\u0430 \u0447\u0430\u0442\u043E\u0432"_q : u"Position: Bottom of Chat List"_q)
+						: (isRu ? u"\u0420\u0430\u0441\u043F\u043E\u043B\u043E\u0436\u0435\u043D\u0438\u0435: \u0421\u0432\u0435\u0440\u0445\u0443 \u0441\u043F\u0438\u0441\u043A\u0430 \u0447\u0430\u0442\u043E\u0432"_q : u"Position: Top of Chat List"_q);
 				}),
 				st::settingsButtonNoIcon));
 		posBtn->setClickedCallback([] {
@@ -2417,234 +2669,197 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			Exd::Config::Instance().setInt(u"pillstack_position"_q, next);
 		});
 
-		Ui::AddSkip(container, 16);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Telemetry & Hardware Monitors"_q));
-		Ui::AddSkip(container, 8);
+		Exd::Md3::AddCardRow(
+			generalCard,
+			isRu ? u"\u041F\u043E\u0440\u044F\u0434\u043E\u043A \u043F\u0438\u043B\u043B\u043E\u0432"_q : u"Pill Order"_q,
+			isRu ? u"\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u043E\u0440\u044F\u0434\u043E\u043A \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F \u043F\u0438\u043B\u043B\u043E\u0432"_q : u"Reorder pills in the bar"_q,
+			[=] { ShowPillOrderBox(controller); });
 
-		const auto pingToggle = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"DC Ping & RTT Latency Badge"_q),
-				st::settingsButtonNoIcon));
-		pingToggle->toggleOn(rpl::single(PillEnabled(PillType::DcPing)));
-		pingToggle->toggledChanges() | rpl::on_next([](bool val) {
-			SetPillEnabled(PillType::DcPing, val);
-		}, pingToggle->lifetime());
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"\u0422\u0435\u043B\u0435\u043C\u0435\u0442\u0440\u0438\u044F \u0438 \u0441\u0438\u0441\u0442\u0435\u043C\u0430"_q : u"Telemetry & Hardware Monitors"_q);
+		const auto telemetryCard = Exd::Md3::AddCard(container);
 
-		Ui::AddSkip(container, 4);
+		Exd::Md3::AddCardToggle(
+			telemetryCard,
+			isRu ? u"\u041F\u0438\u043D\u0433 \u0434\u0430\u0442\u0430-\u0446\u0435\u043D\u0442\u0440\u0430 (DC RTT)"_q : u"DC Ping & RTT Latency Badge"_q,
+			PillEnabled(PillType::DcPing),
+			[](bool val) { SetPillEnabled(PillType::DcPing, val); });
+
 		const auto currentPing = CurrentDcPingMs();
-		const auto pingLabel = (currentPing >= 0)
-			? u"%1ms"_q.arg(currentPing)
-			: u"--"_q;
-		const auto pingBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Probe Active Data Center Now (DC%1: %2)"_q
-					.arg(GetDcPingState().dcId)
-					.arg(pingLabel)),
-				st::settingsButtonNoIcon));
-		pingBtn->setClickedCallback([=] {
-			TriggerDcPingProbe(controller);
-		});
-		const auto dcStatusBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Check All Datacenters (DC1 - DC5)"_q),
-				st::settingsButtonNoIcon));
-		dcStatusBtn->setClickedCallback([=] {
-			ShowDcStatusBox(controller);
-		});
+		const auto pingLabel = (currentPing >= 0) ? u"%1ms"_q.arg(currentPing) : u"--"_q;
+		Exd::Md3::AddCardRow(
+			telemetryCard,
+			(isRu ? u"\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0439 DC (DC%1: %2)"_q : u"Probe Active Data Center Now (DC%1: %2)"_q)
+				.arg(GetDcPingState().dcId)
+				.arg(pingLabel),
+			QString(),
+			[=] { TriggerDcPingProbe(controller); });
+		Exd::Md3::AddCardRow(
+			telemetryCard,
+			isRu ? u"\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u0432\u0441\u0435 \u0434\u0430\u0442\u0430-\u0446\u0435\u043D\u0442\u0440\u044B (DC1 - DC5)"_q : u"Check All Datacenters (DC1 - DC5)"_q,
+			QString(),
+			[=] { ShowDcStatusBox(controller); });
 
-		Ui::AddSkip(container, 8);
-		const auto speedToggle = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Network Throughput Monitor Badge"_q),
-				st::settingsButtonNoIcon));
-		speedToggle->toggleOn(rpl::single(PillEnabled(PillType::NetSpeed)));
-		speedToggle->toggledChanges() | rpl::on_next([](bool val) {
-			SetPillEnabled(PillType::NetSpeed, val);
-		}, speedToggle->lifetime());
+		Exd::Md3::AddCardToggle(
+			telemetryCard,
+			isRu ? u"\u0421\u043A\u043E\u0440\u043E\u0441\u0442\u044C \u0441\u0435\u0442\u0438"_q : u"Network Throughput Monitor Badge"_q,
+			PillEnabled(PillType::NetSpeed),
+			[](bool val) { SetPillEnabled(PillType::NetSpeed, val); });
+		Exd::Md3::AddCardRow(
+			telemetryCard,
+			isRu ? u"\u0421\u043C\u0435\u043D\u0438\u0442\u044C \u0440\u0435\u0436\u0438\u043C \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u0438 \u0441\u0435\u0442\u0438"_q : u"Cycle Network Speed Mode"_q,
+			isRu ? u"\u0414\u043E\u043C\u0438\u043D\u0430\u043D\u0442 / \u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 / \u041E\u0442\u0434\u0430\u0447\u0430 / \u041E\u0431\u0430"_q : u"Dominant / Download / Upload / Combined"_q,
+			[] { CycleNetSpeedMode(); });
 
-		Ui::AddSkip(container, 4);
-		const auto speedModeBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Cycle Network Speed Mode (Dominant / Download / Upload / Combined)"_q),
-				st::settingsButtonNoIcon));
-		speedModeBtn->setClickedCallback([=] {
-			CycleNetSpeedMode();
-		});
+		Exd::Md3::AddCardToggle(
+			telemetryCard,
+			isRu ? u"\u041F\u043E\u0442\u0440\u0435\u0431\u043B\u0435\u043D\u0438\u0435 \u041E\u0417\u0423 (RAM)"_q : u"RAM / Memory Usage Badge"_q,
+			PillEnabled(PillType::Ram),
+			[](bool val) { SetPillEnabled(PillType::Ram, val); });
+		Exd::Md3::AddCardRow(
+			telemetryCard,
+			isRu ? u"\u041F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u0435\u0436\u0438\u043C RAM"_q : u"Toggle RAM Mode"_q,
+			isRu ? u"\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u0430\u044F \u043F\u0430\u043C\u044F\u0442\u044C % / \u041F\u0440\u043E\u0446\u0435\u0441\u0441 Telegram RSS"_q : u"System Memory % / Telegram Process RSS"_q,
+			[] { CycleRamMode(); });
 
-		Ui::AddSkip(container, 8);
-		const auto ramToggle = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"RAM / Memory Usage Badge"_q),
-				st::settingsButtonNoIcon));
-		ramToggle->toggleOn(rpl::single(PillEnabled(PillType::Ram)));
-		ramToggle->toggledChanges() | rpl::on_next([](bool val) {
-			SetPillEnabled(PillType::Ram, val);
-		}, ramToggle->lifetime());
+		Exd::Md3::AddCardToggle(
+			telemetryCard,
+			isRu ? u"\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u043F\u0440\u043E\u0446\u0435\u0441\u0441\u043E\u0440\u0430 (CPU)"_q : u"CPU Usage Badge"_q,
+			PillEnabled(PillType::Cpu),
+			[](bool val) { SetPillEnabled(PillType::Cpu, val); });
+		Exd::Md3::AddCardToggle(
+			telemetryCard,
+			isRu ? u"\u0420\u0430\u0437\u043C\u0435\u0440 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0433\u043E \u043A\u044D\u0448\u0430"_q : u"Cache Size Badge"_q,
+			PillEnabled(PillType::Cache),
+			[](bool val) { SetPillEnabled(PillType::Cache, val); });
 
-		Ui::AddSkip(container, 4);
-		const auto ramModeBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Toggle RAM Mode (System Memory % / Telegram Process RSS)"_q),
-				st::settingsButtonNoIcon));
-		ramModeBtn->setClickedCallback([=] {
-			CycleRamMode();
-		});
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"\u041F\u0440\u0438\u0432\u0430\u0442\u043D\u043E\u0441\u0442\u044C \u0438 \u0441\u0435\u0442\u044C"_q : u"Privacy & Network Badges"_q);
+		const auto privacyCard = Exd::Md3::AddCard(container);
 
-		Ui::AddSkip(container, 16);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Privacy & Network Badges"_q));
-		Ui::AddSkip(container, 8);
+		Exd::Md3::AddCardToggle(
+			privacyCard,
+			isRu ? u"\u0418\u043D\u0434\u0438\u043A\u0430\u0442\u043E\u0440 \u0440\u0435\u0436\u0438\u043C\u0430 \u043F\u0440\u0438\u0437\u0440\u0430\u043A\u0430"_q : u"Ghost Mode Status Badge"_q,
+			PillEnabled(PillType::Ghost),
+			[](bool val) { SetPillEnabled(PillType::Ghost, val); });
+		Exd::Md3::AddCardToggle(
+			privacyCard,
+			isRu ? u"\u0418\u043D\u0434\u0438\u043A\u0430\u0442\u043E\u0440 \u043F\u0440\u043E\u043A\u0441\u0438"_q : u"Proxy Status Badge"_q,
+			PillEnabled(PillType::Proxy),
+			[](bool val) { SetPillEnabled(PillType::Proxy, val); });
 
-		const auto ghostToggle = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Ghost Mode Status Badge"_q),
-				st::settingsButtonNoIcon));
-		ghostToggle->toggleOn(rpl::single(PillEnabled(PillType::Ghost)));
-		ghostToggle->toggledChanges() | rpl::on_next([](bool val) {
-			SetPillEnabled(PillType::Ghost, val);
-		}, ghostToggle->lifetime());
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"\u041F\u043E\u0433\u043E\u0434\u0430 (Open-Meteo)"_q : u"Live Weather (Open-Meteo)"_q);
+		const auto weatherCard = Exd::Md3::AddCard(container, 8);
+		const auto fieldPad = style::margins(style::ConvertScale(16), style::ConvertScale(2), style::ConvertScale(16), style::ConvertScale(6));
 
-		Ui::AddSkip(container, 4);
-		const auto proxyToggle = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Proxy Status Badge"_q),
-				st::settingsButtonNoIcon));
-		proxyToggle->toggleOn(rpl::single(PillEnabled(PillType::Proxy)));
-		proxyToggle->toggledChanges() | rpl::on_next([](bool val) {
-			SetPillEnabled(PillType::Proxy, val);
-		}, proxyToggle->lifetime());
+		Exd::Md3::AddCardToggle(
+			weatherCard,
+			isRu ? u"\u0411\u0435\u0439\u0434\u0436 \u043F\u043E\u0433\u043E\u0434\u044B Open-Meteo"_q : u"Open-Meteo Weather Badge"_q,
+			PillEnabled(PillType::Weather),
+			[](bool val) { SetPillEnabled(PillType::Weather, val); });
+		Exd::Md3::AddCardToggle(
+			weatherCard,
+			isRu ? u"\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u0424\u0430\u0440\u0435\u043D\u0433\u0435\u0439\u0442 (\u00B0F) \u0432\u043C\u0435\u0441\u0442\u043E \u0426\u0435\u043B\u044C\u0441\u0438\u044F (\u00B0C)"_q : u"Use Fahrenheit (\u00B0F) instead of Celsius (\u00B0C)"_q,
+			GetWeatherState().isFahrenheit,
+			[](bool val) { SetWeatherUnit(val ? WeatherUnit::Fahrenheit : WeatherUnit::Celsius); });
 
-		Ui::AddSkip(container, 16);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Live Weather (Open-Meteo)"_q));
-		Ui::AddSkip(container, 8);
-
-		const auto weatherToggle = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Open-Meteo Weather Badge"_q),
-				st::settingsButtonNoIcon));
-		weatherToggle->toggleOn(rpl::single(PillEnabled(PillType::Weather)));
-		weatherToggle->toggledChanges() | rpl::on_next([](bool val) {
-			SetPillEnabled(PillType::Weather, val);
-		}, weatherToggle->lifetime());
-
-		Ui::AddSkip(container, 4);
-		const auto unitToggle = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Use Fahrenheit (\u00B0F) instead of Celsius (\u00B0C)"_q),
-				st::settingsButtonNoIcon));
-		unitToggle->toggleOn(rpl::single(GetWeatherState().isFahrenheit));
-		unitToggle->toggledChanges() | rpl::on_next([](bool val) {
-			SetWeatherUnit(val ? WeatherUnit::Fahrenheit : WeatherUnit::Celsius);
-		}, unitToggle->lifetime());
-
-		Ui::AddSkip(container, 8);
-		const auto cityField = container->add(
+		const auto cityField = weatherCard->add(
 			object_ptr<Ui::InputField>(
-				container,
+				weatherCard,
 				st::defaultInputField,
-				rpl::single(u"City Name"_q),
-				CurrentWeatherCity()));
-
-		Ui::AddSkip(container, 8);
-		const auto latField = container->add(
+				rpl::single(isRu ? u"\u0413\u043E\u0440\u043E\u0434"_q : u"City Name"_q),
+				CurrentWeatherCity()),
+			fieldPad);
+		const auto latField = weatherCard->add(
 			object_ptr<Ui::InputField>(
-				container,
+				weatherCard,
 				st::defaultInputField,
-				rpl::single(u"Latitude (e.g. 52.5200)"_q),
-				ConfigString(kWeatherLatKey, u"52.5200"_q)));
-
-		Ui::AddSkip(container, 8);
-		const auto lonField = container->add(
+				rpl::single(isRu ? u"\u0428\u0438\u0440\u043E\u0442\u0430 (\u043D\u0430\u043F\u0440. 52.5200)"_q : u"Latitude (e.g. 52.5200)"_q),
+				ConfigString(kWeatherLatKey, u"52.5200"_q)),
+			fieldPad);
+		const auto lonField = weatherCard->add(
 			object_ptr<Ui::InputField>(
-				container,
+				weatherCard,
 				st::defaultInputField,
-				rpl::single(u"Longitude (e.g. 13.4050)"_q),
-				ConfigString(kWeatherLonKey, u"13.4050"_q)));
+				rpl::single(isRu ? u"\u0414\u043E\u043B\u0433\u043E\u0442\u0430 (\u043D\u0430\u043F\u0440. 13.4050)"_q : u"Longitude (e.g. 13.4050)"_q),
+				ConfigString(kWeatherLonKey, u"13.4050"_q)),
+			fieldPad);
+		Exd::Md3::AddCardRow(
+			weatherCard,
+			isRu ? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043B\u043E\u043A\u0430\u0446\u0438\u044E \u0438 \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C"_q : u"Save Weather Location & Fetch"_q,
+			QString(),
+			[=] {
+				SetWeatherLocation(
+					cityField->getLastText(),
+					latField->getLastText(),
+					lonField->getLastText());
+			});
 
-		Ui::AddSkip(container, 8);
-		const auto saveWeatherBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Save Weather Location & Fetch"_q),
-				st::settingsButtonNoIcon));
-		saveWeatherBtn->setClickedCallback([=] {
-			SetWeatherLocation(
-				cityField->getLastText(),
-				latField->getLastText(),
-				lonField->getLastText());
-		});
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"\u041A\u0443\u0440\u0441\u044B \u0432\u0430\u043B\u044E\u0442, \u043A\u0440\u0438\u043F\u0442\u043E \u0438 \u0437\u043E\u043B\u043E\u0442\u043E"_q : u"Crypto, Currency & Gold Rates"_q);
+		const auto ratesCard = Exd::Md3::AddCard(container, 8);
 
-		Ui::AddSkip(container, 16);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Crypto & Currency Exchange Rates"_q));
-		Ui::AddSkip(container, 8);
+		Exd::Md3::AddCardToggle(
+			ratesCard,
+			isRu ? u"\u041E\u0431\u0449\u0438\u0439 \u0431\u0435\u0439\u0434\u0436 \u043A\u0443\u0440\u0441\u043E\u0432 (\u043F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0430\u0435\u043C\u044B\u0439)"_q : u"Cycling Exchange Rates Badge"_q,
+			PillEnabled(PillType::Rates),
+			[](bool val) { SetPillEnabled(PillType::Rates, val); });
 
-		const auto ratesToggle = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Exchange Rates Badge"_q),
-				st::settingsButtonNoIcon));
-		ratesToggle->toggleOn(rpl::single(PillEnabled(PillType::Rates)));
-		ratesToggle->toggledChanges() | rpl::on_next([](bool val) {
-			SetPillEnabled(PillType::Rates, val);
-		}, ratesToggle->lifetime());
-
-		Ui::AddSkip(container, 8);
-		const auto tickersField = container->add(
+		const auto tickersField = ratesCard->add(
 			object_ptr<Ui::InputField>(
-				container,
+				ratesCard,
 				st::defaultInputField,
-				rpl::single(u"Customizable Tickers (comma-separated, e.g. BTC, TON, ETH, SOL, USD/RUB, EUR/RUB)"_q),
-				CurrentRatesTickers()));
+				rpl::single(isRu
+					? u"\u0422\u0438\u043A\u0435\u0440\u044B \u0447\u0435\u0440\u0435\u0437 \u0437\u0430\u043F\u044F\u0442\u0443\u044E (BTC, TON, ETH, SOL, XAU, USD/RUB, EUR/RUB)"_q
+					: u"Tickers (comma-separated, e.g. BTC, TON, ETH, SOL, XAU, USD/RUB, EUR/RUB)"_q),
+				CurrentRatesTickers()),
+			fieldPad);
+		Exd::Md3::AddCardRow(
+			ratesCard,
+			isRu ? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0442\u0438\u043A\u0435\u0440\u044B \u0438 \u043E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u043A\u0443\u0440\u0441\u044B"_q : u"Save Tickers & Refresh Rates"_q,
+			QString(),
+			[=] { SetRatesTickers(tickersField->getLastText()); });
 
-		Ui::AddSkip(container, 8);
-		const auto saveTickersBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Save Tickers & Refresh Rates"_q),
-				st::settingsButtonNoIcon));
-		saveTickersBtn->setClickedCallback([=] {
-			SetRatesTickers(tickersField->getLastText());
-		});
+		Exd::Md3::AddCardToggle(
+			ratesCard,
+			isRu ? u"\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439 \u0431\u0435\u0439\u0434\u0436 BTC"_q : u"Dedicated BTC Badge"_q,
+			PillEnabled(PillType::Btc),
+			[](bool val) { SetPillEnabled(PillType::Btc, val); });
+		Exd::Md3::AddCardToggle(
+			ratesCard,
+			isRu ? u"\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439 \u0431\u0435\u0439\u0434\u0436 ETH"_q : u"Dedicated ETH Badge"_q,
+			PillEnabled(PillType::Eth),
+			[](bool val) { SetPillEnabled(PillType::Eth, val); });
+		Exd::Md3::AddCardToggle(
+			ratesCard,
+			isRu ? u"\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439 \u0431\u0435\u0439\u0434\u0436 USD"_q : u"Dedicated USD Badge"_q,
+			PillEnabled(PillType::Usd),
+			[](bool val) { SetPillEnabled(PillType::Usd, val); });
+		Exd::Md3::AddCardToggle(
+			ratesCard,
+			isRu ? u"\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439 \u0431\u0435\u0439\u0434\u0436 EUR"_q : u"Dedicated EUR Badge"_q,
+			PillEnabled(PillType::Eur),
+			[](bool val) { SetPillEnabled(PillType::Eur, val); });
+		Exd::Md3::AddCardToggle(
+			ratesCard,
+			isRu ? u"\u041E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439 \u0431\u0435\u0439\u0434\u0436 \u0417\u043E\u043B\u043E\u0442\u043E (XAU)"_q : u"Dedicated Gold (XAU) Badge"_q,
+			PillEnabled(PillType::Gold),
+			[](bool val) { SetPillEnabled(PillType::Gold, val); });
 
-		Ui::AddSkip(container, 12);
-		Ui::AddSubsectionTitle(container, rpl::single(u"Additional Telemetry & Ticker Pills"_q));
-		Ui::AddSkip(container, 6);
-		const auto addSimpleToggle = [&](const QString &label, PillType t) {
-			const auto btn = container->add(
-				object_ptr<Ui::SettingsButton>(
-					container,
-					rpl::single(label),
-					st::settingsButtonNoIcon));
-			btn->toggleOn(rpl::single(PillEnabled(t)));
-			btn->toggledChanges() | rpl::on_next([t](bool val) {
-				SetPillEnabled(t, val);
-			}, btn->lifetime());
-		};
-		addSimpleToggle(u"CPU Usage Badge"_q, PillType::Cpu);
-		addSimpleToggle(u"Cache Size Badge"_q, PillType::Cache);
-		addSimpleToggle(u"Dedicated BTC Badge"_q, PillType::Btc);
-		addSimpleToggle(u"Dedicated ETH Badge"_q, PillType::Eth);
-		addSimpleToggle(u"Dedicated USD Badge"_q, PillType::Usd);
-		addSimpleToggle(u"Dedicated EUR Badge"_q, PillType::Eur);
-		Ui::AddSkip(container, 8);
-		const auto customPillsBtn = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(u"Custom Pills Builder (HTTP / JSONPath)..."_q),
-				st::settingsButtonNoIcon));
-		customPillsBtn->setClickedCallback([=] {
-			ShowCustomPillsBox(controller);
-		});
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"\u041A\u0430\u0441\u0442\u043E\u043C\u043D\u044B\u0435 \u043F\u0438\u043B\u043B\u044B"_q : u"Custom Pills"_q);
+		const auto customCard = Exd::Md3::AddCard(container);
+		Exd::Md3::AddCardRow(
+			customCard,
+			isRu ? u"\u041A\u043E\u043D\u0441\u0442\u0440\u0443\u043A\u0442\u043E\u0440 \u043A\u0430\u0441\u0442\u043E\u043C\u043D\u044B\u0445 \u043F\u0438\u043B\u043B\u043E\u0432 (HTTP / JSONPath)"_q : u"Custom Pills Builder (HTTP / JSONPath)"_q,
+			isRu ? u"\u0421\u043E\u0437\u0434\u0430\u043D\u0438\u0435, \u044D\u043A\u0441\u043F\u043E\u0440\u0442 \u0438 \u0438\u043C\u043F\u043E\u0440\u0442 JSON"_q : u"Create, export & import custom JSON pills"_q,
+			[=] { ShowCustomPillsBox(controller); });
 
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
