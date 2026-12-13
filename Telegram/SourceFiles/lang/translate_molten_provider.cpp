@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_entity.h"
 
 #include <QtCore/QCryptographicHash>
+#include <QtCore/QDateTime>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -22,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QRandomGenerator>
 #include <QtCore/QStringList>
 #include <QtCore/QUrl>
+#include <QtCore/QUrlQuery>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
@@ -355,6 +357,69 @@ void PostJsonOrForm(
 	});
 }
 
+
+void GetRaw(
+		const QUrl &url,
+		Fn<void(HttpResult)> done) {
+	if (!url.isValid() || url.host().isEmpty()) {
+		done(HttpResult{ .transportError = u"invalid url"_q });
+		return;
+	}
+	auto request = QNetworkRequest(url);
+	request.setTransferTimeout(kHttpTimeoutMs);
+	request.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::NoLessSafeRedirectPolicy);
+	const auto manager = new QNetworkAccessManager();
+	const auto state = std::make_shared<ReplyState>();
+	const auto reply = manager->get(request);
+	QObject::connect(reply, &QNetworkReply::readyRead, [state, reply] {
+		if (state->tooLarge) {
+			return;
+		}
+		const auto chunk = reply->readAll();
+		if (state->body.size() + chunk.size() > kMaxBodySize) {
+			state->tooLarge = true;
+			reply->abort();
+			return;
+		}
+		state->body.append(chunk);
+	});
+	QObject::connect(reply, &QNetworkReply::finished, [=] {
+		if (state->done) {
+			return;
+		}
+		state->done = true;
+		auto result = HttpResult();
+		result.status = reply->attribute(
+			QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		if (reply->error() != QNetworkReply::NoError && !result.status) {
+			result.transportError = reply->errorString();
+		} else if (!state->tooLarge) {
+			result.body = state->body + reply->readAll();
+		}
+		manager->deleteLater();
+		done(std::move(result));
+	});
+}
+
+[[nodiscard]] std::optional<QString> ParseMicrosoftResponse(const QByteArray &body) {
+	const auto doc = QJsonDocument::fromJson(body);
+	if (!doc.isArray()) {
+		return std::nullopt;
+	}
+	const auto arr = doc.array();
+	if (arr.isEmpty()) {
+		return std::nullopt;
+	}
+	const auto translations = arr.first().toObject().value(u"translations"_q).toArray();
+	if (translations.isEmpty()) {
+		return std::nullopt;
+	}
+	const auto text = translations.first().toObject().value(u"text"_q).toString();
+	return text.isEmpty() ? std::nullopt : std::optional<QString>(text);
+}
+
 void RequestLlmAttempt(
 		const QString &text,
 		LanguageId to,
@@ -462,6 +527,10 @@ private:
 		const QString &text,
 		LanguageId to,
 		Fn<void(std::optional<QString>)> done);
+	void requestMicrosoft(
+		const QString &text,
+		LanguageId to,
+		Fn<void(std::optional<QString>)> done);
 
 	const MoltenTranslateProviderKind _kind;
 
@@ -522,6 +591,9 @@ void MoltenTranslateProvider::requestText(
 		break;
 	case MoltenTranslateProviderKind::Baidu:
 		requestBaidu(text, to, std::move(done));
+		break;
+	case MoltenTranslateProviderKind::Microsoft:
+		requestMicrosoft(text, to, std::move(done));
 		break;
 	}
 }
@@ -660,6 +732,66 @@ void MoltenTranslateProvider::requestBaidu(
 		});
 }
 
+
+void MoltenTranslateProvider::requestMicrosoft(
+		const QString &text,
+		LanguageId to,
+		Fn<void(std::optional<QString>)> done) {
+	struct TokenCache {
+		QString jwt;
+		qint64 fetchedAtMs = 0;
+	};
+	static TokenCache cache;
+
+	const auto runTranslate = [text, to, done = std::move(done)](const QString &jwt) {
+		if (jwt.isEmpty()) {
+			done(std::nullopt);
+			return;
+		}
+		auto target = to.twoLetterCode();
+		if (target == u"zh"_q) {
+			target = u"zh-Hans"_q;
+		}
+		QUrl url(u"https://api-edge.cognitive.microsofttranslator.com/translate"_q);
+		QUrlQuery q;
+		q.addQueryItem(u"from"_q, QString());
+		q.addQueryItem(u"to"_q, target);
+		q.addQueryItem(u"api-version"_q, u"3.0"_q);
+		url.setQuery(q);
+		QJsonArray payload;
+		QJsonObject item;
+		item.insert(u"Text"_q, text);
+		payload.push_back(item);
+		const auto body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
+		PostJsonOrForm(
+			url,
+			{ { u"Authorization"_q, u"Bearer "_q + jwt } },
+			"application/json",
+			body,
+			[=](HttpResult result) {
+				const auto ok = result.status >= 200 && result.status < 300;
+				done(ok ? ParseMicrosoftResponse(result.body) : std::nullopt);
+			});
+	};
+
+	const auto now = QDateTime::currentMSecsSinceEpoch();
+	if (!cache.jwt.isEmpty() && (now - cache.fetchedAtMs < 8 * 60 * 1000)) {
+		runTranslate(cache.jwt);
+		return;
+	}
+	GetRaw(
+		QUrl(u"https://edge.microsoft.com/translate/auth"_q),
+		[runTranslate](HttpResult res) {
+			if (res.status >= 200 && res.status < 300 && !res.body.trimmed().isEmpty()) {
+				cache.jwt = QString::fromUtf8(res.body.trimmed());
+				cache.fetchedAtMs = QDateTime::currentMSecsSinceEpoch();
+				runTranslate(cache.jwt);
+			} else {
+				runTranslate(QString());
+			}
+		});
+}
+
 [[nodiscard]] bool DeepLReady() {
 	return !Exd::String(u"ai_translate_deepl_key"_q).trimmed().isEmpty();
 }
@@ -699,6 +831,8 @@ bool MoltenTranslateProviderReady(MoltenTranslateProviderKind kind) {
 	case MoltenTranslateProviderKind::Baidu:
 		return !Exd::String(u"ai_translate_baidu_app_id"_q).trimmed().isEmpty()
 			&& !Exd::String(u"ai_translate_baidu_secret"_q).trimmed().isEmpty();
+	case MoltenTranslateProviderKind::Microsoft:
+		return true;
 	}
 	return false;
 }

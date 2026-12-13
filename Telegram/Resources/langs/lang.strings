@@ -10842,6 +10842,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_exd_provider_deepl" = "DeepL";
 "lng_exd_provider_llm" = "LLM (OpenAI-compatible)";
 "lng_exd_provider_baidu" = "Baidu";
+"lng_exd_provider_microsoft" = "Microsoft";
 "lng_exd_translate_baidu_app_id" = "Baidu App ID";
 "lng_exd_translate_baidu_secret" = "Baidu secret key";
 "lng_exd_translate_none" = "Not set";

@@ -50,6 +50,7 @@ enum class PillType : int {
 	Eth = 10,
 	Usd = 11,
 	Eur = 12,
+	Custom = 13,
 };
 
 enum class NetSpeedDisplayMode : int {
@@ -170,5 +171,20 @@ private:
 // Settings Box
 void ShowSettingsBox(not_null<Window::SessionController*> controller);
 void ShowDcStatusBox(not_null<Window::SessionController*> controller);
+
+struct CustomPillDef {
+	QString id;
+	QString label;
+	QString url;
+	QString jsonPath;
+	QString formatTemplate; // e.g. "{label}: {v}"
+	QString colorHex;
+	int refreshSec = 60;
+	bool enabled = true;
+};
+[[nodiscard]] std::vector<CustomPillDef> CustomPills();
+void SaveCustomPills(const std::vector<CustomPillDef> &pills);
+void RefreshCustomPills(bool force = false);
+void ShowCustomPillsBox(not_null<Window::SessionController*> controller);
 
 } // namespace Exd::PillStack

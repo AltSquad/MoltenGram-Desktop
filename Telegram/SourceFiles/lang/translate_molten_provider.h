@@ -27,6 +27,7 @@ enum class MoltenTranslateProviderKind {
 	Yandex,
 	OpenAICompatible,
 	Baidu,
+	Microsoft,
 };
 
 [[nodiscard]] std::unique_ptr<TranslateProvider> CreateMoltenTranslateProvider(

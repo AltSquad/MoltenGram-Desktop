@@ -36,7 +36,7 @@ namespace Ui {
 std::unique_ptr<TranslateProvider> CreateTranslateProvider(
 		not_null<Main::Session*> session) {
 	if (const auto molten = Exd::Int(u"translate_provider"_q);
-		molten >= 2 && molten <= 5) {
+		molten >= 2 && molten <= 6) {
 		// Provider indices are fixed by the settings combo:
 		// 0 = Telegram, 1 = Google, 2 = DeepL, 3 = Yandex, 4 = LLM, 5 = Baidu.
 		const auto kind = (molten == 2)
@@ -45,7 +45,9 @@ std::unique_ptr<TranslateProvider> CreateTranslateProvider(
 			? MoltenTranslateProviderKind::Yandex
 			: (molten == 4)
 			? MoltenTranslateProviderKind::OpenAICompatible
-			: MoltenTranslateProviderKind::Baidu;
+			: (molten == 5)
+			? MoltenTranslateProviderKind::Baidu
+			: MoltenTranslateProviderKind::Microsoft;
 		if (auto provider = CreateMoltenTranslateProvider(kind)) {
 			return provider;
 		}

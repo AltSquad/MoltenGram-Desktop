@@ -163,6 +163,8 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"hide_copy_toast"_q, false },
 		{ u"capture_protection"_q, false },
 		{ u"hide_spam_emoji_status"_q, false },
+		{ u"force_snow"_q, false },
+		{ u"custom_font_path"_q, QString() },
 		{ u"sbx_leak_tokens"_q, false },
 		{ u"profile_music_cover"_q, true },
 		{ u"exd_profile_music_card"_q, true },

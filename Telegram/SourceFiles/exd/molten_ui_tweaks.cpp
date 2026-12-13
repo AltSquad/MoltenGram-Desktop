@@ -6,6 +6,10 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "exd/molten_ui_tweaks.h"
+#include <QtCore/QFileInfo>
+#include <QtGui/QFontDatabase>
+#include <QtWidgets/QApplication>
+#include <QtWidgets/QFileDialog>
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 
@@ -297,6 +301,72 @@ void ShowSettingsSearchBox(not_null<Window::SessionController*> controller) {
 
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 		box->setFocusCallback([=] { queryField->setFocusFast(); });
+	}));
+}
+
+
+void ApplyCustomFont() {
+	const auto path = Exd::String(u"custom_font_path"_q).trimmed();
+	if (path.isEmpty() || !QFileInfo::exists(path)) {
+		return;
+	}
+	const auto fontId = QFontDatabase::addApplicationFont(path);
+	if (fontId < 0) {
+		return;
+	}
+	const auto families = QFontDatabase::applicationFontFamilies(fontId);
+	if (!families.isEmpty()) {
+		auto f = QApplication::font();
+		f.setFamily(families.first());
+		QApplication::setFont(f);
+	}
+}
+
+void ShowCustomFontBox(not_null<Window::SessionController*> controller) {
+	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(isRu ? u"Пользовательский шрифт (.ttf / .otf)"_q : u"Custom Font Manager (.ttf / .otf)"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+		const auto content = box->verticalLayout();
+		const auto curPath = Exd::String(u"custom_font_path"_q).trimmed();
+		const auto curLabel = curPath.isEmpty()
+			? (isRu ? u"Системный (по умолчанию)"_q : u"System Default"_q)
+			: QFileInfo(curPath).fileName();
+		const auto card = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			card,
+			isRu ? u"Выбрать файл шрифта..."_q : u"Choose Font File (.ttf / .otf)..."_q,
+			curLabel,
+			[=] {
+				const auto picked = QFileDialog::getOpenFileName(
+					nullptr,
+					isRu ? u"Выбрать шрифт"_q : u"Select Font File"_q,
+					QString(),
+					u"Fonts (*.ttf *.otf)"_q);
+				if (!picked.isEmpty()) {
+					Exd::Config::Instance().setString(u"custom_font_path"_q, picked);
+					ApplyCustomFont();
+					Exd::Md3::RepaintAll();
+					controller->showToast(isRu ? u"Шрифт применён (для полного эффекта перезапустите клиент)"_q : u"Font applied (restart for full coverage)"_q);
+					box->closeBox();
+				}
+			});
+		Exd::Md3::AddCardRow(
+			card,
+			isRu ? u"Сбросить шрифт по умолчанию"_q : u"Reset to Default Font"_q,
+			QString(),
+			[=] {
+				Exd::Config::Instance().setString(u"custom_font_path"_q, QString());
+				controller->showToast(isRu ? u"Шрифт сброшен (перезапустите клиент)"_q : u"Font reset (restart to apply)"_q);
+				box->closeBox();
+			});
+		Exd::Md3::AddCardToggle(
+			card,
+			isRu ? u"Принудительный снег в меню (Force Snow)"_q : u"Force Snowfall in Drawer"_q,
+			Exd::Bool(u"force_snow"_q),
+			[](bool v) { Exd::Config::Instance().setBool(u"force_snow"_q, v); });
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
 

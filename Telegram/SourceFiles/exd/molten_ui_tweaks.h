@@ -32,5 +32,7 @@ void ShowHideElementsBox(not_null<Window::SessionController*> controller);
 void ShowMenusButtonsBox(not_null<Window::SessionController*> controller);
 void ShowWhatsNewBox(not_null<Window::SessionController*> controller);
 void ShowSettingsSearchBox(not_null<Window::SessionController*> controller);
+void ApplyCustomFont();
+void ShowCustomFontBox(not_null<Window::SessionController*> controller);
 
 } // namespace Exd::UiTweaks

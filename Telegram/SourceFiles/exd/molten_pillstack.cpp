@@ -32,6 +32,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_widgets.h"
 
 #include <QtCore/QDateTime>
+#include <QtCore/QDir>
+#include <QtCore/QSaveFile>
 #include <QtCore/QDirIterator>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
@@ -56,6 +58,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QShowEvent>
 #include <QtGui/QWheelEvent>
 #include <QtGui/QContextMenuEvent>
+#include <QtGui/QClipboard>
 #include <QtWidgets/QApplication>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkProxy>
@@ -726,6 +729,14 @@ void PaintPillIcon(QPainter &p, PillType type, const QRect &r, const QColor &fg)
 		}
 		break;
 	}
+	case PillType::Custom: {
+		p.setPen(QPen(fg, 1.3));
+		p.setBrush(Qt::NoBrush);
+		p.drawEllipse(QPointF(cx, cy), 4.4, 4.4);
+		p.setBrush(fg);
+		p.drawEllipse(QPointF(cx, cy), 1.6, 1.6);
+		break;
+	}
 	case PillType::Cache: {
 		p.setPen(QPen(fg, 1.2));
 		p.setBrush(Qt::NoBrush);
@@ -791,6 +802,7 @@ bool PillEnabled(PillType type) {
 	case PillType::Eth: return ConfigBool(kEthKey, false);
 	case PillType::Usd: return ConfigBool(kUsdKey, false);
 	case PillType::Eur: return ConfigBool(kEurKey, false);
+	case PillType::Custom: return true;
 	}
 	return true;
 }
@@ -810,6 +822,7 @@ void SetPillEnabled(PillType type, bool enabled) {
 	case PillType::Eth: SetConfigBool(kEthKey, enabled); break;
 	case PillType::Usd: SetConfigBool(kUsdKey, enabled); break;
 	case PillType::Eur: SetConfigBool(kEurKey, enabled); break;
+	case PillType::Custom: break;
 	}
 }
 
@@ -1502,6 +1515,7 @@ void Widget::updateData() {
 	if (AnyRatesPillEnabled()) {
 		RefreshRates(false);
 	}
+	RefreshCustomPills(false);
 
 	rebuildPills();
 	update();
@@ -1622,6 +1636,23 @@ void Widget::rebuildPills() {
 		FormatTickerValue(u"EUR/RUB"_q, rstate),
 		u"Euro (EUR/RUB) - Click to refresh"_q,
 		QColor(59, 130, 246));
+
+	for (const auto &def : CustomPills()) {
+		if (!def.enabled) {
+			continue;
+		}
+		const auto &rt = GetCustomPillsStore().runtime[def.id];
+		auto txt = def.formatTemplate;
+		txt.replace(u"{label}"_q, def.label);
+		txt.replace(u"{v}"_q, rt.lastValue.isEmpty() ? u"--"_q : rt.lastValue);
+		const QColor acc(def.colorHex);
+		addPill(
+			PillType::Custom,
+			def.id,
+			txt,
+			def.url + u" (Click to refresh)"_q,
+			acc.isValid() ? acc : QColor(100, 181, 246));
+	}
 
 	// Compute geometries adhering to MD3 8dp spatial grid
 	const auto font = st::semiboldFont;
@@ -1885,6 +1916,10 @@ void Widget::onPillClicked(int index) {
 		RefreshRates(true);
 		updateData();
 		break;
+	case PillType::Custom:
+		RefreshCustomPills(true);
+		updateData();
+		break;
 	}
 }
 
@@ -1892,6 +1927,335 @@ void Widget::onPillClicked(int index) {
 // Settings Box Implementation
 // ---------------------------------------------------------------------------
 
+
+
+namespace {
+
+struct CustomPillRuntime {
+	QString lastValue;
+	qint64 lastFetchMs = 0;
+	bool inFlight = false;
+};
+
+struct CustomPillsStore {
+	bool loaded = false;
+	std::vector<CustomPillDef> defs;
+	std::map<QString, CustomPillRuntime> runtime;
+};
+
+CustomPillsStore &GetCustomPillsStore() {
+	static CustomPillsStore store;
+	return store;
+}
+
+[[nodiscard]] QString CustomPillsPath() {
+	const auto dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+	QDir().mkpath(dir);
+	return dir + u"/molten_custom_pills.json"_q;
+}
+
+[[nodiscard]] QString ExtractJsonPath(const QJsonValue &root, const QString &path) {
+	if (path.trimmed().isEmpty()) {
+		return root.isString() ? root.toString() : QString::number(root.toDouble());
+	}
+	auto cur = root;
+	const auto parts = path.trimmed().split('.', Qt::SkipEmptyParts);
+	for (const auto &rawPart : parts) {
+		auto key = rawPart;
+		int arrIdx = -1;
+		const auto lbr = key.indexOf('[');
+		if (lbr >= 0) {
+			const auto rbr = key.indexOf(']', lbr + 1);
+			if (rbr > lbr + 1) {
+				arrIdx = key.mid(lbr + 1, rbr - lbr - 1).toInt();
+			}
+			key = key.left(lbr);
+		}
+		if (!key.isEmpty()) {
+			if (!cur.isObject()) {
+				return QString();
+			}
+			cur = cur.toObject().value(key);
+		}
+		if (arrIdx >= 0) {
+			if (!cur.isArray()) {
+				return QString();
+			}
+			const auto arr = cur.toArray();
+			if (arrIdx >= arr.size()) {
+				return QString();
+			}
+			cur = arr.at(arrIdx);
+		}
+	}
+	if (cur.isString()) {
+		return cur.toString();
+	}
+	if (cur.isDouble()) {
+		const auto v = cur.toDouble();
+		return (std::abs(v - std::round(v)) < 1e-6)
+			? QString::number(qint64(std::llround(v)))
+			: QString::number(v, 'f', 2);
+	}
+	if (cur.isBool()) {
+		return cur.toBool() ? u"true"_q : u"false"_q;
+	}
+	return QString();
+}
+
+void EnsureCustomPillsLoaded() {
+	auto &store = GetCustomPillsStore();
+	if (store.loaded) {
+		return;
+	}
+	store.loaded = true;
+	QFile f(CustomPillsPath());
+	if (!f.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	const auto arr = QJsonDocument::fromJson(f.readAll()).array();
+	for (const auto &v : arr) {
+		const auto o = v.toObject();
+		CustomPillDef d;
+		d.id = o.value(u"id"_q).toString();
+		d.label = o.value(u"label"_q).toString();
+		d.url = o.value(u"url"_q).toString();
+		d.jsonPath = o.value(u"jsonPath"_q).toString();
+		d.formatTemplate = o.value(u"format"_q).toString(u"{label}: {v}"_q);
+		d.colorHex = o.value(u"color"_q).toString(u"#64B5F6"_q);
+		d.refreshSec = std::clamp(o.value(u"refreshSec"_q).toInt(60), 10, 86400);
+		d.enabled = o.value(u"enabled"_q).toBool(true);
+		if (!d.id.isEmpty() && !d.url.isEmpty()) {
+			store.defs.push_back(std::move(d));
+		}
+	}
+}
+
+[[nodiscard]] QByteArray SerializeCustomPillsJson(const std::vector<CustomPillDef> &pills) {
+	QJsonArray arr;
+	for (const auto &d : pills) {
+		QJsonObject o;
+		o.insert(u"id"_q, d.id);
+		o.insert(u"label"_q, d.label);
+		o.insert(u"url"_q, d.url);
+		o.insert(u"jsonPath"_q, d.jsonPath);
+		o.insert(u"format"_q, d.formatTemplate);
+		o.insert(u"color"_q, d.colorHex);
+		o.insert(u"refreshSec"_q, d.refreshSec);
+		o.insert(u"enabled"_q, d.enabled);
+		arr.push_back(o);
+	}
+	return QJsonDocument(arr).toJson(QJsonDocument::Indented);
+}
+
+} // namespace
+
+std::vector<CustomPillDef> CustomPills() {
+	EnsureCustomPillsLoaded();
+	return GetCustomPillsStore().defs;
+}
+
+void SaveCustomPills(const std::vector<CustomPillDef> &pills) {
+	EnsureCustomPillsLoaded();
+	GetCustomPillsStore().defs = pills;
+	QSaveFile sf(CustomPillsPath());
+	if (sf.open(QIODevice::WriteOnly)) {
+		sf.write(SerializeCustomPillsJson(pills));
+		sf.commit();
+	}
+}
+
+void RefreshCustomPills(bool force) {
+	if (!QCoreApplication::instance() || Core::Quitting() || !Enabled()) {
+		return;
+	}
+	EnsureCustomPillsLoaded();
+	auto &store = GetCustomPillsStore();
+	if (store.defs.empty()) {
+		return;
+	}
+	const auto manager = NetworkManager();
+	if (!manager) {
+		return;
+	}
+	const auto now = QDateTime::currentMSecsSinceEpoch();
+	for (const auto &def : store.defs) {
+		if (!def.enabled || def.url.isEmpty()) {
+			continue;
+		}
+		auto &rt = store.runtime[def.id];
+		if (rt.inFlight) {
+			continue;
+		}
+		if (!force && rt.lastFetchMs > 0 && (now - rt.lastFetchMs < qint64(def.refreshSec) * 1000)) {
+			continue;
+		}
+		const QUrl url(def.url);
+		if (!url.isValid() || (url.scheme() != u"https"_q && url.scheme() != u"http"_q)) {
+			continue;
+		}
+		rt.inFlight = true;
+		auto req = QNetworkRequest(url);
+		req.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram/2.0"_q);
+		req.setTransferTimeout(12000);
+		const auto reply = manager->get(req);
+		const auto id = def.id;
+		const auto jsonPath = def.jsonPath;
+		QObject::connect(reply, &QNetworkReply::finished, reply, [reply, id, jsonPath] {
+			reply->deleteLater();
+			auto &rtRef = GetCustomPillsStore().runtime[id];
+			rtRef.inFlight = false;
+			if (Core::Quitting()) {
+				return;
+			}
+			rtRef.lastFetchMs = QDateTime::currentMSecsSinceEpoch();
+			if (reply->error() == QNetworkReply::NoError) {
+				const auto raw = reply->readAll();
+				const auto doc = QJsonDocument::fromJson(raw);
+				if (doc.isObject()) {
+					const auto val = ExtractJsonPath(QJsonValue(doc.object()), jsonPath);
+					if (!val.isEmpty()) {
+						rtRef.lastValue = val;
+					}
+				} else if (doc.isArray()) {
+					const auto val = ExtractJsonPath(QJsonValue(doc.array()), jsonPath);
+					if (!val.isEmpty()) {
+						rtRef.lastValue = val;
+					}
+				} else {
+					const auto plain = QString::fromUtf8(raw).trimmed().left(32);
+					if (!plain.isEmpty()) {
+						rtRef.lastValue = plain;
+					}
+				}
+			}
+		});
+	}
+}
+
+void ShowCustomPillsBox(not_null<Window::SessionController*> controller) {
+	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setWidth(st::boxWideWidth);
+		box->setTitle(rpl::single(isRu ? u"Конструктор кастомных пиллов"_q : u"Custom Pills Builder"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+		const auto container = box->verticalLayout();
+
+		const auto labelField = container->add(
+			object_ptr<Ui::InputField>(container, st::defaultInputField, rpl::single(isRu ? u"Название (напр. TON)"_q : u"Label (e.g. TON)"_q)),
+			st::boxRowPadding);
+		const auto urlField = container->add(
+			object_ptr<Ui::InputField>(container, st::defaultInputField, rpl::single(u"HTTP(S) JSON URL"_q)),
+			st::boxRowPadding);
+		const auto pathField = container->add(
+			object_ptr<Ui::InputField>(container, st::defaultInputField, rpl::single(u"JSONPath (e.g. data.price or items[0].val)"_q)),
+			st::boxRowPadding);
+		const auto fmtField = container->add(
+			object_ptr<Ui::InputField>(container, st::defaultInputField, rpl::single(u"Template ({label}: {v})"_q), u"{label}: {v}"_q),
+			st::boxRowPadding);
+		const auto colorField = container->add(
+			object_ptr<Ui::InputField>(container, st::defaultInputField, rpl::single(u"Accent Hex (#64B5F6)"_q), u"#64B5F6"_q),
+			st::boxRowPadding);
+
+		const auto addBtn = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(isRu ? u"Добавить кастомный пилл"_q : u"Add Custom Pill"_q),
+				st::settingsButtonNoIcon));
+		addBtn->setClickedCallback([=] {
+			const auto url = urlField->getLastText().trimmed();
+			const auto label = labelField->getLastText().trimmed();
+			if (url.isEmpty() || label.isEmpty()) {
+				controller->showToast(isRu ? u"Укажите название и URL"_q : u"Enter both label and URL"_q);
+				return;
+			}
+			auto list = CustomPills();
+			CustomPillDef d;
+			d.id = u"custom_%1"_q.arg(QDateTime::currentMSecsSinceEpoch());
+			d.label = label;
+			d.url = url;
+			d.jsonPath = pathField->getLastText().trimmed();
+			d.formatTemplate = fmtField->getLastText().trimmed().isEmpty() ? u"{label}: {v}"_q : fmtField->getLastText().trimmed();
+			d.colorHex = colorField->getLastText().trimmed().isEmpty() ? u"#64B5F6"_q : colorField->getLastText().trimmed();
+			list.push_back(std::move(d));
+			SaveCustomPills(list);
+			RefreshCustomPills(true);
+			box->closeBox();
+			ShowCustomPillsBox(controller);
+		});
+
+		const auto exportBtn = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(isRu ? u"Экспорт JSON в буфер"_q : u"Export Pills JSON to Clipboard"_q),
+				st::settingsButtonNoIcon));
+		exportBtn->setClickedCallback([=] {
+			if (auto cb = QApplication::clipboard()) {
+				cb->setText(QString::fromUtf8(SerializeCustomPillsJson(CustomPills())));
+				controller->showToast(isRu ? u"JSON скопирован"_q : u"Copied JSON to clipboard"_q);
+			}
+		});
+
+		const auto importBtn = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(isRu ? u"Импорт JSON из буфера"_q : u"Import Pills JSON from Clipboard"_q),
+				st::settingsButtonNoIcon));
+		importBtn->setClickedCallback([=] {
+			const auto cb = QApplication::clipboard();
+			const auto doc = cb ? QJsonDocument::fromJson(cb->text().toUtf8()) : QJsonDocument();
+			if (!doc.isArray()) {
+				controller->showToast(isRu ? u"В буфере нет корректного JSON-массива"_q : u"Clipboard does not contain a valid JSON array"_q);
+				return;
+			}
+			std::vector<CustomPillDef> imported;
+			for (const auto &v : doc.array()) {
+				const auto o = v.toObject();
+				CustomPillDef d;
+				d.id = o.value(u"id"_q).toString(u"imp_%1"_q.arg(imported.size()));
+				d.label = o.value(u"label"_q).toString();
+				d.url = o.value(u"url"_q).toString();
+				d.jsonPath = o.value(u"jsonPath"_q).toString();
+				d.formatTemplate = o.value(u"format"_q).toString(u"{label}: {v}"_q);
+				d.colorHex = o.value(u"color"_q).toString(u"#64B5F6"_q);
+				d.refreshSec = std::clamp(o.value(u"refreshSec"_q).toInt(60), 10, 86400);
+				d.enabled = o.value(u"enabled"_q).toBool(true);
+				if (!d.label.isEmpty() && !d.url.isEmpty()) {
+					imported.push_back(std::move(d));
+				}
+			}
+			SaveCustomPills(imported);
+			RefreshCustomPills(true);
+			controller->showToast(isRu ? u"Импортировано: %1"_q.arg(imported.size()) : u"Imported %1 custom pills"_q.arg(imported.size()));
+			box->closeBox();
+			ShowCustomPillsBox(controller);
+		});
+
+		const auto existing = CustomPills();
+		if (!existing.empty()) {
+			Ui::AddSkip(container, 8);
+			Ui::AddSubsectionTitle(container, rpl::single(isRu ? u"Сохранённые (нажмите для удаления)"_q : u"Saved Custom Pills (click to remove)"_q));
+			for (int i = 0; i < int(existing.size()); ++i) {
+				const auto &d = existing[i];
+				const auto row = container->add(
+					object_ptr<Ui::SettingsButton>(
+						container,
+						rpl::single(d.label + u"  |  "_q + d.jsonPath),
+						st::settingsButtonNoIcon));
+				row->setClickedCallback([=] {
+					auto list = CustomPills();
+					if (i >= 0 && i < int(list.size())) {
+						list.erase(list.begin() + i);
+						SaveCustomPills(list);
+					}
+					box->closeBox();
+					ShowCustomPillsBox(controller);
+				});
+			}
+		}
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
 
 void ShowDcStatusBox(not_null<Window::SessionController*> controller) {
 	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
@@ -2248,6 +2612,15 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		addSimpleToggle(u"Dedicated ETH Badge"_q, PillType::Eth);
 		addSimpleToggle(u"Dedicated USD Badge"_q, PillType::Usd);
 		addSimpleToggle(u"Dedicated EUR Badge"_q, PillType::Eur);
+		Ui::AddSkip(container, 8);
+		const auto customPillsBtn = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(u"Custom Pills Builder (HTTP / JSONPath)..."_q),
+				st::settingsButtonNoIcon));
+		customPillsBtn->setClickedCallback([=] {
+			ShowCustomPillsBox(controller);
+		});
 
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));

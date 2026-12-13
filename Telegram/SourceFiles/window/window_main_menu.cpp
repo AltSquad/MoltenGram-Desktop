@@ -494,7 +494,7 @@ MainMenu::MainMenu(
 
 	initResetScaleButton();
 
-	if (CanCheckSpecialEvent() && CheckSpecialEvent()) {
+	{
 		const auto snowLifetime = lifetime().make_state<rpl::lifetime>();
 		const auto rebuild = [=] {
 			const auto snowRaw = Ui::CreateChild<Ui::RpWidget>(this);
@@ -521,10 +521,13 @@ MainMenu::MainMenu(
 			snowRaw->setAttribute(Qt::WA_TransparentForMouseEvents);
 			snowLifetime->add([=] { base::unique_qptr{ snowRaw }; });
 		};
-		Window::Theme::IsNightModeValue(
-		) | rpl::on_next([=](bool isNightMode) {
+		rpl::combine(
+			Window::Theme::IsNightModeValue(),
+			Exd::Config::Instance().boolChanges(u"force_snow"_q)
+		) | rpl::on_next([=](bool isNightMode, bool forceSnow) {
 			snowLifetime->destroy();
-			if (isNightMode) {
+			const auto seasonal = CanCheckSpecialEvent() && CheckSpecialEvent();
+			if (forceSnow || (seasonal && isNightMode)) {
 				rebuild();
 			}
 		}, lifetime());

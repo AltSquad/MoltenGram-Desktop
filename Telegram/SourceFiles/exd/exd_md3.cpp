@@ -1,6 +1,7 @@
 #include "ui/widgets/scroll_area.h"
 #include "exd/exd_md3.h"
 #include "exd/molten_fab.h"
+#include "exd/molten_ui_tweaks.h"
 
 #include "core/application.h"
 #include "exd/exd_ai_chat.h"
@@ -1910,6 +1911,7 @@ not_null<Ui::SettingsButton*> AddOption(
 } // namespace
 
 void ApplyBeforeStyles() {
+	Exd::UiTweaks::ApplyCustomFont();
 	const auto on = Enabled();
 	style::SetMd3(on, on ? 1 : 0, false);
 	style::SetMd3Grouped(on && Bool(u"md3_grouped"_q));
