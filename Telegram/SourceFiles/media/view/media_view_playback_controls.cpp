@@ -326,8 +326,8 @@ void PlaybackControls::fadeUpdated(float64 opacity) {
 	_playbackSlider->setFadeOpacity(opacity);
 	_volumeController->setFadeOpacity(opacity);
 	for (const auto child : _playbackSlider->children()) {
-		if (const auto w = qobject_cast<QWidget*>(child)) {
-			w->update();
+		if (child->isWidgetType()) {
+			static_cast<QWidget*>(child)->update();
 		}
 	}
 }
