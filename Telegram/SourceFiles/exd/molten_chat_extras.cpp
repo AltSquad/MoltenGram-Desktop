@@ -1482,9 +1482,6 @@ void SaveBookmarks(uint64 accountId) {
 	}
 }
 
-[[nodiscard]] uint64 ResolveAccountId(uint64 accountId) {
-	return accountId ? accountId : ActiveAccountId();
-}
 
 } // namespace
 
