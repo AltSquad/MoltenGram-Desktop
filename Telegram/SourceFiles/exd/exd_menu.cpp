@@ -5,6 +5,7 @@
 #include "styles/style_layers.h"
 #include "ui/widgets/labels.h"
 #include "ui/layers/generic_box.h"
+#include "ui/vertical_list.h"
 
 #include "api/api_common.h"
 #include "apiwrap.h"

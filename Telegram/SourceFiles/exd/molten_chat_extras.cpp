@@ -1886,7 +1886,6 @@ void NotifyPeerNameChanged(
 		not_null<Window::SessionController*> controller,
 		uint64 peerRaw) {
 	if (const auto peer = controller->session().data().peerLoaded(PeerId(peerRaw))) {
-		peer->invalidateEmptyUserpic();
 		controller->session().changes().peerUpdated(
 			peer,
 			Data::PeerUpdate::Flag::Name);
