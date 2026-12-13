@@ -94,19 +94,6 @@ void RequestRestart(not_null<Window::SessionController*> controller) {
 	}));
 }
 
-void RepaintAll() {
-	for (const auto widget : QApplication::topLevelWidgets()) {
-		if (!widget) {
-			continue;
-		}
-		widget->update();
-		for (const auto child : widget->findChildren<QWidget*>()) {
-			if (child && child->isVisible()) {
-				child->update();
-			}
-		}
-	}
-}
 
 bool &MonetBatchSuppressed() {
 	static auto suppressed = false;
@@ -4049,6 +4036,20 @@ QColor M3TonalBackground(QColor top, QColor bottom) {
 
 QColor M3TonalForeground(QColor top, QColor bottom) {
 	return M3Tone(top, bottom, 0.32f);
+}
+
+void RepaintAll() {
+	for (const auto widget : QApplication::topLevelWidgets()) {
+		if (!widget) {
+			continue;
+		}
+		widget->update();
+		for (const auto child : widget->findChildren<QWidget*>()) {
+			if (child && child->isVisible()) {
+				child->update();
+			}
+		}
+	}
 }
 
 } // namespace Exd::Md3
