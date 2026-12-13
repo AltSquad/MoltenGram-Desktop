@@ -99,6 +99,8 @@ constexpr auto kDefaultKpmStoreUrl =
 	return list;
 }
 
+[[nodiscard]] QNetworkAccessManager *StoreNetManager();
+
 void FetchUrlWithMirrors(
 		QStringList urls,
 		Fn<void(QByteArray data, QString error)> done) {
@@ -109,7 +111,7 @@ void FetchUrlWithMirrors(
 		return;
 	}
 	const auto url = urls.takeFirst();
-	QNetworkRequest req(QUrl(url));
+	QNetworkRequest req{ QUrl(url) };
 	req.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram-Desktop/1.0"_q);
 	req.setTransferTimeout(15000);
 	req.setAttribute(
