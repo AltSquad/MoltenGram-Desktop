@@ -40,6 +40,7 @@
 #include "styles/style_settings.h"
 
 #include <QtGui/QLinearGradient>
+#include <QtGui/QPaintEngine>
 #include <QtGui/QPainterPath>
 #include <QtGui/QRadialGradient>
 #include <QtWidgets/QApplication>
@@ -1304,6 +1305,55 @@ QImage BlurBackdrop(
 	return out;
 }
 
+
+[[nodiscard]] QImage CaptureLiveBackdrop(
+		QPainter &p,
+		const QRectF &logicalRect,
+		int blurRadius,
+		int vibrancyPct) {
+	if (blurRadius <= 0) {
+		return QImage();
+	}
+	const auto &xf = p.deviceTransform();
+	if (xf.type() > QTransform::TxScale) {
+		return QImage();
+	}
+	const auto engine = p.paintEngine();
+	const auto device = engine ? engine->paintDevice() : nullptr;
+	if (!device) {
+		return QImage();
+	}
+	QImage surface;
+	if (device->devType() == QInternal::Image) {
+		const auto img = static_cast<const QImage*>(device);
+		if (img->depth() == 32) {
+			surface = QImage(
+				img->constBits(),
+				img->width(),
+				img->height(),
+				img->bytesPerLine(),
+				img->format());
+		}
+	} else if (device->devType() == QInternal::Pixmap) {
+		surface = static_cast<const QPixmap*>(device)->toImage();
+		surface.setDevicePixelRatio(1.0);
+		if (surface.depth() != 32) {
+			surface = QImage();
+		}
+	}
+	if (surface.isNull()) {
+		return QImage();
+	}
+	const auto devRect = xf.mapRect(logicalRect).toAlignedRect()
+		.intersected(surface.rect());
+	if (devRect.width() < 2 || devRect.height() < 2) {
+		return QImage();
+	}
+	auto crop = surface.copy(devRect);
+	crop.setDevicePixelRatio(1.0);
+	return BlurBackdrop(crop, blurRadius, vibrancyPct);
+}
+
 void PaintLiquidGlass(
 		QPainter &p,
 		const QRectF &rect,
@@ -1340,6 +1390,15 @@ void PaintLiquidGlass(
 	p.save();
 	p.setClipPath(path, Qt::IntersectClip);
 
+	QImage liveBackdrop;
+	if ((!backdrop || backdrop->isNull() || backdropRegion.isEmpty())
+		&& style.blur > 0) {
+		liveBackdrop = CaptureLiveBackdrop(p, rect, style.blur, style.vibrancy);
+		if (!liveBackdrop.isNull()) {
+			backdrop = &liveBackdrop;
+			backdropRegion = liveBackdrop.rect();
+		}
+	}
 	const auto hasBackdrop = backdrop && !backdrop->isNull()
 		&& !backdropRegion.isEmpty();
 	if (hasBackdrop) {

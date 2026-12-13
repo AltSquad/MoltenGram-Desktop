@@ -1108,6 +1108,22 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
     def plugin_level(owner):
         return _dget(plugin_levels, owner, 1)
 
+    trusted_owners = {}
+
+    def trusted_owner(owner):
+        if owner in ("", UNKNOWN):
+            return False
+        cached = _dget(trusted_owners, owner, None)
+        if cached is not None:
+            return cached
+        try:
+            record = host._records.get(owner)
+            result = bool(record) and bool(host.is_trusted_file(record.path))
+        except _Err:
+            result = False
+        _dset(trusted_owners, owner, result)
+        return result
+
     def perm_state(owner, key):
         if owner == "":
             return "allow"
@@ -1116,7 +1132,7 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
         level = plugin_level(owner)
         if level == 0:
             return "deny"
-        if key == "native" and level != 2:
+        if key == "native" and level != 2 and not trusted_owner(owner):
             return "deny"
         rule = extra_rule(owner, "p:" + key)
         if rule in ("allow", "deny"):
@@ -1173,7 +1189,7 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
         return "settings"
 
     def gate_quiet(owner, kind):
-        if kind == "native" and guard_level[0] < 2:
+        if kind == "native" and guard_level[0] < 2 and not trusted_owner(owner):
             return False
         return extra_rule(owner, kind) == "allow"
 
@@ -1183,7 +1199,7 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
             return False
         if kind == "process" and guard_level[0] < 1:
             return False
-        if kind == "native" and guard_level[0] < 2:
+        if kind == "native" and guard_level[0] < 2 and not trusted_owner(owner):
             return False
         if kind == "native" and not perm_check(owner, "native", True, True, None, code):
             return False
