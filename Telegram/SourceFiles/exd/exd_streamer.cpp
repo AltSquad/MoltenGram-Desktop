@@ -7,6 +7,7 @@
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
@@ -21,6 +22,7 @@
 #include "settings/settings_common.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+#include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
@@ -781,8 +783,19 @@ void PaintCircleImage(QPainter &p, const QImage &image, QRect rect) {
 void PaintPreview(QPainter &p, QRect rect) {
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
-	p.setBrush(st::windowBgOver);
-	p.drawRoundedRect(rect, st::exdStreamerRadius, st::exdStreamerRadius);
+	if (Exd::Md3::Enabled()) {
+		const auto radius = double(style::ConvertScale(
+			std::clamp(Int(u"md3_section_radius"_q), 0, 28)));
+		Exd::Md3::PaintSquircle(
+			p,
+			QRectF(rect),
+			Exd::Md3::CurrentSurfaceTokens().surfaceContainerLow,
+			radius,
+			0.65);
+	} else {
+		p.setBrush(st::windowBgOver);
+		p.drawRoundedRect(rect, st::exdStreamerRadius, st::exdStreamerRadius);
+	}
 
 	const auto padding = st::exdStreamerPadding;
 	const auto photo = st::exdStreamerPhoto;
@@ -830,7 +843,7 @@ void PaintPreview(QPainter &p, QRect rect) {
 		p,
 		HideAvatar() ? Avatar() : PreviewAvatar(),
 		QRect(left, top, photo, photo));
-	drawText(top, HideName() ? Name() : u"метавка"_q, false);
+	drawText(top, HideName() ? Name() : tr::lng_molten_streamer_preview_name(tr::now), false);
 	auto y = top + line;
 	switch (Phone()) {
 	case PhoneMode::Unknown:
@@ -898,7 +911,14 @@ void PaintPreview(QPainter &p, QRect rect) {
 	drawRow(
 		privateTop,
 		HideFor(ChatType::Private),
-		[&] { drawLetter(privateTop, QColor(0x5b, 0x8d, 0xef), u"W"_q); },
+		[&] {
+			drawLetter(
+				privateTop,
+				Exd::Md3::Enabled()
+					? Exd::Md3::CurrentSurfaceTokens().primary
+					: st::windowBgActive->c,
+				u"W"_q);
+		},
 		u"Wave"_q,
 		tr::lng_exd_streamer_preview_private(tr::now));
 	const auto channelTop = top + photo + padding;
@@ -977,27 +997,25 @@ void AddChoiceRow(
 void AddTypeSection(
 		not_null<Ui::VerticalLayout*> container,
 		ChatType type,
-		rpl::producer<QString> title,
+		const QString &title,
 		Fn<void()> changed) {
-	Ui::AddDivider(container);
-	Ui::AddSkip(container);
-	Ui::AddSubsectionTitle(container, std::move(title));
+	Exd::Md3::AddSectionLabel(container, title);
+	const auto card = Exd::Md3::AddCard(container, 0);
 	AddToggleRow(
-		container,
+		card,
 		PartKey(type, u"avatar"_q),
 		tr::lng_exd_streamer_part_avatar(),
 		changed);
 	AddToggleRow(
-		container,
+		card,
 		PartKey(type, u"name"_q),
 		tr::lng_exd_streamer_part_name(),
 		changed);
 	AddToggleRow(
-		container,
+		card,
 		PartKey(type, u"text"_q),
 		tr::lng_exd_streamer_part_text(),
 		changed);
-	Ui::AddSkip(container);
 }
 
 void ShowExceptionsBox(
@@ -1008,35 +1026,42 @@ void ShowExceptionsBox(
 	const auto session = &controller->session();
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(rpl::duplicate(*title));
+		box->setWidth(Exd::Md3::BoxWidth());
 		const auto content = box->verticalLayout();
 		const auto list = ExceptionList(key);
+		Exd::Md3::AddHeroHeader(
+			content,
+			tr::lng_exd_streamer_exceptions(tr::now),
+			tr::lng_exd_streamer_exceptions_about(tr::now),
+			&st::menuIconPermissions,
+			QString::number(list.size()));
 		if (list.isEmpty()) {
-			box->addRow(object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_streamer_exceptions_empty(),
-				st::boxLabel));
-		}
-		for (const auto &value : list) {
-			const auto peerId = PeerId(value.toULongLong());
-			const auto peer = session->data().peerLoaded(peerId);
-			const auto name = peer ? peer->name() : value;
-			const auto button = content->add(
-				object_ptr<Ui::SettingsButton>(
-					content,
-					rpl::single(name),
-					st::settingsButtonNoIcon));
-			Settings::CreateRightLabel(
-				button,
-				tr::lng_exd_streamer_exceptions_remove(),
-				st::settingsButtonNoIcon,
-				rpl::single(name));
-			button->setClickedCallback([=] {
-				auto list = ExceptionList(key);
-				list.removeAll(value);
-				SaveExceptionList(key, list);
-				changed();
-				box->closeBox();
-			});
+			const auto emptyCard = Exd::Md3::AddCard(content, 10);
+			emptyCard->add(
+				object_ptr<Ui::FlatLabel>(
+					emptyCard,
+					tr::lng_exd_streamer_exceptions_empty(),
+					st::boxLabel),
+				st::boxRowPadding);
+		} else {
+			const auto card = Exd::Md3::AddCard(content, 0);
+			for (const auto &value : list) {
+				const auto peerId = PeerId(value.toULongLong());
+				const auto peer = session->data().peerLoaded(peerId);
+				const auto name = peer ? peer->name() : value;
+				Exd::Md3::AddCardRow(
+					card,
+					name,
+					QString(),
+					[=] {
+						auto updated = ExceptionList(key);
+						updated.removeAll(value);
+						SaveExceptionList(key, updated);
+						changed();
+						box->closeBox();
+					},
+					tr::lng_exd_streamer_exceptions_remove(tr::now));
+			}
 		}
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
@@ -1324,22 +1349,40 @@ void ShowHotkeyBox(
 		Fn<void()> changed) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(std::move(title));
-		const auto label = box->addRow(object_ptr<Ui::FlatLabel>(
-			box,
-			tr::lng_exd_streamer_hotkey_press(),
-			st::boxLabel));
+		box->setWidth(Exd::Md3::BoxWidth());
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			tr::lng_exd_streamer_hotkey(tr::now),
+			tr::lng_exd_streamer_hotkey_press(tr::now),
+			&st::menuIconSettings);
 		const auto current = std::make_shared<QString>(String(key));
-		const auto shown = box->addRow(object_ptr<Ui::FlatLabel>(
-			box,
-			current->isEmpty()
-				? tr::lng_exd_streamer_hotkey_none(tr::now)
-				: QKeySequence(*current, QKeySequence::PortableText)
-					.toString(QKeySequence::NativeText),
-			st::boxTitle));
-		const auto field = box->addRow(object_ptr<Ui::InputField>(
-			box,
-			st::defaultInputField,
-			tr::lng_exd_streamer_hotkey_manual()));
+		const auto currentCard = Exd::Md3::AddCard(content, 10);
+		const auto shown = currentCard->add(
+			object_ptr<Ui::FlatLabel>(
+				currentCard,
+				current->isEmpty()
+					? tr::lng_exd_streamer_hotkey_none(tr::now)
+					: QKeySequence(*current, QKeySequence::PortableText)
+						.toString(QKeySequence::NativeText),
+				st::boxTitle),
+			style::margins(
+				style::ConvertScale(16),
+				style::ConvertScale(4),
+				style::ConvertScale(16),
+				style::ConvertScale(4)));
+		Ui::AddSkip(content, style::ConvertScale(8));
+		const auto inputCard = Exd::Md3::AddCard(content, 8);
+		const auto field = inputCard->add(
+			object_ptr<Ui::InputField>(
+				inputCard,
+				st::defaultInputField,
+				tr::lng_exd_streamer_hotkey_manual()),
+			style::margins(
+				style::ConvertScale(16),
+				style::ConvertScale(2),
+				style::ConvertScale(16),
+				style::ConvertScale(2)));
 		const auto filter = Ui::CreateChild<QObject>(box.get());
 		class KeyFilter final : public QObject {
 		public:
@@ -1403,7 +1446,6 @@ void ShowHotkeyBox(
 				QKeySequence::NativeText));
 			return true;
 		}));
-		(void)label;
 		box->addButton(tr::lng_settings_save(), [=] {
 			const auto typed = field->getLastText().trimmed();
 			if (!typed.isEmpty()) {
@@ -1429,11 +1471,15 @@ void ShowHotkeyBox(
 void ShowSettings(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(tr::lng_exd_streamer_settings());
-		box->setWidth(st::boxWideWidth);
+		box->setWidth(Exd::Md3::BoxWidth());
 		const auto content = box->verticalLayout();
 		const auto preview = content->add(
 			object_ptr<Ui::RpWidget>(content),
-			st::boxRowPadding + QMargins(0, 8, 0, 8));
+			style::margins(
+				style::ConvertScale(12),
+				style::ConvertScale(8),
+				style::ConvertScale(12),
+				style::ConvertScale(8)));
 		preview->resize(preview->width(), st::exdStreamerPreviewHeight);
 		preview->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(preview);
@@ -1450,17 +1496,18 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 			}
 		}, box->lifetime());
 
+		const auto mainCard = Exd::Md3::AddCard(content, 0);
 		AddToggleRow(
-			content,
+			mainCard,
 			u"streamer_mode"_q,
 			tr::lng_exd_streamer_mode(),
 			changed);
 		AddToggleRow(
-			content,
+			mainCard,
 			u"streamer_full"_q,
 			tr::lng_exd_streamer_full_mode(),
 			changed);
-		AddChoiceRow(content, controller, u"streamer_capture"_q,
+		AddChoiceRow(mainCard, controller, u"streamer_capture"_q,
 			tr::lng_exd_streamer_capture(),
 			{
 				tr::lng_exd_streamer_capture_shown(tr::now),
@@ -1468,16 +1515,25 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 				tr::lng_exd_streamer_capture_hidden(tr::now),
 			},
 			changed);
-		Ui::AddDividerText(content, tr::lng_exd_streamer_capture_about());
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				tr::lng_exd_streamer_capture_about(),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(6),
+				style::ConvertScale(18),
+				style::ConvertScale(8)));
 
-		Ui::AddSkip(content);
+		const auto hotkeyCard = Exd::Md3::AddCard(content, 0);
 		AddToggleRow(
-			content,
+			hotkeyCard,
 			u"streamer_notifications_off"_q,
 			tr::lng_exd_streamer_notifications(),
 			changed);
 		AddToggleRow(
-			content,
+			hotkeyCard,
 			u"streamer_everywhere"_q,
 			tr::lng_exd_streamer_everywhere(),
 			changed);
@@ -1486,9 +1542,9 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 				rpl::producer<QString> title) {
 			const auto shared = std::make_shared<rpl::producer<QString>>(
 				rpl::duplicate(title));
-			const auto button = content->add(
+			const auto button = hotkeyCard->add(
 				object_ptr<Ui::SettingsButton>(
-					content,
+					hotkeyCard,
 					std::move(title),
 					st::settingsButtonNoIcon));
 			Settings::CreateRightLabel(
@@ -1517,16 +1573,27 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 		addHotkey(
 			u"streamer_hotkey_shot"_q,
 			tr::lng_exd_streamer_hotkey_shot());
-		Ui::AddDividerText(content, tr::lng_exd_streamer_hotkey_about());
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				tr::lng_exd_streamer_hotkey_about(),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(6),
+				style::ConvertScale(18),
+				style::ConvertScale(4)));
 
-		Ui::AddSkip(content);
-		Ui::AddSubsectionTitle(content, tr::lng_exd_streamer_presets());
+		Exd::Md3::AddSectionLabel(
+			content,
+			tr::lng_exd_streamer_presets(tr::now));
+		const auto presetsCard = Exd::Md3::AddCard(content, 0);
 		const auto presets = Presets();
 		for (auto i = presets.begin(); i != presets.end(); ++i) {
 			const auto name = i.key();
-			const auto button = content->add(
+			const auto button = presetsCard->add(
 				object_ptr<Ui::SettingsButton>(
-					content,
+					presetsCard,
 					rpl::single(name),
 					st::settingsButtonNoIcon));
 			const auto remove = Ui::CreateChild<Ui::IconButton>(
@@ -1557,9 +1624,9 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 						name));
 			});
 		}
-		const auto save = content->add(
+		const auto save = presetsCard->add(
 			object_ptr<Ui::SettingsButton>(
-				content,
+				presetsCard,
 				tr::lng_exd_streamer_preset_save(),
 				st::settingsButtonLightNoIcon));
 		save->setClickedCallback([=] {
@@ -1587,24 +1654,22 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 				});
 			}));
 		});
-		Ui::AddSkip(content);
 
-		Ui::AddDivider(content);
-		Ui::AddSkip(content);
-		Ui::AddSubsectionTitle(
+		Exd::Md3::AddSectionLabel(
 			content,
-			tr::lng_exd_streamer_profile_title());
+			tr::lng_exd_streamer_profile_title(tr::now));
+		const auto profileCard = Exd::Md3::AddCard(content, 0);
 		AddToggleRow(
-			content,
+			profileCard,
 			u"streamer_name"_q,
 			tr::lng_exd_streamer_name(),
 			changed);
 		AddToggleRow(
-			content,
+			profileCard,
 			u"streamer_avatar"_q,
 			tr::lng_exd_streamer_avatar(),
 			changed);
-		AddChoiceRow(content, controller, u"streamer_phone"_q,
+		AddChoiceRow(profileCard, controller, u"streamer_phone"_q,
 			tr::lng_exd_streamer_phone(),
 			{
 				tr::lng_exd_streamer_unknown(tr::now),
@@ -1612,7 +1677,7 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 				tr::lng_exd_streamer_show(tr::now),
 			},
 			changed);
-		AddChoiceRow(content, controller, u"streamer_username"_q,
+		AddChoiceRow(profileCard, controller, u"streamer_username"_q,
 			tr::lng_exd_streamer_username(),
 			{
 				tr::lng_exd_streamer_spoiler(tr::now),
@@ -1620,7 +1685,7 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 				tr::lng_exd_streamer_show(tr::now),
 			},
 			changed);
-		AddChoiceRow(content, controller, u"streamer_id"_q,
+		AddChoiceRow(profileCard, controller, u"streamer_id"_q,
 			tr::lng_exd_streamer_id(),
 			{
 				tr::lng_exd_streamer_middle(tr::now),
@@ -1629,63 +1694,54 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 			},
 			changed);
 		AddToggleRow(
-			content,
+			profileCard,
 			u"streamer_profile"_q,
 			tr::lng_exd_streamer_profile(),
 			changed);
-		Ui::AddDividerText(
-			content,
-			tr::lng_exd_streamer_profile_about());
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				tr::lng_exd_streamer_profile_about(),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(6),
+				style::ConvertScale(18),
+				style::ConvertScale(4)));
 
-		Ui::AddSkip(content);
-		Ui::AddSubsectionTitle(
+		AddTypeSection(
 			content,
-			tr::lng_exd_streamer_private_title());
-		AddToggleRow(
-			content,
-			PartKey(ChatType::Private, u"avatar"_q),
-			tr::lng_exd_streamer_part_avatar(),
+			ChatType::Private,
+			tr::lng_exd_streamer_private_title(tr::now),
 			changed);
-		AddToggleRow(
-			content,
-			PartKey(ChatType::Private, u"name"_q),
-			tr::lng_exd_streamer_part_name(),
-			changed);
-		AddToggleRow(
-			content,
-			PartKey(ChatType::Private, u"text"_q),
-			tr::lng_exd_streamer_part_text(),
-			changed);
-		Ui::AddSkip(content);
 		AddTypeSection(
 			content,
 			ChatType::Bot,
-			tr::lng_exd_streamer_bots_title(),
+			tr::lng_exd_streamer_bots_title(tr::now),
 			changed);
 		AddTypeSection(
 			content,
 			ChatType::Group,
-			tr::lng_exd_streamer_groups_title(),
+			tr::lng_exd_streamer_groups_title(tr::now),
 			changed);
 		AddTypeSection(
 			content,
 			ChatType::Channel,
-			tr::lng_exd_streamer_channels_title(),
+			tr::lng_exd_streamer_channels_title(tr::now),
 			changed);
 
-		Ui::AddDivider(content);
-		Ui::AddSkip(content);
-		Ui::AddSubsectionTitle(
+		Exd::Md3::AddSectionLabel(
 			content,
-			tr::lng_exd_streamer_exceptions());
+			tr::lng_exd_streamer_exceptions(tr::now));
+		const auto exceptionsCard = Exd::Md3::AddCard(content, 0);
 		const auto addExceptions = [&](
 				const QString &key,
 				rpl::producer<QString> title) {
 			const auto shared = std::make_shared<rpl::producer<QString>>(
 				rpl::duplicate(title));
-			const auto button = content->add(
+			const auto button = exceptionsCard->add(
 				object_ptr<Ui::SettingsButton>(
-					content,
+					exceptionsCard,
 					std::move(title),
 					st::settingsButtonNoIcon));
 			Settings::CreateRightLabel(
@@ -1708,9 +1764,16 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 		addExceptions(
 			u"streamer_hidden"_q,
 			tr::lng_exd_streamer_always_hidden());
-		Ui::AddDividerText(
-			content,
-			tr::lng_exd_streamer_exceptions_about());
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				tr::lng_exd_streamer_exceptions_about(),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(6),
+				style::ConvertScale(18),
+				style::ConvertScale(8)));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }

@@ -4,6 +4,7 @@
 #include "core/application.h"
 #include "core/version.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "styles/style_boxes.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/boxes/confirm_box.h"
@@ -49,48 +50,49 @@ void AddPoint(
 		st::exdWelcomePointPadding);
 }
 
-void AddLinkButton(
-		not_null<Ui::VerticalLayout*> container,
-		rpl::producer<QString> title,
+void AddLinkRow(
+		not_null<Ui::VerticalLayout*> card,
+		const QString &title,
 		const QString &label,
 		const QString &url,
 		const style::icon *icon) {
-	const auto button = container->add(object_ptr<Ui::SettingsButton>(
-		container,
-		std::move(title),
-		st::settingsButton));
-	Settings::AddButtonIcon(button, st::settingsButton, { icon });
-	Settings::CreateRightLabel(
-		button,
+	Exd::Md3::AddCardRow(
+		card,
+		title,
 		label,
-		st::settingsButton,
-		rpl::single(QString()));
-	button->setClickedCallback([=] { UrlClickHandler::Open(url); });
+		[=] { UrlClickHandler::Open(url); },
+		QString(),
+		QColor(),
+		QColor(),
+		false,
+		icon);
 }
 
 } // namespace
 
 void FillUnofficialInfo(not_null<Ui::VerticalLayout*> container) {
-	AddPoint(container, tr::lng_exd_unofficial_text());
-	AddPoint(container, tr::lng_exd_welcome_supported());
-	AddPoint(container, tr::lng_exd_welcome_features());
-	AddPoint(container, tr::lng_exd_welcome_help());
-	Ui::AddSkip(container);
-	AddLinkButton(
-		container,
-		tr::lng_exd_welcome_site(),
+	const auto infoCard = Exd::Md3::AddCard(container, 8);
+	AddPoint(infoCard, tr::lng_exd_unofficial_text());
+	AddPoint(infoCard, tr::lng_exd_welcome_supported());
+	AddPoint(infoCard, tr::lng_exd_welcome_features());
+	AddPoint(infoCard, tr::lng_exd_welcome_help());
+	Ui::AddSkip(container, style::ConvertScale(8));
+	const auto linksCard = Exd::Md3::AddCard(container, 0);
+	AddLinkRow(
+		linksCard,
+		tr::lng_exd_welcome_site(tr::now),
 		u"moltenstar.space"_q,
 		u"https://moltenstar.space"_q,
 		&st::exdIconWebsite);
-	AddLinkButton(
-		container,
-		tr::lng_exd_welcome_dev(),
+	AddLinkRow(
+		linksCard,
+		tr::lng_exd_welcome_dev(tr::now),
 		u"@moltenst4r"_q,
 		u"https://t.me/moltenst4r"_q,
 		&st::exdIconDeveloper);
-	AddLinkButton(
-		container,
-		tr::lng_exd_welcome_channel(),
+	AddLinkRow(
+		linksCard,
+		tr::lng_exd_welcome_channel(tr::now),
 		u"@MoltenGram"_q,
 		u"https://t.me/MoltenGram"_q,
 		&st::exdIconChannel);
@@ -99,13 +101,14 @@ void FillUnofficialInfo(not_null<Ui::VerticalLayout*> container) {
 void FillPremium(
 		not_null<Ui::VerticalLayout*> content,
 		not_null<Window::SessionController*> controller) {
+	const auto card = Exd::Md3::AddCard(content, 0);
 	const auto toggle = [=](
 			rpl::producer<QString> title,
 			bool initial,
 			Fn<void(bool)> apply) {
-		const auto button = content->add(
+		const auto button = card->add(
 			object_ptr<Ui::SettingsButton>(
-				content,
+				card,
 				std::move(title),
 				st::settingsButtonNoIcon));
 		button->toggleOn(rpl::single(initial));
@@ -141,9 +144,9 @@ void FillPremium(
 		tr::lng_exd_premium_transcribe_telegram(tr::now),
 		tr::lng_exd_premium_transcribe_gemini(tr::now),
 	};
-	const auto transcribe = content->add(
+	const auto transcribe = card->add(
 		object_ptr<Ui::SettingsButton>(
-			content,
+			card,
 			tr::lng_exd_premium_transcribe(),
 			st::settingsButtonNoIcon));
 	Settings::CreateRightLabel(
@@ -175,22 +178,25 @@ void FillPremium(
 			content,
 			tr::lng_exd_premium_wizard_about(),
 			st::exdWelcomeText),
-		st::exdWelcomeTextPadding,
+		style::margins(
+			style::ConvertScale(18),
+			style::ConvertScale(8),
+			style::ConvertScale(18),
+			style::ConvertScale(8)),
 		style::al_top);
 }
 
 void ShowPremiumBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(tr::lng_exd_premium_title());
-		box->setWidth(st::boxWideWidth);
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_premium_wizard_text(),
-				st::exdWelcomeText),
-			st::exdWelcomeTextPadding,
-			style::al_top);
-		FillPremium(box->verticalLayout(), controller);
+		box->setWidth(Exd::Md3::BoxWidth());
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			tr::lng_exd_premium_title(tr::now),
+			tr::lng_exd_premium_wizard_text(tr::now),
+			&st::menuIconPremium);
+		FillPremium(content, controller);
 		box->addButton(tr::lng_exd_wizard_finish(), [=] {
 			box->closeBox();
 		});
@@ -203,7 +209,8 @@ void ShowPremiumBox(not_null<Window::SessionController*> controller) {
 void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(rpl::single(AppName.utf16()));
-		box->setWidth(st::boxWideWidth);
+		const auto boxWidth = Exd::Md3::BoxWidth();
+		box->setWidth(boxWidth);
 		struct State {
 			int step = 0;
 			QString iconId;
@@ -216,22 +223,17 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 		state->square = state->initialSquare = Bool(u"app_icon_square"_q);
 		const auto content = box->verticalLayout();
 		const auto rebuild = std::make_shared<Fn<void()>>();
-		const auto addTitle = [=](rpl::producer<QString> text) {
-			content->add(
-				object_ptr<Ui::FlatLabel>(
-					content,
-					std::move(text),
-					st::exdWelcomeTitle),
-				st::exdWelcomeTitlePadding,
-				style::al_top);
-		};
 		const auto addText = [=](rpl::producer<QString> text) {
 			content->add(
 				object_ptr<Ui::FlatLabel>(
 					content,
 					std::move(text),
 					st::exdWelcomeText),
-				st::exdWelcomeTextPadding,
+				style::margins(
+					style::ConvertScale(18),
+					style::ConvertScale(8),
+					style::ConvertScale(18),
+					style::ConvertScale(8)),
 				style::al_top);
 		};
 		const auto finish = [=] {
@@ -260,29 +262,32 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 					QRect((logo->width() - size) / 2, 0, size, size),
 					Window::Logo());
 			}, logo->lifetime());
-			addTitle(tr::lng_exd_wizard_welcome());
-			addText(tr::lng_exd_wizard_welcome_text());
-			AddLinkButton(
+			Exd::Md3::AddHeroHeader(
 				content,
-				tr::lng_exd_port_developer(),
+				tr::lng_exd_wizard_welcome(tr::now),
+				tr::lng_exd_wizard_welcome_text(tr::now));
+			const auto linksCard = Exd::Md3::AddCard(content, 0);
+			AddLinkRow(
+				linksCard,
+				tr::lng_exd_port_developer(tr::now),
 				u"@moltenst4r"_q,
 				u"https://t.me/moltenst4r"_q,
 				&st::exdIconDeveloper);
-			AddLinkButton(
-				content,
-				tr::lng_exd_channel(),
+			AddLinkRow(
+				linksCard,
+				tr::lng_exd_channel(tr::now),
 				u"@MoltenGram"_q,
 				u"https://t.me/MoltenGram"_q,
 				&st::exdIconChannel);
-			AddLinkButton(
-				content,
-				tr::lng_exd_forum(),
+			AddLinkRow(
+				linksCard,
+				tr::lng_exd_forum(tr::now),
 				u"AltSquad/MoltenGram-Desktop"_q,
 				u"https://github.com/AltSquad/MoltenGram-Desktop"_q,
 				&st::exdIconForum);
-			AddLinkButton(
-				content,
-				tr::lng_exd_website(),
+			AddLinkRow(
+				linksCard,
+				tr::lng_exd_website(tr::now),
 				u"moltenstar.space"_q,
 				u"https://moltenstar.space"_q,
 				&st::exdIconWebsite);
@@ -294,7 +299,11 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 			});
 		};
 		const auto fillIcon = [=] {
-			addTitle(tr::lng_exd_wizard_icon());
+			Exd::Md3::AddHeroHeader(
+				content,
+				tr::lng_exd_wizard_icon(tr::now),
+				QString(),
+				&st::menuIconCustomize);
 			const auto variants = AppIcon::Variants();
 			const auto count = int(variants.size());
 			const auto titles = [&] {
@@ -323,9 +332,10 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 			const auto cell = st::exdAppIconCellWidth;
 			const auto cellHeight = st::exdAppIconCellHeight;
 			const auto rows = (count + columns - 1) / columns;
-			const auto grid = content->add(
+			const auto gridCard = Exd::Md3::AddCard(content, 8);
+			const auto grid = gridCard->add(
 				object_ptr<Ui::FixedHeightWidget>(
-					content,
+					gridCard,
 					rows * cellHeight),
 				st::exdAppIconGridPadding);
 			const auto left = [=] {
@@ -396,18 +406,17 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 				state->iconId = variants[index].id;
 				grid->update();
 			}, grid->lifetime());
-			const auto square = content->add(
-				object_ptr<Ui::Checkbox>(
-					content,
-					tr::lng_exd_app_icon_square(tr::now),
-					state->square,
-					st::defaultBoxCheckbox),
-				st::exdAppIconGridPadding);
-			square->checkedChanges() | rpl::on_next([=](bool checked) {
-				state->square = checked;
-				render();
-				grid->update();
-			}, square->lifetime());
+			Ui::AddSkip(content, style::ConvertScale(8));
+			const auto shapeCard = Exd::Md3::AddCard(content, 0);
+			Exd::Md3::AddCardToggle(
+				shapeCard,
+				tr::lng_exd_app_icon_square(tr::now),
+				state->square,
+				[=](bool checked) {
+					state->square = checked;
+					render();
+					grid->update();
+				});
 			box->addButton(tr::lng_exd_wizard_next(), [=] {
 				crl::on_main(box, [=] {
 					state->step = 2;
@@ -416,14 +425,19 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 			});
 		};
 		const auto fillSettings = [=] {
-			addTitle(tr::lng_exd_wizard_settings());
+			Exd::Md3::AddHeroHeader(
+				content,
+				tr::lng_exd_wizard_settings(tr::now),
+				QString(),
+				&st::menuIconSettings);
+			const auto card = Exd::Md3::AddCard(content, 0);
 			const auto toggle = [=](
 					const QString &key,
 					rpl::producer<QString> title,
 					Fn<void(bool)> apply) {
-				const auto button = content->add(
+				const auto button = card->add(
 					object_ptr<Ui::SettingsButton>(
-						content,
+						card,
 						std::move(title),
 						st::settingsButtonNoIcon));
 				button->toggleOn(rpl::single(Bool(key)));
@@ -453,9 +467,9 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 				nullptr);
 			toggle(u"chars_counter"_q, tr::lng_exd_chars_counter(), nullptr);
 			{
-				const auto button = content->add(
+				const auto button = card->add(
 					object_ptr<Ui::SettingsButton>(
-						content,
+						card,
 						tr::lng_exd_default_client(),
 						st::settingsButtonNoIcon));
 				button->toggleOn(rpl::single(false));
@@ -475,8 +489,11 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 			});
 		};
 		const auto fillPremium = [=] {
-			addTitle(tr::lng_exd_premium_title());
-			addText(tr::lng_exd_premium_wizard_text());
+			Exd::Md3::AddHeroHeader(
+				content,
+				tr::lng_exd_premium_title(tr::now),
+				tr::lng_exd_premium_wizard_text(tr::now),
+				&st::menuIconPremium);
 			FillPremium(content, controller);
 			box->addButton(tr::lng_exd_wizard_finish(), [=] {
 				Config::Instance().setBool(u"premium_wizard_shown"_q, true);
@@ -493,7 +510,7 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 			case 2: fillSettings(); break;
 			default: fillPremium(); break;
 			}
-			content->resizeToWidth(st::boxWideWidth);
+			content->resizeToWidth(boxWidth);
 		};
 		(*rebuild)();
 		box->boxClosing() | rpl::on_next([=] {

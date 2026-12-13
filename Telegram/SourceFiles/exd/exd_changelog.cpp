@@ -25,6 +25,7 @@
 #include "window/window_session_controller.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
 #include <QtCore/QFile>
@@ -215,10 +216,17 @@ void Fill(
 		not_null<Window::SessionController*> controller) {
 	const auto &state = Instance();
 	const auto content = box->verticalLayout();
+	Exd::Md3::AddHeroHeader(
+		content,
+		tr::lng_exd_changelog_title(tr::now),
+		u"MoltenGram Desktop"_q,
+		&st::menuIconInfo,
+		Exd::Update::VersionText());
 	if (state.releases.empty()) {
-		content->add(
+		const auto card = Exd::Md3::AddCard(content, 10);
+		card->add(
 			object_ptr<Ui::FlatLabel>(
-				content,
+				card,
 				(state.failed
 					? tr::lng_exd_changelog_failed()
 					: tr::lng_exd_changelog_loading()),
@@ -226,37 +234,30 @@ void Fill(
 			st::boxRowPadding);
 		return;
 	}
-	auto first = true;
 	for (const auto &release : state.releases) {
 		const auto text = Format(LocalizedBody(release.body));
 		if (text.empty()) {
 			continue;
 		}
-		if (!first) {
-			Ui::AddSkip(content);
-			Ui::AddDivider(content);
-			Ui::AddSkip(content);
-		}
-		first = false;
-		auto title = Ui::Text::Bold(u"MoltenGram Desktop "_q + release.version);
+		auto header = u"MoltenGram Desktop "_q + release.version;
 		if (release.date.isValid()) {
-			title.append(QString::fromUtf8("  \xC2\xB7  ")).append(
-				QLocale().toString(release.date, QLocale::LongFormat));
+			header += QString::fromUtf8("  \xC2\xB7  ")
+				+ QLocale().toString(release.date, QLocale::LongFormat);
 		}
-		content->add(
+		Exd::Md3::AddSectionLabel(content, header);
+		const auto card = Exd::Md3::AddCard(content, 10);
+		const auto label = card->add(
 			object_ptr<Ui::FlatLabel>(
-				content,
-				rpl::single(title),
-				st::boxLabel),
-			st::boxRowPadding);
-		Ui::AddSkip(content, st::settingsCheckboxesSkip);
-		const auto label = content->add(
-			object_ptr<Ui::FlatLabel>(
-				content,
+				card,
 				rpl::single(text),
 				st::boxLabel),
-			st::boxRowPadding);
+			style::margins(
+				style::ConvertScale(16),
+				style::ConvertScale(2),
+				style::ConvertScale(16),
+				style::ConvertScale(2)));
 		label->setSelectable(true);
+		Ui::AddSkip(content, style::ConvertScale(4));
 	}
 }
 
@@ -285,7 +286,7 @@ void Fill(
 void ShowLoaded(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(tr::lng_exd_changelog_title());
-		box->setWidth(st::boxWideWidth * 3 / 2);
+		box->setWidth(std::max(st::boxWideWidth * 3 / 2, Exd::Md3::BoxWidth()));
 		box->setMaxHeight(st::boxMaxListHeight);
 		Fill(box, controller);
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
