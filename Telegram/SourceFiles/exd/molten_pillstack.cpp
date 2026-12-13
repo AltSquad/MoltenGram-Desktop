@@ -1527,6 +1527,8 @@ void Widget::updateData() {
 	update();
 }
 
+namespace { [[nodiscard]] QString CustomPillLastValue(const QString &id); }
+
 void Widget::rebuildPills() {
 	_pills.clear();
 
@@ -1647,10 +1649,10 @@ void Widget::rebuildPills() {
 		if (!def.enabled) {
 			continue;
 		}
-		const auto &rt = GetCustomPillsStore().runtime[def.id];
+		const auto lastVal = CustomPillLastValue(def.id);
 		auto txt = def.formatTemplate;
 		txt.replace(u"{label}"_q, def.label);
-		txt.replace(u"{v}"_q, rt.lastValue.isEmpty() ? u"--"_q : rt.lastValue);
+		txt.replace(u"{v}"_q, lastVal.isEmpty() ? u"--"_q : lastVal);
 		const QColor acc(def.colorHex);
 		addPill(
 			PillType::Custom,
@@ -1952,6 +1954,10 @@ struct CustomPillsStore {
 CustomPillsStore &GetCustomPillsStore() {
 	static CustomPillsStore store;
 	return store;
+}
+
+[[nodiscard]] QString CustomPillLastValue(const QString &id) {
+	return GetCustomPillsStore().runtime[id].lastValue;
 }
 
 [[nodiscard]] QString CustomPillsPath() {
