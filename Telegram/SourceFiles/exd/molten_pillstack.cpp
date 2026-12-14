@@ -2560,7 +2560,7 @@ void ShowDcStatusBox(not_null<Window::SessionController*> controller) {
 					card,
 					rpl::single(isRu ? u"Проверка..."_q : u"Checking..."_q),
 					st::boxDividerLabel),
-				style::margins(style::ConvertScale(16), style::ConvertScale(1), style::ConvertScale(16), style::ConvertScale(6));
+				style::margins(style::ConvertScale(16), style::ConvertScale(1), style::ConvertScale(16), style::ConvertScale(6)));
 			rows->push_back({ id, region, lbl });
 		}
 
