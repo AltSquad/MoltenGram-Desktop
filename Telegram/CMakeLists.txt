@@ -2245,8 +2245,6 @@ PRIVATE
     exd/molten_url_cleaner.h
     exd/molten_ai_extras.cpp
     exd/molten_ai_extras.h
-    exd/molten_badge_3d.cpp
-    exd/molten_badge_3d.h
     exd/molten_icon_packs.cpp
     exd/molten_icon_packs.h
     exd/molten_tor.cpp

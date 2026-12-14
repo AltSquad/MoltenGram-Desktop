@@ -551,11 +551,22 @@ struct TintedBannerCache {
 	constexpr auto kM10 = -0.69954604;
 	constexpr auto kM11 = 1.7083651;
 
+	const auto fadeX = std::max(1.0, w * 0.09);
+	const auto fadeY = std::max(1.0, h * 0.16);
+	const auto smoothstep = [](float64 t) {
+		const auto c = std::clamp(t, 0.0, 1.0);
+		return c * c * (3.0 - 2.0 * c);
+	};
+
 	for (auto y = 0; y < h; ++y) {
 		const auto *srcLine = reinterpret_cast<const QRgb*>(
 			cache.source.constScanLine(y));
 		auto *dstLine = reinterpret_cast<QRgb*>(out.scanLine(y));
+		const auto alphaY = smoothstep(
+			std::min(y + 0.5, h - 0.5 - y) / fadeY);
 		for (auto x = 0; x < w; ++x) {
+			const auto alphaX = smoothstep(
+				std::min(x + 0.5, w - 0.5 - x) / fadeX);
 			const auto px = srcLine[x];
 			const auto dr = (qRed(px) / 255.0) - kSrcBgR;
 			const auto dgb = ((qGreen(px) + qBlue(px)) / 510.0) - kSrcBgGB;
@@ -568,7 +579,7 @@ struct TintedBannerCache {
 				int(r * 255.0 + 0.5),
 				int(g * 255.0 + 0.5),
 				int(b * 255.0 + 0.5),
-				255);
+				int(alphaX * alphaY * 255.0 + 0.5));
 		}
 	}
 	cache.tinted = std::move(out);
@@ -601,12 +612,9 @@ void Step::paintCover(QPainter &p, int top) {
 		const auto coverHeight = std::max(0, top + st::introCoverHeight);
 		if (coverHeight > 0) {
 			const auto fitW = float64(width()) / banner.width();
-			const auto fitH = float64(st::introCoverHeight) / banner.height();
-			// Fill width on standard/wide windows without over-zooming logo,
-			// and fit width on narrow windows so the wordmark is never clipped.
-			const auto scale = (fitW < fitH)
-				? fitW
-				: std::min(fitW, fitH * 1.25);
+			const auto fitH = (float64(st::introCoverHeight) * 0.92) / banner.height();
+			// Fit cleanly inside coverHeight without clipping top/bottom or wordmark.
+			const auto scale = std::min(fitW, fitH);
 			const auto bannerWidth = banner.width() * scale;
 			const auto bannerHeight = banner.height() * scale;
 			p.save();

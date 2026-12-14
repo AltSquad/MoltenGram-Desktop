@@ -27,7 +27,6 @@
 #include "exd/molten_playlists.h"
 #include "exd/molten_plugin_store.h"
 #include "exd/molten_ai_extras.h"
-#include "exd/molten_badge_3d.h"
 #include "exd/molten_icon_packs.h"
 #include "exd/molten_tor.h"
 #include "exd/molten_ui_tweaks.h"
@@ -1257,247 +1256,6 @@ void AddBetaBadge(
 				- st::settingsPremiumNewBadgePadding.top(),
 			width);
 	}, badge->lifetime());
-}
-
-[[nodiscard]] not_null<Ui::RpWidget*> CreateMarqueeLabel(
-		not_null<QWidget*> parent,
-		not_null<Main::Session*> session,
-		const style::FlatLabel &st,
-		TextWithEntities text) {
-	struct State {
-		Ui::Text::String text;
-		Ui::Animations::Basic animation;
-		crl::time started = 0;
-	};
-	const auto result = Ui::CreateChild<Ui::RpWidget>(parent.get());
-	const auto state = result->lifetime().make_state<State>();
-	state->text.setMarkedText(
-		st.style,
-		text,
-		kMarkupTextOptions,
-		Core::TextContext({
-			.session = session,
-			.repaint = [=] { result->update(); },
-		}));
-	result->resize(result->width(), st.style.font->height);
-	state->animation.init([=](crl::time) {
-		result->update();
-	});
-	result->setAttribute(Qt::WA_TransparentForMouseEvents);
-	result->paintRequest() | rpl::on_next([=] {
-		auto p = QPainter(result);
-		const auto width = result->width();
-		const auto full = state->text.maxWidth();
-		const auto now = crl::now();
-		p.setPen(st.textFg);
-		if (full <= width) {
-			state->animation.stop();
-			state->text.draw(p, {
-				.position = QPoint(0, 0),
-				.availableWidth = width,
-				.now = now,
-			});
-			return;
-		}
-		if (!state->animation.animating()) {
-			state->started = now;
-			state->animation.start();
-		}
-		const auto gap = style::ConvertScale(40);
-		const auto period = full + gap;
-		const auto speed = style::ConvertScale(36);
-		const auto pause = crl::time(1600);
-		const auto travel = crl::time(period) * 1000 / std::max(speed, 1);
-		const auto elapsed = (now - state->started) % (pause + travel);
-		const auto offset = (elapsed < pause)
-			? 0
-			: int((elapsed - pause) * speed / 1000);
-		p.setClipRect(result->rect());
-		for (const auto shift : { -offset, period - offset }) {
-			if (shift >= width || shift + full <= 0) {
-				continue;
-			}
-			state->text.draw(p, {
-				.position = QPoint(shift, 0),
-				.availableWidth = full,
-				.now = now,
-			});
-		}
-		const auto fade = std::min(style::ConvertScale(18), width / 4);
-		auto gradient = QLinearGradient(0, 0, width, 0);
-		const auto bg = st::windowBgOver->c;
-		auto transparent = bg;
-		transparent.setAlpha(0);
-		const auto edge = fade / float64(std::max(width, 1));
-		gradient.setColorAt(0., (offset > 0) ? bg : transparent);
-		gradient.setColorAt(edge, transparent);
-		gradient.setColorAt(1. - edge, transparent);
-		gradient.setColorAt(1., bg);
-		p.fillRect(result->rect(), gradient);
-	}, result->lifetime());
-	return result;
-}
-
-void AddSupportSteps(not_null<Ui::GenericBox*> box) {
-	const auto step = [&](
-			const style::icon *icon,
-			rpl::producer<QString> title,
-			rpl::producer<TextWithEntities> text) {
-		const auto row = box->addRow(
-			object_ptr<Ui::VerticalLayout>(box),
-			st::exdBadgeStepPadding);
-		const auto titleLabel = row->add(
-			object_ptr<Ui::FlatLabel>(
-				row,
-				std::move(title),
-				st::exdBadgeStepTitle),
-			st::exdBadgeStepLabelPadding);
-		const auto textLabel = row->add(
-			object_ptr<Ui::FlatLabel>(
-				row,
-				std::move(text),
-				st::exdBadgeStepText),
-			st::exdBadgeStepLabelPadding);
-		textLabel->setClickHandlerFilter([=](const auto &...) {
-			crl::on_main(box, [=] { box->closeBox(); });
-			return true;
-		});
-		const auto iconWidget = Ui::CreateChild<Ui::RpWidget>(row);
-		iconWidget->resize(icon->width(), icon->height());
-		iconWidget->paintRequest() | rpl::on_next([=] {
-			auto p = QPainter(iconWidget);
-			icon->paint(p, 0, 0, iconWidget->width(), st::windowFg->c);
-		}, iconWidget->lifetime());
-		titleLabel->topValue() | rpl::on_next([=](int top) {
-			iconWidget->moveToLeft(0, top);
-		}, iconWidget->lifetime());
-	};
-	step(
-		&st::menuIconEarn,
-		tr::lng_exd_support_step1_title(),
-		tr::lng_exd_support_step1_text(
-			lt_link,
-			rpl::single(Ui::Text::Link(
-				u"@moltenst4r"_q,
-				u"https://t.me/moltenst4r"_q)),
-			tr::marked));
-	step(
-		&st::menuIconPhoto,
-		tr::lng_exd_support_step2_title(),
-		tr::lng_exd_support_step2_text(
-			lt_user,
-			rpl::single(Ui::Text::Link(
-				u"@moltenst4r"_q,
-				u"https://t.me/moltenst4r"_q)),
-			tr::marked));
-	step(
-		&st::menuIconPremium,
-		tr::lng_exd_support_step3_title(),
-		tr::lng_exd_support_step3_text(tr::rich));
-}
-
-void ShowBadgeInfoBox(not_null<Window::SessionController*> controller) {
-	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setWidth(st::exdInstallWidth);
-		box->setNoContentMargin(true);
-		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
-		const auto session = &controller->session();
-
-		const auto logoSize = st::exdBadgeLogoSize;
-		const auto logo = box->addRow(
-			object_ptr<Ui::FixedHeightWidget>(box, logoSize),
-			st::exdBadgeLogoPadding);
-		logo->paintRequest() | rpl::on_next([=] {
-			static const auto image = QImage(u":/gui/art/logo_256.png"_q);
-			auto p = QPainter(logo);
-			auto hq = PainterHighQualityEnabler(p);
-			p.drawImage(
-				QRect((logo->width() - logoSize) / 2, 0, logoSize, logoSize),
-				image);
-		}, logo->lifetime());
-
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_support_title(),
-				st::exdBadgeTitle),
-			st::exdBadgeTitlePadding,
-			style::al_top);
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_support_text(),
-				st::exdBadgeText),
-			st::exdBadgeTextPadding,
-			style::al_top);
-
-		AddSupportSteps(box);
-
-		const auto preview = box->addRow(
-			object_ptr<Ui::FixedHeightWidget>(box, st::exdBadgePreviewHeight),
-			st::exdBadgePreviewPadding);
-		const auto user = session->user();
-		const auto view = preview->lifetime().make_state<
-			Ui::PeerUserpicView>();
-		const auto badgeId = [&] {
-			if (const auto own = Exd::BadgeEmoji(user)) {
-				return own;
-			} else if (const auto donor = Exd::BadgeTypeEmoji(u"donor"_q)) {
-				return donor;
-			}
-			return Exd::BadgeTypeEmoji(u"default"_q);
-		}();
-		auto nameText = TextWithEntities{ user->name() };
-		if (badgeId) {
-			nameText.append(' ').append(Data::SingleCustomEmoji(badgeId));
-		}
-		const auto name = CreateMarqueeLabel(
-			preview,
-			session,
-			st::exdBadgePreviewName,
-			nameText);
-		const auto message = Ui::CreateChild<Ui::FlatLabel>(
-			preview,
-			tr::lng_exd_support_preview(),
-			st::exdBadgePreviewText);
-		preview->widthValue() | rpl::on_next([=](int width) {
-			const auto left = st::exdBadgePreviewUserpic
-				+ st::exdBadgePreviewSkip * 3;
-			name->resize(
-				width - left - st::exdBadgePreviewSkip,
-				name->height());
-			message->resizeToWidth(width - left - st::exdBadgePreviewSkip);
-			name->moveToLeft(left, st::exdBadgePreviewSkip);
-			message->moveToLeft(
-				left,
-				st::exdBadgePreviewSkip + name->height());
-		}, preview->lifetime());
-		preview->paintRequest() | rpl::on_next([=] {
-			auto p = QPainter(preview);
-			auto hq = PainterHighQualityEnabler(p);
-			const auto size = st::exdBadgePreviewUserpic;
-			const auto skip = st::exdBadgePreviewSkip;
-			user->paintUserpic(
-				p,
-				*view,
-				skip,
-				(preview->height() - size) / 2,
-				size);
-			p.setPen(Qt::NoPen);
-			p.setBrush(st::windowBgOver);
-			const auto left = size + skip * 2;
-			p.drawRoundedRect(
-				QRect(left, 0, preview->width() - left, preview->height()),
-				st::bubbleRadiusLarge,
-				st::bubbleRadiusLarge);
-		}, preview->lifetime());
-
-		box->addButton(tr::lng_exd_badge_contact(), [=] {
-			UrlClickHandler::Open(
-				u"https://t.me/moltenst4r"_q);
-			box->closeBox();
-		});
-	}));
 }
 
 void ShowAppIconBox(not_null<Window::SessionController*> controller) {
@@ -3380,7 +3138,11 @@ void PartOther0(SectionBuilder &builder) {
 			.id = u"exd/badge_buy"_q,
 			.title = tr::lng_exd_badge_get(),
 			.icon = M3Icon(&st::menuIconPremium, kM3Purple),
-			.onClick = [=] { ShowBadgeInfoBox(controller); },
+			.onClick = [=] {
+				if (controller) {
+					controller->showToast(tr::lng_exd_badge_about(tr::now));
+				}
+			},
 			.keywords = { u"badge"_q, u"verified"_q },
 		});
 	});
@@ -4682,19 +4444,6 @@ void PartMoltenTools(SectionBuilder &builder) {
 			.icon = M3Icon(&st::exdMenuIconAi, kM3Purple),
 			.onClick = [=] { Exd::AiExtras::ShowAiCatalogBox(controller); },
 		});
-		builder.addButton({
-			.id = u"exd/molten_badge_3d"_q,
-			.title = tr::lng_molten_badge_3d(),
-			.icon = M3Icon(&st::exdIconAppearance, kM3Crimson),
-			.onClick = [=] {
-				const auto self = controller->session().user();
-				const auto num = Exd::BadgeNumber(self);
-				Exd::Badge3D::ShowBadgeSheet(
-					controller,
-					self->name(),
-					(num > 0) ? num : 1);
-			},
-		});
 	});
 }
 
@@ -5622,7 +5371,7 @@ void ShowExdAppIconBox(not_null<Window::SessionController*> controller) {
 }
 
 void ShowExdSupportBox(not_null<Window::SessionController*> controller) {
-	ShowBadgeInfoBox(controller);
+	controller->showToast(tr::lng_exd_badge_about(tr::now));
 }
 
 void SendBadgeCommand(
@@ -5987,33 +5736,6 @@ void ShowExdBadgeBox(
 					},
 				},
 				true);
-		}
-
-		if (!bot) {
-			const auto stageCard = Exd::Md3::AddCard(box->verticalLayout(), 6);
-			const auto badge3d = stageCard->add(
-				object_ptr<Exd::Badge3D::Widget>(
-					stageCard,
-					number,
-					Exd::Md3::CurrentSurfaceTokens().primary),
-				style::margins(style::ConvertScale(8), 0, style::ConvertScale(8), 0));
-			badge3d->setFixedHeight(std::max(180, style::ConvertScale(180)));
-			Exd::Md3::AddCardRow(
-				stageCard,
-				tr::lng_molten_badge_3d_inspect(tr::now),
-				tr::lng_molten_badge_3d_inspect_sub(tr::now),
-				[=] {
-					Exd::Badge3D::ShowBadgeSheet(
-						controller,
-						peer->name(),
-						number,
-						kind);
-				},
-				(number > 0) ? (u"#"_q + QString::number(number)) : QString(),
-				QColor(),
-				QColor(),
-				false,
-				&st::exdIconAppearance);
 		}
 
 		const auto buttons = box->addRow(

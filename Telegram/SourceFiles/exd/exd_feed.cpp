@@ -1562,7 +1562,7 @@ void ShowFeedSettings(not_null<Window::SessionController*> controller) {
 				lt_total,
 				QString::number(all.size()));
 		};
-		Exd::Md3::AddSectionLabel(content, tr::lng_exd_feed_shown(tr::now));
+		Exd::Md3::AddSectionLabel(content, tr::lng_exd_feed_category_channels(tr::now));
 		const auto channelsCard = Exd::Md3::AddCard(content);
 		const auto weakChannelsCard = QPointer<Ui::VerticalLayout>(channelsCard);
 		const auto weakBox = base::make_weak(box.get());
@@ -1601,7 +1601,10 @@ void ShowFeedSettings(not_null<Window::SessionController*> controller) {
 						});
 				},
 				shownCount());
-			weakChannelsCard->resizeToWidth(weakBox->width());
+			if (const auto card = weakChannelsCard->parentWidget()
+				; card && card->width() > 0) {
+				weakChannelsCard->resizeToWidth(card->width());
+			}
 		};
 		(*rebuildShown)();
 
