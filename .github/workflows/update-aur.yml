@@ -146,11 +146,13 @@ jobs:
           SHA256="$(sha256sum "$TMP_TAR" | awk '{print $1}')"
           rm -f "$TMP_TAR"
 
-          echo "skip=false" >> "$GITHUB_OUTPUT"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
-          echo "url=${URL}" >> "$GITHUB_OUTPUT"
+          {
+            echo "skip=false"
+            echo "tag=${TAG}"
+            echo "version=${VERSION}"
+            echo "sha256=${SHA256}"
+            echo "url=${URL}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Update PKGBUILD and .SRCINFO
         if: steps.meta.outputs.skip != 'true'
