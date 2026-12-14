@@ -4,8 +4,10 @@
 #include "base/call_delayed.h"
 
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "lang/lang_keys.h"
 #include "settings/settings_common.h"
+#include "ui/painter.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/shadow.h"
@@ -29,24 +31,26 @@ struct Item {
 	QString id;
 	tr::phrase<> title;
 	const style::icon *icon = nullptr;
+	QColor m3ColorTop;
+	QColor m3ColorBottom;
 };
 
 [[nodiscard]] const std::vector<Item> &Items() {
 	static const auto result = std::vector<Item>{
-		{ u"profile"_q, tr::lng_menu_my_profile, &st::menuIconProfile },
-		{ u"new_group"_q, tr::lng_create_group_title, &st::menuIconGroups },
-		{ u"new_channel"_q, tr::lng_create_channel_title, &st::menuIconChannel },
-		{ u"contacts"_q, tr::lng_menu_contacts, &st::menuIconUserShow },
-		{ u"calls"_q, tr::lng_menu_calls, &st::menuIconPhone },
-		{ u"saved"_q, tr::lng_saved_messages, &st::menuIconSavedMessages },
-		{ u"feed"_q, tr::lng_exd_feed, &st::exdMenuIconFeed },
-		{ u"plugins"_q, tr::lng_exd_plugins, &st::exdIconPlugins },
-		{ u"wallet"_q, tr::lng_wallet_menu, &st::walletMenuIcon },
-		{ u"news"_q, tr::lng_menu_news, &st::menuIconNews },
-		{ u"settings"_q, tr::lng_menu_settings, &st::menuIconSettings },
-		{ u"streamer"_q, tr::lng_exd_streamer_mode, &st::menuIconUserHide },
-		{ u"ghost"_q, tr::lng_exd_ayu_ghost_mode, &st::menuIconStealth },
-		{ u"night"_q, tr::lng_menu_night_mode, &st::menuIconNightMode },
+		{ u"profile"_q, tr::lng_menu_my_profile, &st::menuIconProfile, QColor(0x1C, 0xA5, 0xED), QColor(0x14, 0x88, 0xE1) },
+		{ u"new_group"_q, tr::lng_create_group_title, &st::menuIconGroups, QColor(0x4F, 0x85, 0xF6), QColor(0x35, 0x68, 0xE8) },
+		{ u"new_channel"_q, tr::lng_create_channel_title, &st::menuIconChannel, QColor(0x32, 0xC0, 0xCE), QColor(0x1D, 0x9C, 0xC6) },
+		{ u"contacts"_q, tr::lng_menu_contacts, &st::menuIconUserShow, QColor(0xF4, 0x52, 0x55), QColor(0xDF, 0x39, 0x55) },
+		{ u"calls"_q, tr::lng_menu_calls, &st::menuIconPhone, QColor(0x55, 0xCA, 0x47), QColor(0x27, 0xB4, 0x34) },
+		{ u"saved"_q, tr::lng_saved_messages, &st::menuIconSavedMessages, QColor(0x1C, 0xA5, 0xED), QColor(0x13, 0x87, 0xE1) },
+		{ u"feed"_q, tr::lng_exd_feed, &st::exdMenuIconFeed, QColor(0xF2, 0x8B, 0x31), QColor(0xE2, 0x63, 0x14) },
+		{ u"plugins"_q, tr::lng_exd_plugins, &st::exdIconPlugins, QColor(0x55, 0xCA, 0x47), QColor(0x27, 0xB4, 0x34) },
+		{ u"wallet"_q, tr::lng_wallet_menu, &st::walletMenuIcon, QColor(0x1B, 0xA4, 0xED), QColor(0x14, 0x88, 0xE1) },
+		{ u"news"_q, tr::lng_menu_news, &st::menuIconNews, QColor(0x32, 0xC0, 0xCE), QColor(0x1D, 0x9C, 0xC6) },
+		{ u"settings"_q, tr::lng_menu_settings, &st::menuIconSettings, QColor(0x86, 0x99, 0xAA), QColor(0x6E, 0x83, 0x97) },
+		{ u"streamer"_q, tr::lng_exd_streamer_mode, &st::menuIconUserHide, QColor(0x99, 0x3C, 0x38), QColor(0x99, 0x3C, 0x38) },
+		{ u"ghost"_q, tr::lng_exd_ayu_ghost_mode, &st::menuIconStealth, QColor(0xC4, 0x6E, 0xF4), QColor(0x9F, 0x55, 0xDF) },
+		{ u"night"_q, tr::lng_menu_night_mode, &st::menuIconNightMode, QColor(0x4F, 0x85, 0xF6), QColor(0x35, 0x68, 0xE8) },
 	};
 	return result;
 }
@@ -105,16 +109,36 @@ void Save(const QStringList &order, const QStringList &hidden) {
 	if (style::Md3Grouped()) {
 		return object_ptr<Ui::FixedHeightWidget>(parent, 0);
 	}
+	if (Exd::Md3::Enabled()) {
+		auto divider = object_ptr<Ui::FixedHeightWidget>(
+			parent,
+			std::max(1, st::lineWidth));
+		const auto raw = divider.data();
+		raw->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(raw);
+			auto hq = PainterHighQualityEnabler(p);
+			auto color = Exd::Md3::CurrentSurfaceTokens().outlineVariant;
+			color.setAlpha(150);
+			p.setPen(Qt::NoPen);
+			p.setBrush(color);
+			const auto r = QRectF(raw->rect());
+			const auto rad = r.height() / 2.;
+			p.drawRoundedRect(r, rad, rad);
+		}, raw->lifetime());
+		return divider;
+	}
 	return object_ptr<Ui::PlainShadow>(parent);
 }
 
-void AddDragHandle(not_null<Ui::RpWidget*> button) {
+void AddDragHandle(not_null<Ui::AbstractButton*> button) {
 	const auto handle = Ui::CreateChild<Ui::RpWidget>(button.get());
 	const auto &icon = st::usernamesReorderIcon;
 	handle->resize(icon.width(), icon.height());
 	handle->setAttribute(Qt::WA_TransparentForMouseEvents);
+	handle->show();
 	handle->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(handle);
+		p.setOpacity(button->isOver() ? 1. : 0.65);
 		icon.paint(p, 0, 0, handle->width());
 	}, handle->lifetime());
 	button->sizeValue() | rpl::on_next([=](QSize size) {
@@ -204,9 +228,13 @@ void FillSettings(not_null<Ui::VerticalLayout*> container) {
 		auto order = Order();
 		auto hidden = Hidden();
 
+		const auto useCard = Exd::Md3::Enabled() && !style::Md3Grouped();
 		Ui::AddSubsectionTitle(container, tr::lng_exd_nav_items());
-		const auto list = container->add(
-			object_ptr<Ui::VerticalLayout>(container));
+		const auto activeHost = useCard
+			? Exd::Md3::AddCard(container)
+			: container;
+		const auto list = activeHost->add(
+			object_ptr<Ui::VerticalLayout>(activeHost));
 		const auto dragging = list->lifetime().make_state<bool>(false);
 		for (const auto &id : order) {
 			const auto item = FindItem(id);
@@ -215,12 +243,20 @@ void FillSettings(not_null<Ui::VerticalLayout*> container) {
 					list,
 					item->title(),
 					st::settingsButton,
-					{ item->icon })
+					{
+						.icon = item->icon,
+						.m3ColorTop = item->m3ColorTop,
+						.m3ColorBottom = item->m3ColorBottom,
+					})
 				: Settings::CreateButtonWithIcon(
 					list,
 					tr::lng_exd_nav_divider(),
 					st::settingsButton,
-					{ &st::menuIconRemove }));
+					{
+						.icon = &st::menuIconRemove,
+						.m3ColorTop = QColor(0x86, 0x99, 0xAA),
+						.m3ColorBottom = QColor(0x6E, 0x83, 0x97),
+					}));
 			button->setProperty(kProperty, id);
 			AddDragHandle(button);
 			button->setClickedCallback([=] {
@@ -275,8 +311,8 @@ void FillSettings(not_null<Ui::VerticalLayout*> container) {
 		}, list->lifetime());
 		reorder->start();
 
-		container->add(Settings::CreateButtonWithIcon(
-			container,
+		activeHost->add(Settings::CreateButtonWithIcon(
+			activeHost,
 			tr::lng_exd_nav_add_divider(),
 			st::settingsButtonActive,
 			{
@@ -294,16 +330,23 @@ void FillSettings(not_null<Ui::VerticalLayout*> container) {
 
 		if (!hidden.isEmpty()) {
 			Ui::AddSubsectionTitle(container, tr::lng_exd_nav_hidden());
+			const auto hiddenHost = useCard
+				? Exd::Md3::AddCard(container)
+				: container;
 			for (const auto &id : hidden) {
 				const auto item = FindItem(id);
 				if (!item) {
 					continue;
 				}
-				container->add(Settings::CreateButtonWithIcon(
-					container,
+				hiddenHost->add(Settings::CreateButtonWithIcon(
+					hiddenHost,
 					item->title(),
 					st::settingsButton,
-					{ item->icon }
+					{
+						.icon = item->icon,
+						.m3ColorTop = item->m3ColorTop,
+						.m3ColorBottom = item->m3ColorBottom,
+					}
 				))->setClickedCallback([=] {
 					auto order = Order();
 					auto hidden = Hidden();

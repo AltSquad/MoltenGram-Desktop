@@ -27,10 +27,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
-#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "styles/style_widgets.h"
 
+#include <QtCore/QPointer>
 #include <QtGui/QImage>
 #include <QtGui/QLinearGradient>
 #include <QtGui/QPainter>
@@ -43,6 +43,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <cmath>
 #include <cstdint>
 #include <list>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -726,6 +727,93 @@ void RepaintAllTopLevel() {
 	}
 }
 
+class ReactiveTileButton final : public Ui::AbstractButton {
+public:
+	using Ui::AbstractButton::AbstractButton;
+
+protected:
+	void onStateChanged(State was, StateChangeSource source) override {
+		Ui::AbstractButton::onStateChanged(was, source);
+		update();
+	}
+};
+
+[[nodiscard]] float64 PeerCardOuterRadius() {
+	const auto customR = Exd::Int(u"md3_section_radius"_q);
+	return (customR >= 0 && customR <= 28)
+		? float64(style::ConvertScale(customR))
+		: float64(style::ConvertScale(24));
+}
+
+[[nodiscard]] QPainterPath SegmentedRowPath(
+		const QRectF &rect,
+		double topRadius,
+		double bottomRadius) {
+	QPainterPath path;
+	if (rect.isEmpty()) {
+		return path;
+	}
+	const auto maxR = std::min(rect.width(), rect.height()) * 0.5;
+	const auto tr = std::clamp(topRadius, 0., maxR);
+	const auto br = std::clamp(bottomRadius, 0., maxR);
+	const auto x = rect.x();
+	const auto y = rect.y();
+	const auto w = rect.width();
+	const auto h = rect.height();
+
+	path.moveTo(x + tr, y);
+	path.lineTo(x + w - tr, y);
+	if (tr > 0.) {
+		path.arcTo(x + w - 2. * tr, y, 2. * tr, 2. * tr, 90., -90.);
+	}
+	path.lineTo(x + w, y + h - br);
+	if (br > 0.) {
+		path.arcTo(x + w - 2. * br, y + h - 2. * br, 2. * br, 2. * br, 0., -90.);
+	}
+	path.lineTo(x + br, y + h);
+	if (br > 0.) {
+		path.arcTo(x, y + h - 2. * br, 2. * br, 2. * br, 270., -90.);
+	}
+	path.lineTo(x, y + tr);
+	if (tr > 0.) {
+		path.arcTo(x, y, 2. * tr, 2. * tr, 180., -90.);
+	}
+	path.closeSubpath();
+	return path;
+}
+
+[[nodiscard]] QString LocalizedPeerTypeName(PeerType type, bool isRu) {
+	if (!isRu) {
+		return PeerTypeName(type);
+	}
+	switch (type) {
+	case PeerType::User: return u"\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0438"_q;
+	case PeerType::Bot: return u"\u0411\u043E\u0442\u044B"_q;
+	case PeerType::Group: return u"\u0413\u0440\u0443\u043F\u043F\u044B"_q;
+	case PeerType::Channel: return u"\u041A\u0430\u043D\u0430\u043B\u044B"_q;
+	case PeerType::Self: return u"\u0412\u0430\u0448 \u043F\u0440\u043E\u0444\u0438\u043B\u044C"_q;
+	}
+	return PeerTypeName(type);
+}
+
+void PaintShapePreview(
+		QPainter &p,
+		int shapeId,
+		const QRectF &rect,
+		const QColor &accent) {
+	const auto shape = ShapePath(shapeId, rect);
+	QLinearGradient grad(rect.topLeft(), rect.bottomRight());
+	grad.setColorAt(0., accent.lighter(114));
+	grad.setColorAt(1., accent.darker(114));
+	p.setPen(Qt::NoPen);
+	p.setBrush(grad);
+	p.drawPath(shape);
+
+	p.setBrush(Qt::NoBrush);
+	p.setPen(QPen(QColor(255, 255, 255, 42), style::ConvertScaleExact(1.0)));
+	p.drawPath(shape);
+}
+
 } // namespace
 
 QString ShapeName(int shapeId) {
@@ -894,23 +982,11 @@ void ShowShapePickerBox(
 		Fn<void(int)> onPicked) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
-		const auto peerTitle = [&] {
-			if (!isRu) {
-				return PeerTypeName(type);
-			}
-			switch (type) {
-			case PeerType::User: return u"\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0438"_q;
-			case PeerType::Bot: return u"\u0411\u043E\u0442\u044B"_q;
-			case PeerType::Group: return u"\u0413\u0440\u0443\u043F\u043F\u044B"_q;
-			case PeerType::Channel: return u"\u041A\u0430\u043D\u0430\u043B\u044B"_q;
-			case PeerType::Self: return u"\u0412\u0430\u0448 \u043F\u0440\u043E\u0444\u0438\u043B\u044C"_q;
-			}
-			return PeerTypeName(type);
-		}();
+		const auto peerTitle = LocalizedPeerTypeName(type, isRu);
 		box->setTitle(rpl::single(
 			(isRu ? u"\u0424\u043E\u0440\u043C\u0430 \u0430\u0432\u0430\u0442\u0430\u0440\u0430 \u2014 "_q : u"Avatar shape \u2014 "_q)
 			+ peerTitle));
-		box->setWidth(style::ConvertScale(448));
+		box->setWidth(Exd::Md3::BoxWidth());
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto selected = box->lifetime().make_state<rpl::variable<int>>(
@@ -920,64 +996,114 @@ void ShowShapePickerBox(
 		const auto gridCard = Exd::Md3::AddCard(container, 8);
 		constexpr auto kCols = 4;
 		constexpr auto kRows = (kShapesCount + kCols - 1) / kCols;
-		const auto cellW = style::ConvertScale(94);
-		const auto cellH = style::ConvertScale(98);
-		const auto gap = style::ConvertScale(6);
-		const auto padX = style::ConvertScale(12);
+		const auto cellH = style::ConvertScale(102);
+		const auto gap = style::ConvertScale(8);
+		const auto padX = style::ConvertScale(10);
 		const auto padY = style::ConvertScale(6);
 
 		const auto grid = gridCard->add(
 			object_ptr<Ui::RpWidget>(gridCard));
 		const auto totalH = padY * 2 + kRows * cellH + (kRows - 1) * gap;
-		grid->resize(padX * 2 + kCols * cellW + (kCols - 1) * gap, totalH);
+		grid->resize(Exd::Md3::BoxWidth() - style::ConvertScale(24), totalH);
 		grid->setMinimumHeight(totalH);
 
+		auto buttons = std::make_shared<std::vector<QPointer<ReactiveTileButton>>>();
+		buttons->reserve(kShapesCount);
+
 		for (auto i = 0; i < kShapesCount; ++i) {
-			const auto row = i / kCols;
-			const auto col = i % kCols;
-			const auto btn = Ui::CreateChild<Ui::AbstractButton>(grid);
-			btn->setGeometry(
-				padX + col * (cellW + gap),
-				padY + row * (cellH + gap),
-				cellW,
-				cellH);
+			const auto btn = Ui::CreateChild<ReactiveTileButton>(grid);
+			btn->setCursor(style::cur_pointer);
+			btn->setToolTip(ShapeName(i));
+			buttons->push_back(btn);
+
 			btn->paintRequest() | rpl::on_next([=] {
 				auto p = QPainter(btn);
 				auto hq = PainterHighQualityEnabler(p);
 				const auto active = (selected->current() == i);
+				const auto md3On = Exd::Md3::Enabled();
 				const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 				const auto r = QRectF(btn->rect()).adjusted(1., 1., -1., -1.);
-				const auto accent = tokens.primary;
-				const auto tileBg = active
-					? tokens.primaryContainer
-					: (btn->isOver() ? tokens.surfaceContainerHighest : tokens.surfaceContainerHigh);
-				p.setBrush(tileBg);
-				p.setPen(active ? QPen(accent, style::ConvertScale(2)) : Qt::NoPen);
-				const auto cardRadius = style::ConvertScale(16);
-				p.drawRoundedRect(r, cardRadius, cardRadius);
+				const auto accent = md3On ? tokens.primary : st::windowBgActive->c;
+				const auto cardRadius = float64(style::ConvertScale(16));
 
-				const auto shapeSide = style::ConvertScale(46);
+				QColor tileBg;
+				if (md3On) {
+					tileBg = active
+						? tokens.primaryContainer
+						: tokens.surfaceContainerHigh;
+					const auto tilePath = Exd::Md3::SquirclePath(r, cardRadius, 0.65);
+					p.setPen(Qt::NoPen);
+					p.fillPath(tilePath, tileBg);
+					if (btn->isDown()) {
+						p.fillPath(
+							tilePath,
+							Exd::Md3::StateLayerColor(tokens.onSurface, Exd::Md3::StateLayer::Pressed));
+					} else if (btn->isOver()) {
+						p.fillPath(
+							tilePath,
+							Exd::Md3::StateLayerColor(tokens.onSurface, Exd::Md3::StateLayer::Hover));
+					}
+					if (active) {
+						p.setBrush(Qt::NoBrush);
+						p.setPen(QPen(accent, style::ConvertScaleExact(2.0)));
+						p.drawPath(tilePath);
+					}
+				} else {
+					tileBg = active
+						? st::windowBgOver->c
+						: (btn->isOver() ? st::windowBgOver->c : st::windowBg->c);
+					p.setBrush(tileBg);
+					p.setPen(active
+						? QPen(accent, style::ConvertScaleExact(2.0))
+						: QPen(st::boxDividerBg->c, 1.0));
+					p.drawRoundedRect(r, style::ConvertScale(10), style::ConvertScale(10));
+				}
+
+				const auto shapeSide = float64(style::ConvertScale(48));
 				const auto shapeRect = QRectF(
 					(btn->width() - shapeSide) * 0.5,
-					style::ConvertScale(10),
+					style::ConvertScale(11),
 					shapeSide,
 					shapeSide);
-				QLinearGradient grad(shapeRect.topLeft(), shapeRect.bottomRight());
-				grad.setColorAt(0., accent.lighter(115));
-				grad.setColorAt(1., accent.darker(115));
-				p.setPen(Qt::NoPen);
-				p.setBrush(grad);
-				p.drawPath(ShapePath(i, shapeRect));
+				PaintShapePreview(p, i, shapeRect, accent);
 
-				p.setFont(st::normalFont);
-				p.setPen(active
-					? Exd::Md3::EnsureWcagAaBody(tokens.onPrimaryContainer, tileBg)
-					: Exd::Md3::EnsureWcagAaBody(tokens.onSurfaceVariant, tileBg));
+				if (active) {
+					const auto badgeSize = float64(style::ConvertScale(18));
+					const auto badgeInset = float64(style::ConvertScale(6));
+					const auto badgeRect = QRectF(
+						r.right() - badgeSize - badgeInset,
+						r.top() + badgeInset,
+						badgeSize,
+						badgeSize);
+					p.setPen(Qt::NoPen);
+					p.setBrush(accent);
+					p.drawEllipse(badgeRect);
+
+					QPainterPath check;
+					check.moveTo(badgeRect.left() + badgeSize * 0.27, badgeRect.top() + badgeSize * 0.52);
+					check.lineTo(badgeRect.left() + badgeSize * 0.44, badgeRect.top() + badgeSize * 0.69);
+					check.lineTo(badgeRect.left() + badgeSize * 0.74, badgeRect.top() + badgeSize * 0.34);
+					const auto checkFg = md3On ? tokens.onPrimary : st::windowFgActive->c;
+					p.setBrush(Qt::NoBrush);
+					p.setPen(QPen(
+						Exd::Md3::EnsureWcagAaBody(checkFg, accent),
+						style::ConvertScaleExact(1.8),
+						Qt::SolidLine,
+						Qt::RoundCap,
+						Qt::RoundJoin));
+					p.drawPath(check);
+				}
+
+				p.setFont(active ? st::semiboldFont : st::normalFont);
+				const auto textFg = md3On
+					? (active ? tokens.onPrimaryContainer : tokens.onSurfaceVariant)
+					: (active ? st::windowActiveTextFg->c : st::windowSubTextFg->c);
+				p.setPen(Exd::Md3::EnsureWcagAaBody(textFg, tileBg));
 				const auto textRect = QRect(
-					style::ConvertScale(2),
-					int(shapeRect.bottom()) + style::ConvertScale(5),
-					btn->width() - style::ConvertScale(4),
-					btn->height() - int(shapeRect.bottom()) - style::ConvertScale(6));
+					style::ConvertScale(4),
+					int(shapeRect.bottom()) + style::ConvertScale(6),
+					btn->width() - style::ConvertScale(8),
+					btn->height() - int(shapeRect.bottom()) - style::ConvertScale(8));
 				p.drawText(
 					textRect,
 					Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap,
@@ -997,6 +1123,28 @@ void ShowShapePickerBox(
 			});
 		}
 
+		grid->widthValue() | rpl::on_next([=](int w) {
+			if (w <= 0) {
+				return;
+			}
+			const auto avail = std::max(0, w - padX * 2 - gap * (kCols - 1));
+			const auto cellW = std::max(style::ConvertScale(72), avail / kCols);
+			const auto gridW = cellW * kCols + gap * (kCols - 1);
+			const auto startX = std::max(padX, (w - gridW) / 2);
+			for (auto i = 0; i < int(buttons->size()); ++i) {
+				if (const auto btn = (*buttons)[i]) {
+					const auto row = i / kCols;
+					const auto col = i % kCols;
+					btn->setGeometry(
+						startX + col * (cellW + gap),
+						padY + row * (cellH + gap),
+						cellW,
+						cellH);
+				}
+			}
+		}, grid->lifetime());
+
+		Ui::AddSkip(container, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
@@ -1006,17 +1154,10 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
 		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
-			? u"\u0424\u043E\u0440\u043C\u044B \u0430\u0432\u0430\u0442\u0430\u0440\u043E\u043A MD3 Expressive"_q
-			: u"MD3 Expressive Avatar Shapes"_q));
+			? u"\u0424\u043E\u0440\u043C\u044B \u0430\u0432\u0430\u0442\u0430\u0440\u043E\u0432"_q
+			: u"Avatar Shapes"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto container = box->verticalLayout();
-
-		Exd::Md3::AddHeroHeader(
-			container,
-			isRu ? u"\u0424\u043E\u0440\u043C\u044B \u0430\u0432\u0430\u0442\u0430\u0440\u043E\u043A"_q : u"Avatar Shapes"_q,
-			isRu ? u"44 \u0444\u043E\u0440\u043C\u044B Material Design 3 Expressive \u0434\u043B\u044F \u043A\u0430\u0436\u0434\u043E\u0433\u043E \u0442\u0438\u043F\u0430 \u0447\u0430\u0442\u0430"_q : u"44 Material Design 3 Expressive shapes per peer type"_q,
-			&st::menuIconProfile,
-			u"MD3"_q);
 
 		Exd::Md3::AddSectionLabel(
 			container,
@@ -1036,19 +1177,6 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			container,
 			isRu ? u"\u0424\u043E\u0440\u043C\u0430 \u043F\u043E \u0442\u0438\u043F\u0443 \u0447\u0430\u0442\u0430"_q : u"Shape per Peer Type"_q);
 		const auto card = Exd::Md3::AddCard(container);
-		const auto peerLabel = [=](PeerType type) -> QString {
-			if (!isRu) {
-				return PeerTypeName(type);
-			}
-			switch (type) {
-			case PeerType::User: return u"\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0438"_q;
-			case PeerType::Bot: return u"\u0411\u043E\u0442\u044B"_q;
-			case PeerType::Group: return u"\u0413\u0440\u0443\u043F\u043F\u044B"_q;
-			case PeerType::Channel: return u"\u041A\u0430\u043D\u0430\u043B\u044B"_q;
-			case PeerType::Self: return u"\u0412\u0430\u0448 \u043F\u0440\u043E\u0444\u0438\u043B\u044C"_q;
-			}
-			return PeerTypeName(type);
-		};
 		const std::array<PeerType, 5> types = {
 			PeerType::User,
 			PeerType::Bot,
@@ -1056,38 +1184,119 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			PeerType::Channel,
 			PeerType::Self,
 		};
-		for (const auto type : types) {
-			const auto row = card->add(
-				object_ptr<Ui::SettingsButton>(
-					card,
-					rpl::single(peerLabel(type)),
-					st::settingsButtonNoIcon));
-			const auto label = Ui::CreateChild<Ui::FlatLabel>(
-				row,
-				ShapeName(ShapeForPeerType(type)),
-				st::defaultFlatLabel);
-			label->setAttribute(Qt::WA_TransparentForMouseEvents);
-			row->sizeValue() | rpl::on_next([=](QSize s) {
-				label->moveToRight(
-					st::settingsButtonNoIcon.padding.right(),
-					(s.height() - label->height()) / 2,
-					s.width());
-			}, label->lifetime());
+		const auto rowHeight = style::ConvertScale(58);
+		for (auto idx = 0; idx < int(types.size()); ++idx) {
+			const auto type = types[idx];
+			const auto isFirst = (idx == 0);
+			const auto isLast = (idx + 1 == int(types.size()));
+			const auto row = card->add(object_ptr<ReactiveTileButton>(card));
+			row->setProperty("exd_md3_seg_row", true);
+			row->resize(row->width(), rowHeight);
+			row->setMinimumHeight(rowHeight);
+			row->setMaximumHeight(rowHeight);
 
-			const auto guardLabel = QPointer<Ui::FlatLabel>(label);
+			const auto shapeState = row->lifetime().make_state<int>(
+				ShapeForPeerType(type));
+			const auto peerText = LocalizedPeerTypeName(type, isRu);
+
+			row->paintRequest() | rpl::on_next([=] {
+				auto p = QPainter(row);
+				auto hq = PainterHighQualityEnabler(p);
+				const auto md3On = Exd::Md3::Enabled();
+				const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+				const auto full = QRectF(row->rect());
+
+				QColor rowBg;
+				if (md3On) {
+					const auto gapHalf = style::ConvertScaleExact(1.0);
+					const auto segRect = full.adjusted(
+						0.,
+						isFirst ? 0. : gapHalf,
+						0.,
+						isLast ? 0. : -gapHalf);
+					const auto outerR = PeerCardOuterRadius();
+					const auto innerR = float64(style::ConvertScale(4));
+					const auto segPath = SegmentedRowPath(
+						segRect,
+						isFirst ? outerR : innerR,
+						isLast ? outerR : innerR);
+					rowBg = tokens.surfaceContainerLow;
+					p.setPen(Qt::NoPen);
+					p.fillPath(segPath, rowBg);
+					if (row->isDown()) {
+						p.fillPath(
+							segPath,
+							Exd::Md3::StateLayerColor(tokens.onSurface, Exd::Md3::StateLayer::Pressed));
+					} else if (row->isOver()) {
+						p.fillPath(
+							segPath,
+							Exd::Md3::StateLayerColor(tokens.onSurface, Exd::Md3::StateLayer::Hover));
+					}
+				} else {
+					rowBg = (row->isDown() || row->isOver())
+						? st::windowBgOver->c
+						: st::windowBg->c;
+					p.fillRect(full, rowBg);
+					if (!isLast) {
+						p.fillRect(
+							QRectF(full.left(), full.bottom() - 1., full.width(), 1.),
+							st::boxDividerBg->c);
+					}
+				}
+
+				const auto padX = style::ConvertScale(16);
+				const auto previewSide = float64(style::ConvertScale(34));
+				const auto previewRect = QRectF(
+					padX,
+					(row->height() - previewSide) * 0.5,
+					previewSide,
+					previewSide);
+				const auto accent = md3On ? tokens.primary : st::windowBgActive->c;
+				PaintShapePreview(p, *shapeState, previewRect, accent);
+
+				const auto textLeft = padX + int(previewSide) + style::ConvertScale(14);
+				const auto textRight = row->width() - padX;
+				const auto avail = std::max(0, textRight - textLeft);
+				const auto titleFont = st::normalFont;
+				const auto subFont = st::normalFont;
+				const auto textGap = style::ConvertScale(2);
+				const auto totalTextH = titleFont->height + textGap + subFont->height;
+				const auto topY = (row->height() - totalTextH) / 2;
+
+				p.setFont(titleFont);
+				p.setPen(Exd::Md3::EnsureWcagAaBody(
+					md3On ? tokens.onSurface : st::windowFg->c,
+					rowBg));
+				p.drawText(
+					QRect(textLeft, topY, avail, titleFont->height),
+					Qt::AlignLeft | Qt::AlignVCenter,
+					titleFont->elided(peerText, avail));
+
+				p.setFont(subFont);
+				p.setPen(Exd::Md3::EnsureWcagAaBody(
+					md3On ? tokens.onSurfaceVariant : st::windowSubTextFg->c,
+					rowBg));
+				p.drawText(
+					QRect(textLeft, topY + titleFont->height + textGap, avail, subFont->height),
+					Qt::AlignLeft | Qt::AlignVCenter,
+					subFont->elided(ShapeName(*shapeState), avail));
+			}, row->lifetime());
+
+			const auto guardRow = QPointer<ReactiveTileButton>(row);
 			row->setClickedCallback([=] {
-				ShowShapePickerBox(controller, type, crl::guard(guardLabel, [=](int picked) {
-					guardLabel->setText(ShapeName(picked));
+				ShowShapePickerBox(controller, type, crl::guard(guardRow, [=](int picked) {
+					*shapeState = picked;
+					guardRow->update();
 				}));
 			});
 		}
 
-		Ui::AddSkip(container);
+		Ui::AddSkip(container, style::ConvertScale(8));
 		Ui::AddDividerText(
 			container,
 			rpl::single(isRu
 				? u"\u041A\u043E\u043B\u044C\u0446\u0430 \u0438\u0441\u0442\u043E\u0440\u0438\u0439 \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u044F\u044E\u0442 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u0443\u044E \u0444\u043E\u0440\u043C\u0443 \u0430\u0432\u0430\u0442\u0430\u0440\u043A\u0438."_q
-				: u"Choose from 44 Material Design 3 Expressive shapes. Stories rings automatically match the active shape."_q));
+				: u"Choose from 44 Material Design 3 shapes. Story rings automatically match the active shape."_q));
 
 		box->addLeftButton(rpl::single(isRu ? u"\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C"_q : u"Reset"_q), [=] {
 			SetShapesByIdEnabled(false);
@@ -1107,15 +1316,15 @@ void AddSettingsRows(
 	Ui::AddSubsectionTitle(
 		container,
 		rpl::single(isRu
-			? u"\u042D\u0444\u0444\u0435\u043A\u0442\u044B MD3 Expressive"_q
-			: u"MD3 Expressive Visuals"_q));
+			? u"\u0424\u043E\u0440\u043C\u044B \u0430\u0432\u0430\u0442\u0430\u0440\u043E\u0432 \u0438 \u043F\u0443\u0437\u044B\u0440\u0438"_q
+			: u"Avatar Shapes & Bubbles"_q));
 
 	const auto shapesBtn = container->add(
 		object_ptr<Ui::SettingsButton>(
 			container,
 			rpl::single(isRu
-				? u"\u0424\u043E\u0440\u043C\u044B \u0430\u0432\u0430\u0442\u0430\u0440\u043E\u043A MD3 (44 \u0444\u043E\u0440\u043C\u044B)"_q
-				: u"MD3 Avatar Shapes (44 shapes)"_q),
+				? u"\u0424\u043E\u0440\u043C\u044B \u0430\u0432\u0430\u0442\u0430\u0440\u043E\u0432"_q
+				: u"Avatar Shapes"_q),
 			st::settingsButtonNoIcon));
 	shapesBtn->setClickedCallback([=] {
 		ShowSettingsBox(controller);
@@ -1126,7 +1335,7 @@ void AddSettingsRows(
 			container,
 			rpl::single(isRu
 				? u"\u0421\u0442\u0435\u043A\u043B\u044F\u043D\u043D\u044B\u0435 \u043F\u0443\u0437\u044B\u0440\u0438 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q
-				: u"Frosted / Liquid Glass Message Bubbles"_q),
+				: u"Glass Message Bubbles"_q),
 			st::settingsButtonNoIcon));
 	glassBtn->setClickedCallback([=] {
 		GlassBubbles::ShowSettingsBox(controller);
@@ -1413,48 +1622,42 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
 			? u"\u0421\u0442\u0435\u043A\u043B\u044F\u043D\u043D\u044B\u0435 \u043F\u0443\u0437\u044B\u0440\u0438 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q
-			: u"Frosted / Liquid Glass Bubbles"_q));
+			: u"Glass Message Bubbles"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto container = box->verticalLayout();
 
-		Exd::Md3::AddHeroHeader(
+		Exd::Md3::AddSectionLabel(
 			container,
-			isRu ? u"\u0421\u0442\u0435\u043A\u043B\u044F\u043D\u043D\u044B\u0435 \u043F\u0443\u0437\u044B\u0440\u0438"_q : u"Glass Message Bubbles"_q,
-			isRu ? u"\u041F\u043E\u043B\u0443\u043F\u0440\u043E\u0437\u0440\u0430\u0447\u043D\u044B\u0435 \u043F\u0443\u0437\u044B\u0440\u0438 \u0441 \u0431\u043B\u0438\u043A\u043E\u043C \u0438 \u043F\u043E\u0434\u0441\u0432\u0435\u0442\u043A\u043E\u0439 \u043A\u0440\u043E\u043C\u043A\u0438"_q : u"Translucent frosted glass with specular sheen and luminous rim"_q,
-			&st::menuIconPalette,
-			u"GLASS"_q);
-
+			isRu ? u"\u041E\u0441\u043D\u043E\u0432\u043D\u044B\u0435"_q : u"General"_q);
 		const auto toggleCard = Exd::Md3::AddCard(container);
-		const auto enableBtn = toggleCard->add(
-			object_ptr<Ui::SettingsButton>(
-				toggleCard,
-				rpl::single(isRu
-					? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0441\u0442\u0435\u043A\u043B\u044F\u043D\u043D\u044B\u0435 \u043F\u0443\u0437\u044B\u0440\u0438"_q
-					: u"Enable Glass Message Bubbles"_q),
-				st::settingsButtonNoIcon));
-		enableBtn->toggleOn(rpl::single(Enabled()));
-		enableBtn->toggledChanges() | rpl::on_next([](bool value) {
-			if (value) {
-				Config::Instance().setBool(u"glass_enabled"_q, true);
-			}
-			Config::Instance().setBool(u"glass_messages"_q, value);
-			Exd::Md3::RepaintAll();
-		}, enableBtn->lifetime());
+		Exd::Md3::AddCardToggle(
+			toggleCard,
+			isRu
+				? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0441\u0442\u0435\u043A\u043B\u044F\u043D\u043D\u044B\u0435 \u043F\u0443\u0437\u044B\u0440\u0438"_q
+				: u"Enable Glass Message Bubbles"_q,
+			Enabled(),
+			[](bool value) {
+				if (value) {
+					Config::Instance().setBool(u"glass_enabled"_q, true);
+				}
+				Config::Instance().setBool(u"glass_messages"_q, value);
+				Exd::Md3::RepaintAll();
+			});
 
-		const auto strokeBtn = toggleCard->add(
-			object_ptr<Ui::SettingsButton>(
-				toggleCard,
-				rpl::single(isRu
-					? u"\u041F\u043E\u0434\u0441\u0432\u0435\u0442\u043A\u0430 \u043A\u0440\u043E\u043C\u043A\u0438 \u0441\u0442\u0435\u043A\u043B\u0430"_q
-					: u"Glass Rim Highlight Stroke"_q),
-				st::settingsButtonNoIcon));
-		strokeBtn->toggleOn(rpl::single(StrokeEnabled()));
-		strokeBtn->toggledChanges() | rpl::on_next([](bool value) {
-			Config::Instance().setBool(u"glass_messages_stroke"_q, value);
-			Exd::Md3::RepaintAll();
-		}, strokeBtn->lifetime());
+		Exd::Md3::AddCardToggle(
+			toggleCard,
+			isRu
+				? u"\u041F\u043E\u0434\u0441\u0432\u0435\u0442\u043A\u0430 \u043A\u0440\u043E\u043C\u043A\u0438 \u0441\u0442\u0435\u043A\u043B\u0430"_q
+				: u"Glass Rim Highlight Stroke"_q,
+			StrokeEnabled(),
+			[](bool value) {
+				Config::Instance().setBool(u"glass_messages_stroke"_q, value);
+				Exd::Md3::RepaintAll();
+			});
 
-		Ui::AddSkip(container);
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"\u041D\u0435\u043F\u0440\u043E\u0437\u0440\u0430\u0447\u043D\u043E\u0441\u0442\u044C"_q : u"Opacity"_q);
 		const auto sliderCard = Exd::Md3::AddCard(container, 10);
 		const auto opacityPrefix = isRu
 			? u"\u041D\u0435\u043F\u0440\u043E\u0437\u0440\u0430\u0447\u043D\u043E\u0441\u0442\u044C \u043F\u0443\u0437\u044B\u0440\u0435\u0439: "_q
@@ -1464,10 +1667,18 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				sliderCard,
 				opacityPrefix + QString::number(Opacity()) + u"%"_q,
 				st::defaultSubsectionTitle),
-			st::defaultSubsectionTitlePadding);
+			style::margins(
+				style::ConvertScale(16),
+				style::ConvertScale(2),
+				style::ConvertScale(16),
+				style::ConvertScale(6)));
 		const auto slider = sliderCard->add(
 			object_ptr<Ui::MediaSlider>(sliderCard, st::settingsScale),
-			st::boxRowPadding);
+			style::margins(
+				style::ConvertScale(16),
+				style::ConvertScale(2),
+				style::ConvertScale(16),
+				style::ConvertScale(6)));
 		slider->resize(st::settingsScale.seekSize);
 		slider->setPseudoDiscrete(
 			18, // 10%..95% in 5% steps
@@ -1480,7 +1691,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				Exd::Md3::RepaintAll();
 			});
 
-		Ui::AddSkip(container);
+		Ui::AddSkip(container, style::ConvertScale(8));
 		Ui::AddDividerText(
 			container,
 			rpl::single(isRu

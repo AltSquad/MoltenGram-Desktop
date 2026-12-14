@@ -1,9 +1,11 @@
 #include "exd/exd_port_bar.h"
 
+#include "exd/exd_md3.h"
 #include "ui/widgets/buttons.h"
 #include "ui/text/text_utilities.h"
 #include "ui/painter.h"
 #include "lang/lang_keys.h"
+#include "styles/style_boxes.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_settings.h"
 
@@ -48,9 +50,7 @@ void PortBar::apply(const Exd::Plugins::PortBarState &state) {
 	_title.setMarkedText(st::defaultTextStyle, tr::bold(state.name));
 	_info.setMarkedText(
 		st::downloadInfoStyle,
-		state.finished
-			? Ui::Text::Link(state.status)
-			: tr::marked(state.status));
+		tr::marked(state.status));
 	_button.entity()->update();
 }
 
@@ -100,7 +100,22 @@ void PortBar::paint(QPainter &p, QRect clip) {
 	const auto outerw = button->width();
 	const auto over = button->isOver() || button->isDown();
 	const auto &arrow = over ? st::downloadArrowOver : st::downloadArrow;
-	p.fillRect(clip, st::windowBg);
+	const auto md3 = Exd::Md3::Enabled();
+	const auto barBg = md3
+		? Exd::Md3::CurrentSurfaceTokens().surfaceContainerLow
+		: st::windowBg->c;
+	p.fillRect(clip, barBg);
+	if (over && md3) {
+		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+		Exd::Md3::PaintStateLayer(
+			p,
+			QRectF(button->rect()),
+			tokens.onSurface,
+			button->isDown()
+				? Exd::Md3::StateLayer::Pressed
+				: Exd::Md3::StateLayer::Hover,
+			0.);
+	}
 	button->paintRipple(p, 0, 0);
 
 	const auto full = loadingRect();
@@ -109,13 +124,21 @@ void PortBar::paint(QPainter &p, QRect clip) {
 		const auto loading = _radial.computeState();
 		if (loading.shown > 0) {
 			auto hq = PainterHighQualityEnabler(p);
+			const auto m = added / 2.;
+			const auto rect = QRectF(full).marginsRemoved({ m, m, m, m });
+			auto trackColor = st::windowBgActive->c;
+			trackColor.setAlphaF(0.18 * loading.shown);
+			auto trackPen = QPen(trackColor, st::downloadLoadingLine);
+			trackPen.setCapStyle(Qt::RoundCap);
+			p.setPen(trackPen);
+			p.setBrush(Qt::NoBrush);
+			p.drawEllipse(rect);
+
 			p.setOpacity(loading.shown);
 			auto pen = st::windowBgActive->p;
 			pen.setWidth(st::downloadLoadingLine);
+			pen.setCapStyle(Qt::RoundCap);
 			p.setPen(pen);
-			p.setBrush(Qt::NoBrush);
-			const auto m = added / 2.;
-			const auto rect = QRectF(full).marginsRemoved({ m, m, m, m });
 			if (loading.arcLength < arc::kFullLength) {
 				p.drawArc(rect, loading.arcFrom, loading.arcLength);
 			} else {
@@ -133,6 +156,8 @@ void PortBar::paint(QPainter &p, QRect clip) {
 			p.setPen(Qt::NoPen);
 			p.setBrush(_state.failed
 				? st::attentionButtonFg
+				: _state.finished
+				? st::boxTextFgGood
 				: st::windowBgActive);
 			p.drawEllipse(ellipse);
 		}
@@ -155,7 +180,12 @@ void PortBar::paint(QPainter &p, QRect clip) {
 		available,
 		outerw);
 
-	p.setPen(st::windowSubTextFg);
+	const auto infoColor = _state.failed
+		? Exd::Md3::EnsureWcagAaBody(st::attentionButtonFg->c, barBg)
+		: _state.finished
+		? Exd::Md3::EnsureWcagAaBody(st::boxTextFgGood->c, barBg)
+		: st::windowSubTextFg->c;
+	p.setPen(infoColor);
 	_info.drawLeftElided(
 		p,
 		st::downloadInfoLeft,

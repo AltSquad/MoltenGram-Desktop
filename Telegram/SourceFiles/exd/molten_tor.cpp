@@ -239,20 +239,33 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			return text;
 		};
 
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu ? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 Tor (SOCKS5)"_q : u"Local Tor Daemon (SOCKS5)"_q,
-			isRu ? u"\u0410\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0439 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 SOCKS5-\u043F\u0440\u043E\u043A\u0441\u0438"_q : u"Automatic local SOCKS5 proxy via Tor"_q,
-			&st::exdIconOther,
-			st.running ? u"ON"_q : u"OFF"_q);
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				rpl::single(isRu
+					? u"\u0410\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0439 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 SOCKS5-\u043F\u0440\u043E\u043A\u0441\u0438 \u0447\u0435\u0440\u0435\u0437 \u0432\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0439 \u0434\u0435\u043C\u043E\u043D Tor."_q
+					: u"Automatic local SOCKS5 proxy routed through a local Tor daemon."_q),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(2),
+				style::ConvertScale(18),
+				style::ConvertScale(6)));
 
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u0421\u0442\u0430\u0442\u0443\u0441"_q : u"Status"_q);
 		const auto statusCard = Exd::Md3::AddCard(content, 8);
 		const auto statusLabel = statusCard->add(
 			object_ptr<Ui::FlatLabel>(
 				statusCard,
 				formatDiag(st),
-				st::boxDividerLabel),
-			style::margins(style::ConvertScale(16), style::ConvertScale(6), style::ConvertScale(16), style::ConvertScale(6)));
+				st::boxLabel),
+			style::margins(
+				style::ConvertScale(16),
+				style::ConvertScale(6),
+				style::ConvertScale(16),
+				style::ConvertScale(6)));
 		const auto weakStatus = QPointer<Ui::FlatLabel>(statusLabel);
 		const auto refreshStatus = [=] {
 			if (const auto lbl = weakStatus.data()) {
@@ -268,6 +281,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			timer->stop();
 		});
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		const auto toggleCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardToggle(
 			toggleCard,
@@ -288,7 +302,12 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			});
 
 		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438"_q : u"Settings"_q);
-		const auto settingsCard = Exd::Md3::AddCard(content, 6);
+		const auto settingsCard = Exd::Md3::AddCard(content, 8);
+		const auto fieldMargins = style::margins(
+			style::ConvertScale(16),
+			style::ConvertScale(4),
+			style::ConvertScale(16),
+			style::ConvertScale(8));
 		const auto rawSavedPort = Exd::Int(kKeyPort);
 		const auto initialPort = (rawSavedPort >= 1024 && rawSavedPort <= 65000)
 			? rawSavedPort
@@ -301,7 +320,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 					? u"SOCKS5 \u043F\u043E\u0440\u0442 Tor (1024\u201365000, \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E 9055)"_q
 					: u"Tor SOCKS5 port (1024-65000, default 9055)"_q),
 				QString::number(initialPort)),
-			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(6)));
+			fieldMargins);
 		portField->changes(
 		) | rpl::on_next([=] {
 			auto ok = false;
@@ -317,12 +336,15 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				st::defaultInputField,
 				rpl::single(isRu ? u"\u041F\u0443\u0442\u044C \u043A \u0431\u0438\u043D\u0430\u0440\u043D\u0438\u043A\u0443 tor (\u043F\u0443\u0441\u0442\u043E = \u0430\u0432\u0442\u043E)"_q : u"Path to tor binary (empty = auto)"_q),
 				Exd::String(kKeyBinary)),
-			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(6)));
+			fieldMargins);
 		binField->changes(
 		) | rpl::on_next([=] {
 			Exd::Config::Instance().setString(kKeyBinary, binField->getLastText().trimmed());
 		}, binField->lifetime());
 
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu ? u"\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u044F"_q : u"Actions"_q);
 		const auto actionsCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardRow(
 			actionsCard,

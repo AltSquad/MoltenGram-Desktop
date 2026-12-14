@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "ui/abstract_button.h"
 #include "ui/layers/generic_box.h"
@@ -206,12 +207,7 @@ void ShowAiCatalogBox(not_null<Window::SessionController*> controller) {
 		const auto weakBox = base::make_weak(box.get());
 		const auto weakController = base::make_weak(controller);
 
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu ? u"\u041C\u0443\u043B\u044C\u0442\u0438\u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u043D\u044B\u0439 \u0418\u0418"_q : u"Multi-Provider AI Catalog"_q,
-			isRu ? u"OpenAI, Gemini, OpenRouter, Perplexity, Ollama \u0438 LM Studio"_q : u"OpenAI, Gemini, OpenRouter, Perplexity, Ollama & LM Studio"_q,
-			&st::exdIconOther,
-			u"AI"_q);
+		Ui::AddSkip(content, style::ConvertScale(4));
 
 		const auto filterCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardToggle(
@@ -233,17 +229,31 @@ void ShowAiCatalogBox(not_null<Window::SessionController*> controller) {
 				return;
 			}
 			weakPresets->clear();
+			const auto activeProvider = Exd::Int(kKeyLlmProvider);
 			const auto activeModel = Exd::String(kKeyLlmModel);
 			const auto activeEndpoint = Exd::String(kKeyLlmEndpoint);
 			for (const auto &preset : ProviderPresets()) {
 				const auto isActive = (preset.id == u"gemini"_q)
-					? (Exd::Int(kKeyLlmProvider) == 0 && activeEndpoint.isEmpty())
+					? (activeProvider == 0 && activeEndpoint.isEmpty())
+					: (preset.id == u"ollama"_q)
+					? (activeProvider == 6 && activeModel == preset.defaultModel)
+					: (preset.id == u"lmstudio"_q)
+					? (activeProvider == 7 && activeModel == preset.defaultModel)
 					: (activeModel == preset.defaultModel
 						&& activeEndpoint == preset.baseUrl);
+				const auto badge = isActive
+					? (isRu ? u"\u0410\u043A\u0442\u0438\u0432\u0435\u043D"_q : u"Active"_q)
+					: (!preset.requiresKey
+						? (isRu ? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u043E"_q : u"Local"_q)
+						: QString());
 				Exd::Md3::AddCardRow(
 					weakPresets,
 					preset.title,
-					preset.defaultModel.isEmpty() ? preset.baseUrl : (preset.defaultModel + u"  |  "_q + preset.baseUrl),
+					preset.defaultModel.isEmpty()
+						? preset.baseUrl
+						: (preset.defaultModel
+							+ QString::fromUtf8(" \xC2\xB7 ")
+							+ preset.baseUrl),
 					[=] {
 						ApplyProviderPreset(preset);
 						if (weakBox && *rebuildPresets) {
@@ -254,12 +264,15 @@ void ShowAiCatalogBox(not_null<Window::SessionController*> controller) {
 								+ preset.title);
 						}
 					},
-					isActive ? (isRu ? u"\u0410\u043A\u0442\u0438\u0432\u0435\u043D"_q : u"Active"_q) : QString(),
+					badge,
 					QColor(),
 					QColor(),
 					isActive);
 			}
-			weakPresets->resizeToWidth(weakBox->width());
+			if (const auto card = weakPresets->parentWidget()
+				; card && card->width() > 0) {
+				weakPresets->resizeToWidth(card->width());
+			}
 		};
 		(*rebuildPresets)();
 
@@ -274,7 +287,12 @@ void ShowAiCatalogBox(not_null<Window::SessionController*> controller) {
 				if (const auto c = weakController.get()) {
 					Exd::ShowAiChat(c);
 				}
-			});
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconChatBubble);
 		Exd::Md3::AddCardRow(
 			actionsCard,
 			isRu ? u"\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C API-\u043A\u043B\u044E\u0447"_q : u"Configure API Key"_q,
@@ -283,7 +301,12 @@ void ShowAiCatalogBox(not_null<Window::SessionController*> controller) {
 				if (const auto c = weakController.get()) {
 					Exd::ShowKeyBox(c);
 				}
-			});
+			},
+			QString(),
+			QColor(),
+			QColor(),
+			false,
+			&st::menuIconLock);
 
 		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });

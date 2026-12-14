@@ -25,7 +25,6 @@
 #include "window/window_session_controller.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
-#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
 #include <QtCore/QFile>
@@ -216,14 +215,20 @@ void Fill(
 		not_null<Window::SessionController*> controller) {
 	const auto &state = Instance();
 	const auto content = box->verticalLayout();
-	Exd::Md3::AddHeroHeader(
-		content,
-		tr::lng_exd_changelog_title(tr::now),
-		u"MoltenGram Desktop"_q,
-		&st::menuIconInfo,
-		Exd::Update::VersionText());
+	const auto cardPadH = style::ConvertScale(16);
+	const auto cardPadV = style::ConvertScale(2);
+	content->add(
+		object_ptr<Ui::FlatLabel>(
+			content,
+			rpl::single(u"MoltenGram Desktop "_q + Exd::Update::VersionText()),
+			st::exdUpdateCardText),
+		style::margins(
+			style::ConvertScale(18),
+			style::ConvertScale(2),
+			style::ConvertScale(18),
+			style::ConvertScale(6)));
 	if (state.releases.empty()) {
-		const auto card = Exd::Md3::AddCard(content, 10);
+		const auto card = Exd::Md3::AddCard(content, 12);
 		card->add(
 			object_ptr<Ui::FlatLabel>(
 				card,
@@ -231,7 +236,7 @@ void Fill(
 					? tr::lng_exd_changelog_failed()
 					: tr::lng_exd_changelog_loading()),
 				st::boxLabel),
-			st::boxRowPadding);
+			style::margins(cardPadH, cardPadV, cardPadH, cardPadV));
 		return;
 	}
 	for (const auto &release : state.releases) {
@@ -245,19 +250,15 @@ void Fill(
 				+ QLocale().toString(release.date, QLocale::LongFormat);
 		}
 		Exd::Md3::AddSectionLabel(content, header);
-		const auto card = Exd::Md3::AddCard(content, 10);
+		const auto card = Exd::Md3::AddCard(content, 12);
 		const auto label = card->add(
 			object_ptr<Ui::FlatLabel>(
 				card,
 				rpl::single(text),
 				st::boxLabel),
-			style::margins(
-				style::ConvertScale(16),
-				style::ConvertScale(2),
-				style::ConvertScale(16),
-				style::ConvertScale(2)));
+			style::margins(cardPadH, cardPadV, cardPadH, cardPadV));
 		label->setSelectable(true);
-		Ui::AddSkip(content, style::ConvertScale(4));
+		Ui::AddSkip(content, style::ConvertScale(6));
 	}
 }
 

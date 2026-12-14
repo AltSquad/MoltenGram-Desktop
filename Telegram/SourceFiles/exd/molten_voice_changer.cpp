@@ -1301,18 +1301,18 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu
-				? u"\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0435 \u0433\u043E\u043B\u043E\u0441\u0430"_q
-				: u"Voice Changer & Effects"_q,
-			isRu
-				? u"\u041F\u0440\u0438\u043C\u0435\u043D\u044F\u0439\u0442\u0435 \u0442\u043E\u043D, \u0442\u0435\u043C\u043F, \u044D\u0445\u043E, \u0440\u043E\u0431\u043E\u0442-\u0444\u0438\u043B\u044C\u0442\u0440 \u0438 \u044D\u0444\u0444\u0435\u043A\u0442\u044B \u043A \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u044B\u043C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F\u043C"_q
-				: u"Apply pitch, tempo, robot, echo, and voice filters to recorded voice notes"_q,
-			&st::menuIconSoundOn,
-			Enabled()
-				? (isRu ? u"\u0412\u041A\u041B"_q : u"ON"_q)
-				: (isRu ? u"\u0412\u042B\u041A\u041B"_q : u"OFF"_q));
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				rpl::single(isRu
+					? u"\u041F\u0440\u0438\u043C\u0435\u043D\u044F\u0439\u0442\u0435 \u0442\u043E\u043D, \u0442\u0435\u043C\u043F, \u044D\u0445\u043E, \u0440\u043E\u0431\u043E\u0442-\u0444\u0438\u043B\u044C\u0442\u0440 \u0438 \u044D\u0444\u0444\u0435\u043A\u0442\u044B \u043A \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u044B\u043C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F\u043C."_q
+					: u"Apply pitch, tempo, robot, echo, and voice filters to recorded voice notes."_q),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(2),
+				style::ConvertScale(18),
+				style::ConvertScale(8)));
 
 		const auto mainCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardToggle(
@@ -1368,7 +1368,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		Exd::Md3::AddSectionLabel(
 			content,
 			isRu ? u"\u0420\u0443\u0447\u043D\u044B\u0435 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B"_q : u"Custom Parameters"_q);
-		const auto customCard = Exd::Md3::AddCard(content, style::ConvertScale(10));
+		const auto customCard = Exd::Md3::AddCard(content, 8);
 		const auto labelPad = QMargins(
 			style::ConvertScale(16),
 			style::ConvertScale(8),
@@ -1391,7 +1391,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			object_ptr<Ui::FlatLabel>(
 				customCard,
 				pitchText(currentCustom.pitch),
-				st::defaultSubsectionTitle),
+				st::boxLabel),
 			labelPad);
 		const auto pitchSlider = customCard->add(
 			object_ptr<Ui::MediaSlider>(customCard, st::settingsScale),
@@ -1417,7 +1417,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			object_ptr<Ui::FlatLabel>(
 				customCard,
 				tempoText(initialTempoPercent),
-				st::defaultSubsectionTitle),
+				st::boxLabel),
 			labelPad);
 		const auto tempoSlider = customCard->add(
 			object_ptr<Ui::MediaSlider>(customCard, st::settingsScale),
@@ -1442,7 +1442,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			object_ptr<Ui::FlatLabel>(
 				customCard,
 				echoDelayText(currentCustom.echoDelay),
-				st::defaultSubsectionTitle),
+				st::boxLabel),
 			labelPad);
 		const auto echoDelaySlider = customCard->add(
 			object_ptr<Ui::MediaSlider>(customCard, st::settingsScale),
@@ -1467,7 +1467,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			object_ptr<Ui::FlatLabel>(
 				customCard,
 				echoFbText(currentCustom.echoFeedback),
-				st::defaultSubsectionTitle),
+				st::boxLabel),
 			labelPad);
 		const auto echoFbSlider = customCard->add(
 			object_ptr<Ui::MediaSlider>(customCard, st::settingsScale),
@@ -1567,15 +1567,18 @@ void ShowVoiceChangerDialog(
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu
-				? u"\u041F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043B\u0443\u0448\u0438\u0432\u0430\u043D\u0438\u0435 \u044D\u0444\u0444\u0435\u043A\u0442\u0430"_q
-				: u"Effect Preview"_q,
-			isRu
-				? u"\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u0435\u0441\u0435\u0442 \u0438 \u043F\u0440\u043E\u0441\u043B\u0443\u0448\u0430\u0439\u0442\u0435 \u043E\u0431\u0440\u0430\u0431\u043E\u0442\u0430\u043D\u043D\u0443\u044E \u0437\u0430\u043F\u0438\u0441\u044C \u043F\u0435\u0440\u0435\u0434 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u043E\u0439"_q
-				: u"Select a voice preset below and preview the processed voice before sending"_q,
-			&st::menuIconSoundOn);
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				rpl::single(isRu
+					? u"\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u0435\u0441\u0435\u0442 \u0438 \u043F\u0440\u043E\u0441\u043B\u0443\u0448\u0430\u0439\u0442\u0435 \u043E\u0431\u0440\u0430\u0431\u043E\u0442\u0430\u043D\u043D\u0443\u044E \u0437\u0430\u043F\u0438\u0441\u044C \u043F\u0435\u0440\u0435\u0434 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u043E\u0439."_q
+					: u"Select a voice preset below and preview the processed voice before sending."_q),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(2),
+				style::ConvertScale(18),
+				style::ConvertScale(8)));
 
 		const auto selectedPreset = std::make_shared<Preset>(ActivePreset());
 
@@ -1724,7 +1727,7 @@ void ShowVoiceChangerDialog(
 				}
 			});
 
-		box->addButton(
+		box->addLeftButton(
 			rpl::single(isRu
 				? u"\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u043E\u0440\u0438\u0433\u0438\u043D\u0430\u043B"_q
 				: u"Send Original"_q),

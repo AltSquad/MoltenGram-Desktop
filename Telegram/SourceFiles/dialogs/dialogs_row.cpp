@@ -349,11 +349,16 @@ void BasicRow::addRipple(
 			(radius > 0
 				? Ui::RippleAnimation::MaskByDrawer(size, false, [&](
 						QPainter &p) {
-					p.drawRoundedRect(
+					const auto rect = QRectF(
 						QRect(QPoint(), size).marginsRemoved(
-							st::dialogsRowActiveMargins),
-						radius,
-						radius);
+							st::dialogsRowActiveMargins));
+					if (rect.width() <= 0. || rect.height() <= 0.) {
+						return;
+					}
+					const auto clamped = std::min(
+						float64(radius),
+						std::min(rect.width(), rect.height()) / 2.);
+					p.drawRoundedRect(rect, clamped, clamped);
 				})
 				: Ui::RippleAnimation::RectMask(size)),
 			std::move(updateCallback));
@@ -601,7 +606,6 @@ void Row::PaintCornerBadgeFrame(
 		const auto x = photoSize - s.x() - st::dialogsSubscriptionBadgeSize;
 		const auto y = photoSize - s.y() - st::dialogsSubscriptionBadgeSize;
 		const auto skip = SubscriptionCutSkip();
-		q.resetTransform();
 		q.setCompositionMode(QPainter::CompositionMode_DestinationOut);
 		q.drawImage(x - skip, y - skip, SubscriptionCutMask());
 		q.setCompositionMode(QPainter::CompositionMode_SourceOver);
@@ -624,13 +628,14 @@ void Row::PaintCornerBadgeFrame(
 		auto pen = QPen(Qt::transparent);
 		pen.setWidthF(st::dialogsCommunityBadgeStroke);
 		q.setPen(pen);
-		q.setBrush(st::windowFg);
+		q.setBrush(context.active ? st::dialogsNameFgActive : st::windowFg);
 		q.drawEllipse(rect);
 		q.setCompositionMode(QPainter::CompositionMode_SourceOver);
 
 		const auto center = rect.center();
 		const auto arm = size / 4.;
-		auto arrow = QPen(st::windowBg->c);
+		auto arrow = QPen(
+			context.active ? st::dialogsBgActive->c : st::windowBg->c);
 		arrow.setWidthF(st::dialogsCommunityBadgeLine);
 		arrow.setCapStyle(Qt::RoundCap);
 		arrow.setJoinStyle(Qt::MiterJoin);
@@ -767,9 +772,21 @@ void Row::paintUserpic(
 	}
 	ensureCornerBadgeUserpic();
 	const auto ratio = style::DevicePixelRatio();
+	const auto communityPad = std::max(
+		-st::dialogsCommunityBadgeSkip.x(),
+		-st::dialogsCommunityBadgeSkip.y())
+		+ int(std::ceil(st::dialogsCommunityBadgeStroke / 2.));
+	const auto subscriptionPad = std::max(
+		-st::dialogsSubscriptionBadgeSkip.x(),
+		-st::dialogsSubscriptionBadgeSkip.y())
+		+ SubscriptionCutSkip();
 	const auto framePadding = std::max({
 		-st::dialogsCallBadgeSkip.x(),
 		-st::dialogsCallBadgeSkip.y(),
+		st::dialogsTTLBadgeSkip.x(),
+		st::dialogsTTLBadgeSkip.y(),
+		communityPad,
+		subscriptionPad,
 		st::lineWidth * 2 });
 	const auto frameSide = (2 * framePadding + context.st->photoSize)
 		* ratio;
@@ -828,9 +845,8 @@ void Row::paintUserpic(
 		&& !subscribed
 		&& !insideCommunity;
 	_cornerBadgeUserpic->communityMember = communityMember ? 1 : 0;
-	// Only stories outline and online badge differ for active row.
-	const auto activeMatters = storiesCount
-		|| !(subscribed || communityMember);
+	// Stories outline, online badge, and community badge differ for active row.
+	const auto activeMatters = storiesCount || !subscribed;
 	if (keyChanged
 		|| !_cornerBadgeUserpic->layersManager.isFinished()
 		|| (activeMatters && _cornerBadgeUserpic->active != active)
@@ -877,6 +893,8 @@ void Row::paintUserpic(
 	const auto actionPainter = history->sendActionPainter();
 	const auto bg = context.active
 		? st::dialogsBgActive
+		: context.selected
+		? st::dialogsBgOver
 		: st::dialogsBg;
 	const auto size = st::dialogsCallBadgeSize;
 	const auto skip = st::dialogsCallBadgeSkip;

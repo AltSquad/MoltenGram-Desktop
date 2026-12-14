@@ -59,6 +59,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
+#include <QtGui/QFontMetrics>
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "styles/style_window.h"
@@ -543,6 +544,7 @@ private:
 	object_ptr<Ui::PlainShadow> _topBarShadow;
 	object_ptr<Ui::RpWidget> _tabs;
 	std::vector<QRect> _tabRects;
+	int _tabHovered = -1;
 	std::vector<Ui::Text::String> _tabTexts;
 	Ui::Text::String _titleText;
 	void rebuildTexts();
@@ -669,11 +671,21 @@ void FeedWidget::setupTopBar() {
 		const auto categories = Categories();
 		const auto category = CurrentCategory(categories);
 		if (md3) {
-			const auto nameTop = st::topBarArrowPadding.top();
-			const auto statusTop = _topBar->height()
-				- st::topBarArrowPadding.bottom()
-				- st::dialogsTextFont->height;
-			const auto available = _topBar->width() - left * 2;
+			const auto plaque = _topBar->rect().marginsRemoved(
+				st::exdTopBarPlaqueMargins);
+			const auto totalH = st::semiboldFont->height
+				+ style::ConvertScale(2)
+				+ st::dialogsTextFont->height;
+			const auto nameTop = plaque.y() + (plaque.height() - totalH) / 2;
+			const auto statusTop = nameTop
+				+ st::semiboldFont->height
+				+ style::ConvertScale(2);
+			const auto right = _exdSettings
+				? (_exdSettings->width()
+					+ st::exdTopBarPlaqueMargins.right()
+					+ style::ConvertScale(8))
+				: left;
+			const auto available = std::max(0, _topBar->width() - left - right);
 			if (category && !_titleText.isEmpty()) {
 				_titleText.draw(p, {
 					.position = QPoint(left, nameTop),
@@ -810,9 +822,13 @@ void FeedWidget::setupTabs() {
 					widthTotal,
 					_tabs->width() - 2 * st::exdTopBarPlaqueMargins.left()),
 				itemHeight + 2 * pad);
-			p.setPen(Qt::NoPen);
-			p.setBrush(st::topBarBg);
-			p.drawRoundedRect(outer, outer.height() / 2., outer.height() / 2.);
+			const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+			p.setPen(QPen(tokens.outlineVariant, style::ConvertScaleExact(1.0)));
+			p.setBrush(tokens.surfaceContainerLow);
+			p.drawRoundedRect(
+				QRectF(outer).adjusted(0.5, 0.5, -0.5, -0.5),
+				outer.height() / 2.,
+				outer.height() / 2.);
 			p.setClipRect(outer);
 			auto left = outer.x() + pad;
 			_tabRects.clear();
@@ -822,12 +838,23 @@ void FeedWidget::setupTabs() {
 				const auto rect = QRect(left, outer.y() + pad, width, itemHeight);
 				_tabRects.push_back(rect);
 				const auto active = (i == current);
+				const auto hovered = (i == _tabHovered);
 				if (active) {
 					p.setPen(Qt::NoPen);
-					p.setBrush(st::windowBgActive);
+					p.setBrush(tokens.primaryContainer);
+					p.drawRoundedRect(rect, itemHeight / 2., itemHeight / 2.);
+				} else if (hovered) {
+					p.setPen(Qt::NoPen);
+					p.setBrush(Exd::Md3::StateLayerColor(
+						tokens.onSurface,
+						Exd::Md3::StateLayer::Hover));
 					p.drawRoundedRect(rect, itemHeight / 2., itemHeight / 2.);
 				}
-				p.setPen(active ? st::windowBg : st::windowFg);
+				p.setPen(active
+					? Exd::Md3::EnsureWcagAaBody(
+						tokens.onPrimaryContainer,
+						tokens.primaryContainer)
+					: tokens.onSurfaceVariant);
 				text.draw(p, {
 					.position = QPoint(
 						rect.x() + itemPadding,
@@ -870,11 +897,20 @@ void FeedWidget::setupTabs() {
 	_tabs->events(
 	) | rpl::on_next([=](not_null<QEvent*> e) {
 		const auto type = e->type();
+		if (type == QEvent::Leave) {
+			if (_tabHovered != -1) {
+				_tabHovered = -1;
+				_tabs->setCursor(style::cur_default);
+				_tabs->update();
+			}
+			return;
+		}
 		if (type != QEvent::MouseButtonRelease
 			&& type != QEvent::MouseMove) {
 			return;
 		}
-		const auto pos = static_cast<QMouseEvent*>(e.get())->pos();
+		const auto mouse = static_cast<QMouseEvent*>(e.get());
+		const auto pos = mouse->pos();
 		auto index = -1;
 		for (auto i = 0; i != int(_tabRects.size()); ++i) {
 			if (_tabRects[i].contains(pos)) {
@@ -886,7 +922,21 @@ void FeedWidget::setupTabs() {
 			_tabs->setCursor((index >= 0)
 				? style::cur_pointer
 				: style::cur_default);
-		} else if (index >= 0 && index != Int(u"feed_category"_q)) {
+			if (_tabHovered != index) {
+				_tabHovered = index;
+				_tabs->update();
+			}
+		} else if (mouse->button() == Qt::RightButton && index > 0) {
+			ShowCategoryBox(controller(), index - 1, crl::guard(this, [=] {
+				rebuildTexts();
+				updateControlsGeometry();
+				refresh();
+				_tabs->update();
+				_topBar->update();
+			}));
+		} else if (mouse->button() == Qt::LeftButton
+			&& index >= 0
+			&& index != Int(u"feed_category"_q)) {
 			Config::Instance().setInt(u"feed_category"_q, index);
 			refresh();
 			_topBar->update();
@@ -1006,6 +1056,106 @@ bool FeedWidget::listScrollTo(int top, bool syntetic) {
 void FeedWidget::listPaintEmpty(
 		QPainter &p,
 		const Ui::ChatPaintContext &context) {
+	auto hq = PainterHighQualityEnabler(p);
+	const auto area = context.viewport;
+	if (area.isEmpty()) {
+		return;
+	}
+	const auto categories = Categories();
+	const auto category = CurrentCategory(categories);
+	const auto title = tr::lng_exd_feed_empty(tr::now);
+	if (style::Md3Enabled()) {
+		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+		const auto subtitle = category
+			? tr::lng_exd_feed_categories_about(tr::now)
+			: tr::lng_exd_feed_channels_about(tr::now);
+		const auto cardW = std::min(
+			area.width() - style::ConvertScale(48),
+			style::ConvertScale(340));
+		if (cardW <= style::ConvertScale(120)) {
+			return;
+		}
+		const auto padX = style::ConvertScale(24);
+		const auto padY = style::ConvertScale(24);
+		const auto iconBox = style::ConvertScale(48);
+		const auto innerW = cardW - padX * 2;
+		const auto titleFont = st::semiboldFont;
+		const auto subFont = st::normalFont;
+		const auto subBounds = QFontMetrics(subFont->f).boundingRect(
+			QRect(0, 0, innerW, style::ConvertScale(160)),
+			Qt::AlignHCenter | Qt::TextWordWrap,
+			subtitle);
+		const auto cardH = padY
+			+ iconBox
+			+ style::ConvertScale(14)
+			+ titleFont->height
+			+ style::ConvertScale(6)
+			+ subBounds.height()
+			+ padY;
+		const auto cardRect = QRectF(
+			area.x() + (area.width() - cardW) / 2.,
+			area.y() + (area.height() - cardH) / 2.,
+			cardW,
+			cardH);
+		Exd::Md3::PaintSquircle(
+			p,
+			cardRect,
+			tokens.surfaceContainerLow,
+			Exd::Md3::ShapeRadius(Exd::Md3::ShapeScale::ExtraLarge),
+			0.65);
+		const auto iconRect = QRectF(
+			cardRect.center().x() - iconBox / 2.,
+			cardRect.top() + padY,
+			iconBox,
+			iconBox);
+		Exd::Md3::PaintSquircle(
+			p,
+			iconRect,
+			tokens.primaryContainer,
+			Exd::Md3::ShapeRadius(Exd::Md3::ShapeScale::Large),
+			0.65);
+		st::menuIconChannel.paintInCenter(
+			p,
+			iconRect.toRect(),
+			Exd::Md3::EnsureWcagAaBody(
+				tokens.onPrimaryContainer,
+				tokens.primaryContainer));
+		auto y = int(iconRect.bottom()) + style::ConvertScale(14);
+		p.setFont(titleFont);
+		p.setPen(Exd::Md3::EnsureWcagAaBody(
+			tokens.onSurface,
+			tokens.surfaceContainerLow));
+		p.drawText(
+			QRect(int(cardRect.left()) + padX, y, innerW, titleFont->height),
+			Qt::AlignHCenter | Qt::AlignVCenter,
+			titleFont->elided(title, innerW));
+		y += titleFont->height + style::ConvertScale(6);
+		p.setFont(subFont);
+		p.setPen(Exd::Md3::EnsureWcagAaBody(
+			tokens.onSurfaceVariant,
+			tokens.surfaceContainerLow));
+		p.drawText(
+			QRect(int(cardRect.left()) + padX, y, innerW, subBounds.height() + style::ConvertScale(4)),
+			Qt::AlignHCenter | Qt::TextWordWrap,
+			subtitle);
+		return;
+	}
+	const auto &font = st::msgServiceFont;
+	const auto w = std::min(
+		font->width(title) + style::ConvertScale(28),
+		area.width() - style::ConvertScale(32));
+	const auto h = font->height + style::ConvertScale(12);
+	const auto rect = QRect(
+		area.x() + (area.width() - w) / 2,
+		area.y() + (area.height() - h) / 2,
+		w,
+		h);
+	p.setPen(Qt::NoPen);
+	p.setBrush(st::msgServiceBg);
+	p.drawRoundedRect(rect, h / 2., h / 2.);
+	p.setPen(st::msgServiceFg);
+	p.setFont(font);
+	p.drawText(rect, Qt::AlignCenter, font->elided(title, w - style::ConvertScale(16)));
 }
 
 QPixmap FeedWidget::grabForShowAnimation(
@@ -1131,6 +1281,9 @@ void FeedWidget::exdCountUnread() {
 		_exdUnread = result;
 		_topBar->update();
 	}
+	if (_exdMarkRead) {
+		_exdMarkRead->setVisible(_exdUnread > 0);
+	}
 }
 
 void FeedWidget::exdMarkAllRead() {
@@ -1171,23 +1324,32 @@ void FeedWidget::exdSetupMarkRead() {
 	button->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(button);
 		auto hq = PainterHighQualityEnabler(p);
-		const auto mix = [](QColor a, QColor b, float64 k) {
-			return QColor(
-				anim::interpolate(a.red(), b.red(), k),
-				anim::interpolate(a.green(), b.green(), k),
-				anim::interpolate(a.blue(), b.blue(), k));
-		};
-		const auto tonal = mix(
-			st::windowBg->c,
-			st::windowBgActive->c,
-			button->isOver() ? 0.3 : 0.22);
-		p.setPen(Qt::NoPen);
-		p.setBrush(tonal);
-		const auto radius = st::exdFeedFabRadius;
-		p.drawRoundedRect(button->rect(), radius, radius);
+		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+		const auto bg = tokens.primaryContainer;
+		const auto fg = Exd::Md3::EnsureWcagAaBody(
+			tokens.onPrimaryContainer,
+			bg);
+		const auto radius = float64(st::exdFeedFabRadius);
+		const auto rect = QRectF(button->rect());
+		Exd::Md3::PaintSquircle(p, rect, bg, radius, 0.65);
+		if (button->isDown()) {
+			Exd::Md3::PaintSquircle(
+				p,
+				rect,
+				Exd::Md3::StateLayerColor(fg, Exd::Md3::StateLayer::Pressed),
+				radius,
+				0.65);
+		} else if (button->isOver()) {
+			Exd::Md3::PaintSquircle(
+				p,
+				rect,
+				Exd::Md3::StateLayerColor(fg, Exd::Md3::StateLayer::Hover),
+				radius,
+				0.65);
+		}
 		const auto iconTop = (button->height() - icon.height()) / 2;
-		icon.paint(p, padding, iconTop, button->width(), st::windowBgActive->c);
-		p.setPen(st::windowBgActive);
+		icon.paint(p, padding, iconTop, button->width(), fg);
+		p.setPen(fg);
 		p.setFont(font);
 		p.drawText(
 			padding + icon.width() + st::exdFeedFabIconSkip,
@@ -1291,14 +1453,7 @@ void ShowCategoryBox(
 		box->setWidth(Exd::Md3::BoxWidth());
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			exists
-				? tr::lng_exd_feed_category_edit(tr::now)
-				: tr::lng_exd_feed_category_new(tr::now),
-			tr::lng_exd_feed_categories_about(tr::now),
-			&st::menuIconChannel,
-			u"FEED"_q);
+		Ui::AddSkip(content, style::ConvertScale(4));
 		const auto emoji = box->lifetime().make_state<rpl::variable<QString>>(
 			existing.emoji);
 		const auto selected = box->lifetime().make_state<
@@ -1361,9 +1516,7 @@ void ShowCategoryBox(
 			const auto emojiRow = Exd::Md3::AddCardRow(
 				weakCard,
 				tr::lng_exd_feed_category_emoji(tr::now),
-				emojiLabel.isEmpty()
-					? tr::lng_exd_feed_category_name(tr::now)
-					: emojiLabel,
+				QString(),
 				[] {},
 				emojiLabel);
 			emojiRow->setClickedCallback([=] {
@@ -1392,7 +1545,10 @@ void ShowCategoryBox(
 						});
 				},
 				QString::number(count));
-			weakCard->resizeToWidth(weakBox->width());
+			if (const auto card = weakCard->parentWidget()
+				; card && card->width() > 0) {
+				weakCard->resizeToWidth(card->width());
+			}
 		};
 		panel->selector()->emojiChosen(
 		) | rpl::on_next([=](ChatHelpers::EmojiChosen data) {
@@ -1492,12 +1648,7 @@ void ShowFeedSettings(not_null<Window::SessionController*> controller) {
 		box->setWidth(Exd::Md3::BoxWidth());
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			tr::lng_exd_feed(tr::now),
-			tr::lng_exd_feed_archived_about(tr::now),
-			&st::menuIconChannel,
-			u"FEED"_q);
+		Ui::AddSkip(content, style::ConvertScale(4));
 		const auto optionsCard = Exd::Md3::AddCard(content);
 		AddSettingsToggle(
 			optionsCard,
@@ -1535,8 +1686,9 @@ void ShowFeedSettings(not_null<Window::SessionController*> controller) {
 			Exd::Md3::AddCardRow(
 				catCard,
 				CategoryTitle(categories[i]),
-				QString::number(categories[i].channels.size()),
-				[=] { ShowCategoryBox(controller, i, reopen); });
+				QString(),
+				[=] { ShowCategoryBox(controller, i, reopen); },
+				QString::number(categories[i].channels.size()));
 		}
 		Exd::Md3::AddCardRow(
 			catCard,

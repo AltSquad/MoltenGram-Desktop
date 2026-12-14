@@ -1220,6 +1220,53 @@ size_t RetainedQuotesCount(uint64 accountId) {
 	return QuoteStore::Instance().count(accountId);
 }
 
+namespace {
+
+void ShowDoubleTapActionPickerBox(
+		not_null<Window::SessionController*> controller,
+		const QString &title,
+		DoubleTapAction current,
+		Fn<void(DoubleTapAction)> onPicked) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(title));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+
+		const auto container = box->verticalLayout();
+		const auto card = Exd::Md3::AddCard(container, 8);
+		const auto group = std::make_shared<Ui::RadiobuttonGroup>(
+			ActionToInt(current));
+		for (const auto action : AllActions()) {
+			const auto btn = card->add(
+				object_ptr<Ui::Radiobutton>(
+					card,
+					group,
+					ActionToInt(action),
+					ActionName(action)),
+				style::margins(
+					style::ConvertScale(16),
+					style::ConvertScale(6),
+					style::ConvertScale(16),
+					style::ConvertScale(6)));
+			btn->setCheckAlignment(style::al_topleft);
+		}
+		const auto weakBox = base::make_weak(box.get());
+		group->setChangedCallback([=](int val) {
+			if (onPicked) {
+				onPicked(ActionFromInt(val));
+			}
+			if (const auto b = weakBox.get()) {
+				b->closeBox();
+			}
+		});
+
+		Ui::AddSkip(container, style::ConvertScale(8));
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
+} // namespace
+
 void AddDoubleTapSettings(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller) {
@@ -1238,18 +1285,12 @@ void AddDoubleTapSettings(
 			: u"Enable Double-Tap Actions on Messages"_q,
 		DoubleTapEnabled(),
 		[](bool checked) { SetDoubleTapEnabled(checked); });
-	masterCard->add(
-		object_ptr<Ui::FlatLabel>(
-			masterCard,
-			rpl::single(isRu
-				? u"\u0411\u044B\u0441\u0442\u0440\u044B\u0435 \u0440\u0435\u0430\u043A\u0446\u0438\u0438, \u043E\u0442\u0432\u0435\u0442, \u043F\u0435\u0440\u0435\u0432\u043E\u0434 \u0438\u043B\u0438 \u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 \u043F\u043E \u0434\u0432\u043E\u0439\u043D\u043E\u043C\u0443 \u043A\u043B\u0438\u043A\u0443."_q
-				: u"Quickly trigger reactions, replies, translation, or copying with a double-tap on messages."_q),
-			st::boxDividerLabel),
-		style::margins(
-			style::ConvertScale(16),
-			style::ConvertScale(4),
-			style::ConvertScale(16),
-			style::ConvertScale(8)));
+	Ui::AddSkip(container, style::ConvertScale(4));
+	Ui::AddDividerText(
+		container,
+		rpl::single(isRu
+			? u"\u0411\u044B\u0441\u0442\u0440\u044B\u0435 \u0440\u0435\u0430\u043A\u0446\u0438\u0438, \u043E\u0442\u0432\u0435\u0442, \u043F\u0435\u0440\u0435\u0432\u043E\u0434 \u0438\u043B\u0438 \u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 \u043F\u043E \u0434\u0432\u043E\u0439\u043D\u043E\u043C\u0443 \u043A\u043B\u0438\u043A\u0443."_q
+			: u"Quickly trigger reactions, replies, translation, or copying with a double-tap on messages."_q));
 
 	const auto optionsWrap = container->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
@@ -1260,61 +1301,74 @@ void AddDoubleTapSettings(
 	Exd::Md3::AddSectionLabel(
 		options,
 		isRu
-			? u"\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u0434\u043B\u044F \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0445"_q
-			: u"Incoming Messages Action"_q);
-	const auto incomingCard = Exd::Md3::AddCard(options, 8);
-	const auto incomingRadioGroup = std::make_shared<Ui::RadiobuttonGroup>(
-		ActionToInt(IncomingAction()));
-	for (const auto action : AllActions()) {
-		const auto btn = incomingCard->add(
-			object_ptr<Ui::Radiobutton>(
-				incomingCard,
-				incomingRadioGroup,
-				ActionToInt(action),
-				ActionName(action)),
-			style::margins(
-				style::ConvertScale(14),
-				style::ConvertScale(4),
-				style::ConvertScale(14),
-				style::ConvertScale(4)));
-		btn->setCheckAlignment(style::al_topleft);
-	}
-	incomingRadioGroup->setChangedCallback([=](int val) {
-		SetIncomingAction(ActionFromInt(val));
-	});
-
-	Exd::Md3::AddSectionLabel(
-		options,
-		isRu
-			? u"\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u0434\u043B\u044F \u0438\u0441\u0445\u043E\u0434\u044F\u0449\u0438\u0445"_q
-			: u"Outgoing Messages Action"_q);
-	const auto outgoingCard = Exd::Md3::AddCard(options, 8);
-	const auto outgoingRadioGroup = std::make_shared<Ui::RadiobuttonGroup>(
-		ActionToInt(OutgoingAction()));
-	for (const auto action : AllActions()) {
-		const auto btn = outgoingCard->add(
-			object_ptr<Ui::Radiobutton>(
-				outgoingCard,
-				outgoingRadioGroup,
-				ActionToInt(action),
-				ActionName(action)),
-			style::margins(
-				style::ConvertScale(14),
-				style::ConvertScale(4),
-				style::ConvertScale(14),
-				style::ConvertScale(4)));
-		btn->setCheckAlignment(style::al_topleft);
-	}
-	outgoingRadioGroup->setChangedCallback([=](int val) {
-		SetOutgoingAction(ActionFromInt(val));
-	});
+			? u"\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u044F"_q
+			: u"Actions"_q);
+	const auto actionsWrap = options->add(
+		object_ptr<Ui::VerticalLayout>(options));
+	const auto weakOptions = QPointer<Ui::VerticalLayout>(options);
+	const auto weakActions = QPointer<Ui::VerticalLayout>(actionsWrap);
+	const auto weakController = base::make_weak(controller);
+	const auto rebuildActions = options->lifetime().make_state<Fn<void()>>();
+	*rebuildActions = [=] {
+		if (!weakActions) {
+			return;
+		}
+		weakActions->clear();
+		const auto actionsCard = Exd::Md3::AddCard(weakActions);
+		const auto incomingTitle = isRu
+			? u"\u0412\u0445\u043E\u0434\u044F\u0449\u0438\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F"_q
+			: u"Incoming Messages"_q;
+		const auto outgoingTitle = isRu
+			? u"\u0418\u0441\u0445\u043E\u0434\u044F\u0449\u0438\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F"_q
+			: u"Outgoing Messages"_q;
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			incomingTitle,
+			ActionName(IncomingAction()),
+			[=] {
+				if (const auto c = weakController.get()) {
+					ShowDoubleTapActionPickerBox(
+						c,
+						incomingTitle,
+						IncomingAction(),
+						[=](DoubleTapAction picked) {
+							SetIncomingAction(picked);
+							if (weakActions && *rebuildActions) {
+								(*rebuildActions)();
+							}
+						});
+				}
+			});
+		Exd::Md3::AddCardRow(
+			actionsCard,
+			outgoingTitle,
+			ActionName(OutgoingAction()),
+			[=] {
+				if (const auto c = weakController.get()) {
+					ShowDoubleTapActionPickerBox(
+						c,
+						outgoingTitle,
+						OutgoingAction(),
+						[=](DoubleTapAction picked) {
+							SetOutgoingAction(picked);
+							if (weakActions && *rebuildActions) {
+								(*rebuildActions)();
+							}
+						});
+				}
+			});
+		if (weakOptions && weakOptions->width() > 0) {
+			weakActions->resizeToWidth(weakOptions->width());
+		}
+	};
+	(*rebuildActions)();
 
 	Exd::Md3::AddSectionLabel(
 		options,
 		isRu
 			? u"\u0411\u044B\u0441\u0442\u0440\u0430\u044F \u0440\u0435\u0430\u043A\u0446\u0438\u044F"_q
 			: u"Quick Reaction Preset"_q);
-	const auto reactionCard = Exd::Md3::AddCard(options, 8);
+	const auto reactionCard = Exd::Md3::AddCard(options, 10);
 	reactionCard->add(
 		object_ptr<Ui::FlatLabel>(
 			reactionCard,
@@ -1323,12 +1377,30 @@ void AddDoubleTapSettings(
 				: u"Select a reaction preset or enter a custom reaction:"_q),
 			st::boxDividerLabel),
 		style::margins(
-			style::ConvertScale(14),
-			style::ConvertScale(4),
-			style::ConvertScale(14),
-			style::ConvertScale(4)));
+			style::ConvertScale(16),
+			style::ConvertScale(2),
+			style::ConvertScale(16),
+			style::ConvertScale(6)));
 
 	const auto emojis = PresetReactions();
+	const auto emojiChips = reactionCard->add(
+		object_ptr<Ui::RpWidget>(reactionCard),
+		style::margins(
+			style::ConvertScale(16),
+			style::ConvertScale(2),
+			style::ConvertScale(16),
+			style::ConvertScale(6)));
+	const auto chipSize = style::ConvertScale(40);
+	const auto chipGap = style::ConvertScale(8);
+	const auto chipsHeight = chipSize + style::ConvertScale(8);
+	emojiChips->resize(Exd::Md3::BoxWidth() - style::ConvertScale(56), chipsHeight);
+	emojiChips->setMinimumHeight(chipsHeight);
+	emojiChips->setMaximumHeight(chipsHeight);
+	emojiChips->setCursor(style::cur_pointer);
+	emojiChips->setMouseTracking(true);
+
+	const auto hoveredIdx = emojiChips->lifetime().make_state<int>(-1);
+
 	const auto reactionField = reactionCard->add(
 		object_ptr<Ui::InputField>(
 			reactionCard,
@@ -1338,55 +1410,91 @@ void AddDoubleTapSettings(
 				: u"Custom reaction"_q),
 			DefaultReactionEmoji()),
 		style::margins(
-			style::ConvertScale(14),
-			style::ConvertScale(4),
-			style::ConvertScale(14),
-			style::ConvertScale(8)));
-
-	const auto emojiChips = reactionCard->add(
-		object_ptr<Ui::RpWidget>(reactionCard),
-		style::margins(
-			style::ConvertScale(14),
+			style::ConvertScale(16),
 			style::ConvertScale(2),
-			style::ConvertScale(14),
+			style::ConvertScale(16),
 			style::ConvertScale(6)));
-	const auto chipSize = style::ConvertScale(40);
-	const auto chipGap = style::ConvertScale(8);
-	emojiChips->resize(reactionCard->width(), chipSize + style::ConvertScale(8));
-	emojiChips->setCursor(style::cur_pointer);
 
 	emojiChips->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(emojiChips);
 		PainterHighQualityEnabler hq(p);
 		const auto current = DefaultReactionEmoji();
+		const auto md3On = Exd::Md3::Enabled();
 		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 		const auto radius = chipSize / 2.0;
+		const auto stride = chipSize + chipGap;
 		for (size_t i = 0; i < emojis.size(); ++i) {
-			const auto x = int(i) * (chipSize + chipGap);
+			const auto x = int(i) * stride;
+			if (x + chipSize > emojiChips->width()) {
+				break;
+			}
 			const auto r = QRect(x, style::ConvertScale(4), chipSize, chipSize);
 			const bool isSelected = (emojis[i] == current);
-			p.setPen(Qt::NoPen);
-			p.setBrush(isSelected ? tokens.primary : tokens.surfaceContainerHigh);
+			const bool isHovered = (*hoveredIdx == int(i));
+			QColor bg;
+			if (md3On) {
+				bg = isSelected
+					? tokens.primaryContainer
+					: (isHovered ? tokens.surfaceContainerHighest : tokens.surfaceContainerHigh);
+				p.setBrush(bg);
+				p.setPen(isSelected
+					? QPen(tokens.primary, style::ConvertScaleExact(1.8))
+					: Qt::NoPen);
+			} else {
+				bg = isSelected
+					? st::windowBgActive->c
+					: (isHovered ? st::windowBgOver->c : st::windowBg->c);
+				p.setBrush(bg);
+				p.setPen(isSelected ? Qt::NoPen : QPen(st::boxDividerBg->c, 1.0));
+			}
 			p.drawRoundedRect(QRectF(r), radius, radius);
 			p.setFont(st::semiboldFont);
-			p.setPen(isSelected ? tokens.onPrimary : tokens.onSurface);
+			p.setPen(md3On
+				? (isSelected ? tokens.onPrimaryContainer : tokens.onSurface)
+				: (isSelected ? st::windowFgActive->c : st::windowFg->c));
 			p.drawText(r, Qt::AlignCenter, emojis[i]);
 		}
 	}, emojiChips->lifetime());
 
 	emojiChips->events() | rpl::on_next([=](not_null<QEvent*> e) {
+		const auto stride = chipSize + chipGap;
+		if (e->type() == QEvent::Leave) {
+			if (*hoveredIdx != -1) {
+				*hoveredIdx = -1;
+				emojiChips->update();
+			}
+			return;
+		}
+		if (e->type() == QEvent::MouseMove) {
+			const auto me = static_cast<QMouseEvent*>(e.get());
+			const auto mx = int(me->pos().x());
+			const auto idx = (mx >= 0) ? (mx / stride) : -1;
+			const auto localX = (idx >= 0) ? (mx - idx * stride) : -1;
+			const auto hit = (idx >= 0 && size_t(idx) < emojis.size() && localX <= chipSize)
+				? idx
+				: -1;
+			if (*hoveredIdx != hit) {
+				*hoveredIdx = hit;
+				emojiChips->update();
+			}
+			return;
+		}
 		if (e->type() != QEvent::MouseButtonRelease) {
 			return;
 		}
 		const auto me = static_cast<QMouseEvent*>(e.get());
-		const auto idx = int(me->pos().x()) / (chipSize + chipGap);
-		if (idx >= 0 && size_t(idx) < emojis.size()) {
+		const auto mx = int(me->pos().x());
+		const auto idx = (mx >= 0) ? (mx / stride) : -1;
+		const auto localX = (idx >= 0) ? (mx - idx * stride) : -1;
+		if (idx >= 0 && size_t(idx) < emojis.size() && localX <= chipSize) {
 			SetDefaultReactionEmoji(emojis[idx]);
 			reactionField->setText(emojis[idx]);
 			emojiChips->update();
-			controller->showToast((isRu
-				? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430 \u0440\u0435\u0430\u043A\u0446\u0438\u044F: "_q
-				: u"Selected quick reaction: "_q) + emojis[idx]);
+			if (const auto c = weakController.get()) {
+				c->showToast((isRu
+					? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430 \u0440\u0435\u0430\u043A\u0446\u0438\u044F: "_q
+					: u"Selected quick reaction: "_q) + emojis[idx]);
+			}
 		}
 	}, emojiChips->lifetime());
 
@@ -1414,61 +1522,47 @@ void AddDeletedReplyQuoteSettings(
 		container,
 		isRu
 			? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u0435 \u0446\u0438\u0442\u0430\u0442 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q
-			: u"Deleted Reply Quotes Retention"_q);
+			: u"Deleted Reply Quotes"_q);
 
-	const auto card = Exd::Md3::AddCard(container);
+	const auto togglesCard = Exd::Md3::AddCard(container);
 	Exd::Md3::AddCardToggle(
-		card,
+		togglesCard,
 		isRu
 			? u"\u0421\u043E\u0445\u0440\u0430\u043D\u044F\u0442\u044C \u0446\u0438\u0442\u0430\u0442\u044B \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u043E\u0442\u0432\u0435\u0442\u043E\u0432"_q
 			: u"Preserve Deleted Reply Quotes"_q,
 		DeletedReplyQuoteEnabled(),
 		[](bool checked) { SetDeletedReplyQuoteEnabled(checked); });
-	card->add(
-		object_ptr<Ui::FlatLabel>(
-			card,
-			rpl::single(isRu
-				? u"\u041A\u043E\u0433\u0434\u0430 \u0430\u0432\u0442\u043E\u0440 \u0443\u0434\u0430\u043B\u044F\u0435\u0442 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435, \u0432 \u043E\u0442\u0432\u0435\u0442\u0430\u0445 \u043E\u0441\u0442\u0430\u0451\u0442\u0441\u044F \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0439 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 \u0438 \u0438\u043C\u044F \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u0435\u043B\u044F."_q
-				: u"When an author deletes their message, replies still display the retained quote snippet and sender name instead of 'Deleted message'."_q),
-			st::boxDividerLabel),
-		style::margins(
-			style::ConvertScale(16),
-			style::ConvertScale(2),
-			style::ConvertScale(16),
-			style::ConvertScale(8)));
-
 	Exd::Md3::AddCardToggle(
-		card,
+		togglesCard,
 		isRu
 			? u"\u0426\u0438\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u0432 \u043D\u043E\u0432\u044B\u0445 \u043E\u0442\u0432\u0435\u0442\u0430\u0445"_q
 			: u"Quote Deleted Messages in New Replies"_q,
 		ReplyToDeletedAsQuoteEnabled(),
 		[](bool checked) { SetReplyToDeletedAsQuoteEnabled(checked); });
-	card->add(
-		object_ptr<Ui::FlatLabel>(
-			card,
-			rpl::single(isRu
-				? u"\u041E\u0444\u043E\u0440\u043C\u043B\u044F\u0442\u044C \u043E\u0442\u0432\u0435\u0442\u044B \u043D\u0430 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u043A\u0430\u043A \u0446\u0438\u0442\u0430\u0442\u0443 \u0441 \u0438\u043C\u0435\u043D\u0435\u043C \u0438\u0441\u0445\u043E\u0434\u043D\u043E\u0433\u043E \u0430\u0432\u0442\u043E\u0440\u0430."_q
-				: u"Format replies to deleted messages with a preserved quote blockquote header and original sender name."_q),
-			st::boxDividerLabel),
-		style::margins(
-			style::ConvertScale(16),
-			style::ConvertScale(2),
-			style::ConvertScale(16),
-			style::ConvertScale(8)));
 
+	Ui::AddSkip(container, style::ConvertScale(4));
+	Ui::AddDividerText(
+		container,
+		rpl::single(isRu
+			? u"\u0421\u043E\u0445\u0440\u0430\u043D\u044F\u0435\u0442 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442 \u0438 \u0438\u043C\u044F \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u0435\u043B\u044F \u0432 \u043E\u0442\u0432\u0435\u0442\u0430\u0445 \u043D\u0430 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F."_q
+			: u"Retains the original snippet and sender name in replies to deleted messages, and quotes them in new replies."_q));
+
+	Ui::AddSkip(container, style::ConvertScale(6));
 	const auto accountId = controller->session().userId().bare;
-	const auto cacheWrap = card->add(object_ptr<Ui::VerticalLayout>(card));
+	const auto cacheWrap = container->add(object_ptr<Ui::VerticalLayout>(container));
+	const auto weakContainer = QPointer<Ui::VerticalLayout>(container);
 	const auto weakCache = QPointer<Ui::VerticalLayout>(cacheWrap);
-	const auto rebuildCache = card->lifetime().make_state<Fn<void()>>();
+	const auto weakController = base::make_weak(controller);
+	const auto rebuildCache = container->lifetime().make_state<Fn<void()>>();
 	*rebuildCache = [=] {
 		if (!weakCache) {
 			return;
 		}
 		weakCache->clear();
+		const auto cacheCard = Exd::Md3::AddCard(weakCache);
 		const auto count = RetainedQuotesCount(accountId);
 		Exd::Md3::AddCardRow(
-			weakCache,
+			cacheCard,
 			isRu
 				? u"\u041E\u0447\u0438\u0441\u0442\u0438\u0442\u044C \u043A\u044D\u0448 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u0446\u0438\u0442\u0430\u0442"_q
 				: u"Clear Preserved Quotes Cache"_q,
@@ -1480,11 +1574,15 @@ void AddDeletedReplyQuoteSettings(
 				if (weakCache && *rebuildCache) {
 					(*rebuildCache)();
 				}
-				controller->showToast(isRu
-					? u"\u041A\u044D\u0448 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u0446\u0438\u0442\u0430\u0442 \u043E\u0447\u0438\u0449\u0435\u043D."_q
-					: u"Preserved quotes cache cleared."_q);
-			},
-			QString::number(count));
+				if (const auto c = weakController.get()) {
+					c->showToast(isRu
+						? u"\u041A\u044D\u0448 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u0446\u0438\u0442\u0430\u0442 \u043E\u0447\u0438\u0449\u0435\u043D."_q
+						: u"Preserved quotes cache cleared."_q);
+				}
+			});
+		if (weakContainer && weakContainer->width() > 0) {
+			weakCache->resizeToWidth(weakContainer->width());
+		}
 	};
 	(*rebuildCache)();
 }
@@ -1679,14 +1777,6 @@ void ShowBookmarksBox(not_null<Window::SessionController*> controller) {
 		const auto weakBox = base::make_weak(box.get());
 		const auto weakController = base::make_weak(controller);
 		const auto list = AllBookmarks(acc);
-		Exd::Md3::AddHeroHeader(
-			container,
-			isRu ? u"Локальные закладки"_q : u"Local Message Bookmarks"_q,
-			isRu
-				? u"Быстрый переход к сохранённым сообщениям из любых чатов"_q
-				: u"Quick jump to messages bookmarked locally across any chat"_q,
-			&st::menuIconSavedMessages,
-			QString::number(list.size()));
 		if (list.empty()) {
 			const auto card = Exd::Md3::AddCard(container, 12);
 			card->add(
@@ -1696,7 +1786,11 @@ void ShowBookmarksBox(not_null<Window::SessionController*> controller) {
 						? u"Закладок пока нет. Добавьте сообщение через контекстное меню."_q
 						: u"No bookmarks yet. Right-click any message to bookmark it locally."_q),
 					st::boxDividerLabel),
-				QMargins(16, 4, 16, 4));
+				style::margins(
+					style::ConvertScale(16),
+					style::ConvertScale(6),
+					style::ConvertScale(16),
+					style::ConvertScale(6)));
 		} else {
 			std::map<uint64, std::vector<MessageBookmark>> grouped;
 			std::vector<uint64> peerOrder;
@@ -1743,6 +1837,7 @@ void ShowBookmarksBox(not_null<Window::SessionController*> controller) {
 					}
 				});
 		}
+		Ui::AddSkip(container, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
@@ -1945,14 +2040,6 @@ void ShowLocalNameBox(
 		box->setTitle(rpl::single(isRu ? u"Локальное имя"_q : u"Local Name (Alias)"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto container = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			container,
-			isRu ? u"Локальное имя чата"_q : u"Local Peer Alias"_q,
-			isRu
-				? u"Переопределяет отображаемое имя только на этом устройстве"_q
-				: u"Overrides the displayed name locally on this device only"_q,
-			&st::menuIconEdit,
-			u"ALIAS"_q);
 		const auto card = Exd::Md3::AddCard(container, 8);
 		const auto field = card->add(
 			object_ptr<Ui::InputField>(
@@ -1965,6 +2052,12 @@ void ShowLocalNameBox(
 				style::ConvertScale(4),
 				style::ConvertScale(16),
 				style::ConvertScale(8)));
+		Ui::AddSkip(container, style::ConvertScale(6));
+		Ui::AddDividerText(
+			container,
+			rpl::single(isRu
+				? u"Переопределяет отображаемое имя только на этом устройстве."_q
+				: u"Overrides the displayed name locally on this device only."_q));
 		box->setFocusCallback([=] { field->setFocusFast(); });
 		const auto save = [=] {
 			SetLocalName(peerId, field->getLastText(), acc);
@@ -1989,14 +2082,6 @@ void ShowLocalNamesManagerBox(not_null<Window::SessionController*> controller) {
 		box->setTitle(rpl::single(isRu ? u"Локальные имена (алиасы)"_q : u"Local Names (Aliases)"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto container = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			container,
-			isRu ? u"Локальные имена"_q : u"Local Peer Names"_q,
-			isRu
-				? u"Пользовательские алиасы контактов, групп и каналов"_q
-				: u"Custom local aliases for contacts, groups and channels"_q,
-			&st::menuIconEdit,
-			QString::number(snapshot.size()));
 		if (snapshot.empty()) {
 			const auto card = Exd::Md3::AddCard(container, 12);
 			card->add(
@@ -2006,7 +2091,11 @@ void ShowLocalNamesManagerBox(not_null<Window::SessionController*> controller) {
 						? u"Локальных имён пока нет. Задайте алиас через контекстное меню чата."_q
 						: u"No local aliases yet. Right-click a chat to assign a local name."_q),
 					st::boxDividerLabel),
-				QMargins(16, 4, 16, 4));
+				style::margins(
+					style::ConvertScale(16),
+					style::ConvertScale(6),
+					style::ConvertScale(16),
+					style::ConvertScale(6)));
 		} else {
 			Exd::Md3::AddSectionLabel(
 				container,
@@ -2031,6 +2120,7 @@ void ShowLocalNamesManagerBox(not_null<Window::SessionController*> controller) {
 					isRu ? u"Сбросить"_q : u"Reset"_q);
 			}
 		}
+		Ui::AddSkip(container, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
@@ -2115,37 +2205,36 @@ void ShowRegexFiltersBox(not_null<Window::SessionController*> controller) {
 		const auto container = box->verticalLayout();
 		const auto rules = AllRegexFilters(acc);
 
-		Exd::Md3::AddHeroHeader(
-			container,
-			isRu ? u"Regex-фильтры"_q : u"Regex Message Filters"_q,
-			isRu
-				? u"Автоматически скрывают нежелательные сообщения по шаблону"_q
-				: u"Automatically hide unwanted messages matching regular expressions"_q,
-			&st::exdIconChats,
-			QString::number(rules.size()));
-
 		Exd::Md3::AddSectionLabel(container, isRu ? u"Новое правило"_q : u"New Rule"_q);
-		const auto addCard = Exd::Md3::AddCard(container, 8);
-		const auto patternField = addCard->add(
+		const auto inputCard = Exd::Md3::AddCard(container, 8);
+		const auto patternField = inputCard->add(
 			object_ptr<Ui::InputField>(
-				addCard,
+				inputCard,
 				st::defaultInputField,
 				rpl::single(isRu ? u"Регулярное выражение (напр. \\bspam\\b)"_q : u"Regular expression (e.g. \\bspam\\b)"_q)),
-			QMargins(16, 4, 16, 8));
+			style::margins(
+				style::ConvertScale(16),
+				style::ConvertScale(4),
+				style::ConvertScale(16),
+				style::ConvertScale(8)));
+		const auto submitRule = [=] {
+			if (AddRegexFilter(patternField->getLastText(), 0, acc)) {
+				Exd::Md3::RepaintAll();
+				controller->showToast(isRu ? u"Фильтр добавлен"_q : u"Regex filter added"_q);
+				box->closeBox();
+				ShowRegexFiltersBox(controller);
+			} else {
+				controller->showToast(isRu ? u"Некорректное регулярное выражение"_q : u"Invalid regular expression"_q);
+			}
+		};
+		patternField->submits() | rpl::on_next(submitRule, patternField->lifetime());
+		Ui::AddSkip(container, style::ConvertScale(6));
+		const auto actionCard = Exd::Md3::AddCard(container);
 		Exd::Md3::AddCardRow(
-			addCard,
+			actionCard,
 			isRu ? u"Добавить глобальный фильтр"_q : u"Add Global Regex Filter"_q,
 			isRu ? u"Скрывать подходящие сообщения во всех чатах"_q : u"Hide matching messages in all chats"_q,
-			[=] {
-				if (AddRegexFilter(patternField->getLastText(), 0, acc)) {
-					Exd::Md3::RepaintAll();
-					controller->showToast(isRu ? u"Фильтр добавлен"_q : u"Regex filter added"_q);
-					box->closeBox();
-					ShowRegexFiltersBox(controller);
-				} else {
-					controller->showToast(isRu ? u"Некорректное регулярное выражение"_q : u"Invalid regular expression"_q);
-				}
-			});
+			submitRule);
 
 		if (!rules.empty()) {
 			Exd::Md3::AddSectionLabel(
@@ -2170,6 +2259,7 @@ void ShowRegexFiltersBox(not_null<Window::SessionController*> controller) {
 					isRu ? u"Удалить"_q : u"Remove"_q);
 			}
 		}
+		Ui::AddSkip(container, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
@@ -2185,17 +2275,6 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto container = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			container,
-			isRu
-				? u"\u0420\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u043D\u044B\u0435 \u0444\u0443\u043D\u043A\u0446\u0438\u0438 \u0447\u0430\u0442\u0430"_q
-				: u"Chat Extras & Privacy"_q,
-			isRu
-				? u"\u0414\u0432\u043E\u0439\u043D\u043E\u0439 \u043A\u043B\u0438\u043A, \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u0435 \u0446\u0438\u0442\u0430\u0442, \u0437\u0430\u043A\u043B\u0430\u0434\u043A\u0438, \u0430\u043B\u0438\u0430\u0441\u044B \u0438 \u0444\u0438\u043B\u044C\u0442\u0440\u044B"_q
-				: u"Double-tap gestures, deleted quote retention, bookmarks, aliases and regex filters"_q,
-			&st::exdIconChats,
-			u"CHAT"_q);
-
 		Exd::Md3::AddSectionLabel(
 			container,
 			isRu
@@ -2210,7 +2289,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			isRu ? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0437\u0430\u043A\u043B\u0430\u0434\u043A\u0438"_q : u"Local Message Bookmarks"_q,
 			isRu ? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u043D\u0430 \u044D\u0442\u043E\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0435"_q : u"Messages bookmarked locally on this device"_q,
 			[=] { ShowBookmarksBox(controller); },
-			QString::number(bmCount),
+			bmCount ? QString::number(bmCount) : QString(),
 			QColor(),
 			QColor(),
 			false,
@@ -2220,7 +2299,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			isRu ? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0438\u043C\u0435\u043D\u0430 (\u0430\u043B\u0438\u0430\u0441\u044B)"_q : u"Local Names (Aliases)"_q,
 			isRu ? u"\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u043D\u0438\u0435 \u043A\u043E\u043D\u0442\u0430\u043A\u0442\u043E\u0432 \u0438 \u0447\u0430\u0442\u043E\u0432 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E"_q : u"Custom local display names for chats and contacts"_q,
 			[=] { ShowLocalNamesManagerBox(controller); },
-			QString::number(namesCount),
+			namesCount ? QString::number(namesCount) : QString(),
 			QColor(),
 			QColor(),
 			false,
@@ -2230,7 +2309,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			isRu ? u"Regex-\u0444\u0438\u043B\u044C\u0442\u0440\u044B \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q : u"Regex Message Filters"_q,
 			isRu ? u"\u0421\u043A\u0440\u044B\u0442\u0438\u0435 \u0441\u043F\u0430\u043C\u0430 \u0438 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 \u043F\u043E \u0448\u0430\u0431\u043B\u043E\u043D\u0443"_q : u"Hide spam and unwanted messages by regex pattern"_q,
 			[=] { ShowRegexFiltersBox(controller); },
-			QString::number(regexCount),
+			regexCount ? QString::number(regexCount) : QString(),
 			QColor(),
 			QColor(),
 			false,

@@ -214,12 +214,18 @@ void ShowIconPacksBox(not_null<Window::SessionController*> controller) {
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu ? u"SVG \u0438\u043A\u043E\u043D\u043F\u0430\u043A\u0438"_q : u"Custom SVG Icon Packs"_q,
-			isRu ? u"\u041C\u0430\u043D\u0438\u0444\u0435\u0441\u0442 + SVG, \u043F\u0435\u0440\u0435\u043A\u0440\u0430\u0441\u043A\u0430 \u043F\u043E\u0434 \u0442\u0435\u043A\u0443\u0449\u0443\u044E \u0442\u0435\u043C\u0443"_q : u"Manifest + SVG, recolored to match the current theme"_q,
-			&st::exdIconAppearance,
-			u"SVG"_q);
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				rpl::single(isRu
+					? u"\u041D\u0430\u0431\u043E\u0440\u044B SVG-\u0438\u043A\u043E\u043D\u043E\u043A \u0441 \u043C\u0430\u043D\u0438\u0444\u0435\u0441\u0442\u043E\u043C \u0438 \u0430\u0432\u0442\u043E\u043F\u0435\u0440\u0435\u043A\u0440\u0430\u0441\u043A\u043E\u0439 \u043F\u043E\u0434 \u0442\u0435\u043A\u0443\u0449\u0443\u044E \u0442\u0435\u043C\u0443."_q
+					: u"Custom SVG icon packs with manifest metadata, automatically tinted to match your theme."_q),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(2),
+				style::ConvertScale(18),
+				style::ConvertScale(6)));
 
 		Exd::Md3::AddSectionLabel(
 			content,
@@ -252,10 +258,18 @@ void ShowIconPacksBox(not_null<Window::SessionController*> controller) {
 
 			for (const auto &pack : InstalledPacks()) {
 				const auto isActive = (active == pack.id);
+				auto metaParts = QStringList();
+				if (!pack.author.isEmpty()) {
+					metaParts.push_back(pack.author);
+				}
+				if (!pack.version.isEmpty()) {
+					metaParts.push_back(u"v"_q + pack.version);
+				}
+				metaParts.push_back(QString::number(pack.iconCount) + u" SVG"_q);
 				Exd::Md3::AddCardRow(
 					weakList,
 					pack.name,
-					QString::number(pack.iconCount) + u" SVG"_q,
+					metaParts.join(u" \u00B7 "_q),
 					[=] {
 						SetActivePackId(pack.id);
 						Exd::Md3::RepaintAll();

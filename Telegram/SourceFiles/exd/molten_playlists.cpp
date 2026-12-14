@@ -124,14 +124,10 @@ constexpr auto kChannelDialogBase = qint64(1000000000000LL);
 		.arg(clamped % 60, 2, 10, QChar('0'));
 }
 
-[[nodiscard]] QString TrackDisplayTitle(const PlaylistItem &item) {
-	const auto title = item.title.isEmpty()
+[[nodiscard]] QString TrackBaseTitle(const PlaylistItem &item) {
+	return item.title.isEmpty()
 		? (item.fileName.isEmpty() ? u"Audio"_q : item.fileName)
 		: item.title;
-	if (!item.performer.isEmpty()) {
-		return item.performer + u" — "_q + title;
-	}
-	return title;
 }
 
 [[nodiscard]] bool IsLocalPath(const QString &line) {
@@ -381,20 +377,10 @@ void ShowRenamePlaylistBox(
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu
-				? u"\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
-				: u"Rename Playlist"_q,
-			isRu
-				? u"\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043D\u043E\u0432\u043E\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0434\u043B\u044F \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0433\u043E \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0430"_q
-				: u"Enter a new name for this local playlist"_q,
-			&st::menuIconEdit);
-
 		Exd::Md3::AddSectionLabel(
 			content,
 			isRu ? u"\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435"_q : u"Name"_q);
-		const auto card = Exd::Md3::AddCard(content, style::ConvertScale(12));
+		const auto card = Exd::Md3::AddCard(content, style::ConvertScale(10));
 		const auto field = card->add(
 			object_ptr<Ui::InputField>(
 				card,
@@ -404,9 +390,9 @@ void ShowRenamePlaylistBox(
 					: u"Playlist name"_q),
 				initialName),
 			QMargins(
-				style::ConvertScale(14),
+				style::ConvertScale(16),
 				style::ConvertScale(4),
-				style::ConvertScale(14),
+				style::ConvertScale(16),
 				style::ConvertScale(8)));
 		box->setFocusCallback([=] {
 			field->setFocusFast();
@@ -981,20 +967,10 @@ void ShowNewPlaylistBox(
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu
-				? u"\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442"_q
-				: u"Create Playlist"_q,
-			isRu
-				? u"\u0421\u043E\u0431\u0435\u0440\u0438\u0442\u0435 \u043B\u044E\u0431\u0438\u043C\u044B\u0435 \u0442\u0440\u0435\u043A\u0438 \u0432 \u043E\u0434\u043D\u043E\u0439 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0439 \u043F\u043E\u0434\u0431\u043E\u0440\u043A\u0435"_q
-				: u"Collect your favorite audio tracks into a local playlist"_q,
-			&st::menuIconAddToFolder);
-
 		Exd::Md3::AddSectionLabel(
 			content,
 			isRu ? u"\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435"_q : u"Name"_q);
-		const auto card = Exd::Md3::AddCard(content, style::ConvertScale(12));
+		const auto card = Exd::Md3::AddCard(content, style::ConvertScale(10));
 		const auto field = card->add(
 			object_ptr<Ui::InputField>(
 				card,
@@ -1003,9 +979,9 @@ void ShowNewPlaylistBox(
 					? u"\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0430"_q
 					: u"Playlist name"_q)),
 			QMargins(
-				style::ConvertScale(14),
+				style::ConvertScale(16),
 				style::ConvertScale(4),
-				style::ConvertScale(14),
+				style::ConvertScale(16),
 				style::ConvertScale(8)));
 		box->setFocusCallback([=] {
 			field->setFocusFast();
@@ -1047,12 +1023,10 @@ void ShowAddToPlaylistBox(
 		const auto content = box->verticalLayout();
 		Exd::Md3::AddHeroHeader(
 			content,
-			TrackDisplayTitle(item),
-			isRu
-				? u"\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442 \u0438\u043B\u0438 \u0441\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u043D\u043E\u0432\u044B\u0439"_q
-				: u"Choose a playlist or create a new one"_q,
-			&st::menuIconAddToFolder,
-			FormatDuration(item.duration));
+			TrackBaseTitle(item),
+			item.performer,
+			&st::menuIconFave,
+			(item.duration > 0) ? FormatDuration(item.duration) : QString());
 
 		const auto createCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardRow(
@@ -1072,7 +1046,7 @@ void ShowAddToPlaylistBox(
 						: u"Added to "_q) + pl.name);
 				});
 			},
-			u"+"_q,
+			QString(),
 			QColor(),
 			QColor(),
 			false,
@@ -1092,7 +1066,7 @@ void ShowAddToPlaylistBox(
 					rpl::single(isRu
 						? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0445 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442."_q
 						: u"No local playlists yet."_q),
-					st::boxLabel),
+					st::boxDividerLabel),
 				QMargins(
 					style::ConvertScale(16),
 					style::ConvertScale(12),
@@ -1105,7 +1079,7 @@ void ShowAddToPlaylistBox(
 				Exd::Md3::AddCardRow(
 					listCard,
 					pl.name,
-					TrackCountText(int(pl.tracks.size()), isRu),
+					QString(),
 					[=] {
 						const auto added = Store::Instance().addTrack(plId, item);
 						controller->showToast(added
@@ -1117,7 +1091,7 @@ void ShowAddToPlaylistBox(
 								: u"Already in playlist"_q));
 						box->closeBox();
 					},
-					QString::number(pl.tracks.size()),
+					TrackCountText(int(pl.tracks.size()), isRu),
 					QColor(),
 					QColor(),
 					false,
@@ -1145,16 +1119,16 @@ void ShowPlaylistDetailsBox(
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			pl.name,
-			TrackCountText(int(pl.tracks.size()), isRu),
-			&st::menuIconFave,
-			QString::number(pl.tracks.size()));
+		auto totalDuration = 0;
+		for (const auto &t : pl.tracks) {
+			totalDuration += std::max(0, t.duration);
+		}
+		const auto summarySub = (totalDuration > 0)
+			? (TrackCountText(int(pl.tracks.size()), isRu)
+				+ u" \u00B7 "_q
+				+ FormatDuration(totalDuration))
+			: TrackCountText(int(pl.tracks.size()), isRu);
 
-		Exd::Md3::AddSectionLabel(
-			content,
-			isRu ? u"\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u044F"_q : u"Actions"_q);
 		const auto actionsCard = Exd::Md3::AddCard(content);
 
 		if (!pl.tracks.empty()) {
@@ -1163,7 +1137,7 @@ void ShowPlaylistDetailsBox(
 				isRu
 					? u"\u0412\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0441\u0442\u0438 \u0432\u0441\u0435"_q
 					: u"Play All"_q,
-				TrackCountText(int(pl.tracks.size()), isRu),
+				summarySub,
 				[=] {
 					PlayPlaylist(controller, playlistId, 0);
 					box->closeBox();
@@ -1334,7 +1308,7 @@ void ShowPlaylistDetailsBox(
 					rpl::single(isRu
 						? u"\u0412 \u044D\u0442\u043E\u043C \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0435 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442 \u0442\u0440\u0435\u043A\u043E\u0432."_q
 						: u"No tracks in this playlist yet."_q),
-					st::boxLabel),
+					st::boxDividerLabel),
 				QMargins(
 					style::ConvertScale(16),
 					style::ConvertScale(12),
@@ -1344,21 +1318,16 @@ void ShowPlaylistDetailsBox(
 			for (auto i = 0; i != int(pl.tracks.size()); ++i) {
 				const auto index = i;
 				const auto &track = pl.tracks[i];
-				const auto title = track.title.isEmpty()
-					? (track.fileName.isEmpty() ? u"Audio"_q : track.fileName)
-					: track.title;
-				const auto subtitle = track.performer.isEmpty()
-					? (isRu ? u"\u041F\u041A\u041C \u2014 \u043C\u0435\u043D\u044E \u0442\u0440\u0435\u043A\u0430"_q : u"Right-click for options"_q)
-					: track.performer;
+				const auto title = TrackBaseTitle(track);
 				const auto btn = Exd::Md3::AddCardRow(
 					tracksCard,
 					u"%1. %2"_q.arg(i + 1).arg(title),
-					subtitle,
+					track.performer,
 					[=] {
 						PlayPlaylist(controller, playlistId, index);
 						box->closeBox();
 					},
-					FormatDuration(track.duration));
+					(track.duration > 0) ? FormatDuration(track.duration) : QString());
 				btn->setAcceptBoth();
 				btn->addClickHandler([=](Qt::MouseButton button) {
 					if (button != Qt::RightButton) {
@@ -1403,16 +1372,6 @@ void ShowPlaylistsBox(not_null<Window::SessionController*> controller) {
 
 		const auto content = box->verticalLayout();
 		const auto list = Store::Instance().playlists();
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu
-				? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u044B"_q
-				: u"Local Playlists"_q,
-			isRu
-				? u"\u0421\u043E\u0437\u0434\u0430\u0432\u0430\u0439\u0442\u0435, \u0438\u043C\u043F\u043E\u0440\u0442\u0438\u0440\u0443\u0439\u0442\u0435 \u0438 \u0441\u043B\u0443\u0448\u0430\u0439\u0442\u0435 \u043F\u043E\u0434\u0431\u043E\u0440\u043A\u0438 \u0442\u0440\u0435\u043A\u043E\u0432"_q
-				: u"Create, import, and play custom audio queues"_q,
-			&st::menuIconFave,
-			QString::number(list.size()));
 
 		const auto actionsCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardRow(
@@ -1427,7 +1386,7 @@ void ShowPlaylistsBox(not_null<Window::SessionController*> controller) {
 					ShowPlaylistsBox(controller);
 				});
 			},
-			u"+"_q,
+			QString(),
 			QColor(),
 			QColor(),
 			false,
@@ -1496,7 +1455,7 @@ void ShowPlaylistsBox(not_null<Window::SessionController*> controller) {
 					rpl::single(isRu
 						? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0445 \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442."_q
 						: u"No local playlists yet."_q),
-					st::boxLabel),
+					st::boxDividerLabel),
 				QMargins(
 					style::ConvertScale(16),
 					style::ConvertScale(12),
@@ -1508,12 +1467,12 @@ void ShowPlaylistsBox(not_null<Window::SessionController*> controller) {
 				Exd::Md3::AddCardRow(
 					listCard,
 					pl.name,
-					TrackCountText(int(pl.tracks.size()), isRu),
+					QString(),
 					[=] {
 						box->closeBox();
 						ShowPlaylistDetailsBox(controller, plId);
 					},
-					QString::number(pl.tracks.size()),
+					TrackCountText(int(pl.tracks.size()), isRu),
 					QColor(),
 					QColor(),
 					false,
@@ -1540,14 +1499,6 @@ void HandlePlaylistFileClick(
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			displayName,
-			isRu
-				? u"\u0424\u0430\u0439\u043B \u043F\u043B\u0435\u0439\u043B\u0438\u0441\u0442\u0430 MoltenGram / M3U8"_q
-				: u"MoltenGram / M3U8 playlist file"_q,
-			&st::menuIconFave);
-
 		const auto actionsCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardRow(
 			actionsCard,

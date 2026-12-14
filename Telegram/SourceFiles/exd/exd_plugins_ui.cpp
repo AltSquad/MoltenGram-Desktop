@@ -1966,12 +1966,24 @@ protected:
 		auto p = QPainter(this);
 		if (isOver() || isDown()) {
 			auto hq = PainterHighQualityEnabler(p);
-			p.setPen(Qt::NoPen);
-			p.setBrush(st::windowBgRipple);
-			p.drawRoundedRect(
-				rect(),
-				st::exdInstallCardRadius,
-				st::exdInstallCardRadius);
+			if (Exd::Md3::Enabled()) {
+				const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+				Exd::Md3::PaintStateLayer(
+					p,
+					QRectF(rect()),
+					tokens.onSurface,
+					isDown()
+						? Exd::Md3::StateLayer::Pressed
+						: Exd::Md3::StateLayer::Hover,
+					Exd::Md3::ShapeRadius(Exd::Md3::ShapeScale::Large));
+			} else {
+				p.setPen(Qt::NoPen);
+				p.setBrush(st::windowBgRipple);
+				p.drawRoundedRect(
+					rect(),
+					st::exdInstallCardRadius,
+					st::exdInstallCardRadius);
+			}
 		}
 		const auto &padding = st::exdThreatRowPadding;
 		const auto tile = st::exdThreatTile;
@@ -2044,17 +2056,19 @@ protected:
 		auto hq = PainterHighQualityEnabler(p);
 		const auto &padding = st::exdThreatChipPadding;
 		const auto &font = st::exdThreatChipFont;
+		const auto surfaceBg = Exd::Md3::Enabled()
+			? Exd::Md3::CurrentSurfaceTokens().surfaceContainerLow
+			: st::windowBgOver->c;
 		for (auto i = 0; i != int(_chips.size()); ++i) {
 			const auto &chip = _chips[i];
 			const auto rect = _rects[i];
-			auto bg = chip.color;
-			bg.setAlphaF(0.18);
+			const auto fg = Exd::Md3::EnsureWcagAaBody(chip.color, surfaceBg);
+			auto bg = fg;
+			bg.setAlphaF(0.14);
 			p.setPen(Qt::NoPen);
 			p.setBrush(bg);
-			p.drawRoundedRect(
-				rect,
-				st::exdThreatChipRadius,
-				st::exdThreatChipRadius);
+			const auto radius = rect.height() / 2.;
+			p.drawRoundedRect(rect, radius, radius);
 			const auto icon = chip.icon;
 			icon->paint(
 				p,
@@ -2062,8 +2076,8 @@ protected:
 					rect.x() + padding.left(),
 					rect.y() + (rect.height() - icon->height()) / 2),
 				width(),
-				chip.color);
-			p.setPen(chip.color);
+				fg);
+			p.setPen(fg);
 			p.setFont(font);
 			p.drawText(
 				rect.x()
@@ -2248,12 +2262,41 @@ void ShowThreatsBox(
 		box->setWidth(st::exdInstallWidth);
 		box->setNoContentMargin(true);
 		const auto content = box->verticalLayout();
+		auto dangerCount = 0;
+		auto attentionCount = 0;
+		auto otherCount = 0;
+		for (const auto &threat : threats) {
+			if (threat.level == ThreatLevel::Danger) {
+				++dangerCount;
+			} else if (threat.level == ThreatLevel::Attention) {
+				++attentionCount;
+			} else {
+				++otherCount;
+			}
+		}
+		auto summaryParts = QStringList();
+		if (dangerCount > 0) {
+			summaryParts.push_back(tr::lng_exd_threats_dangerous_amount(
+				tr::now,
+				lt_amount,
+				QString::number(dangerCount)));
+		}
+		if (attentionCount > 0) {
+			summaryParts.push_back(tr::lng_exd_threats_attention_amount(
+				tr::now,
+				lt_amount,
+				QString::number(attentionCount)));
+		}
+		if (otherCount > 0) {
+			summaryParts.push_back(tr::lng_exd_threats_other_amount(
+				tr::now,
+				lt_amount,
+				QString::number(otherCount)));
+		}
 		Exd::Md3::AddHeroHeader(
 			content,
 			QFileInfo(path).fileName(),
-			tr::lng_exd_threats_section_danger(tr::now)
-				+ u" / "_q
-				+ tr::lng_exd_threats_section_attention(tr::now),
+			summaryParts.join(QString::fromUtf8(" \xC2\xB7 ")),
 			&st::exdInstallShield,
 			QString::number(threats.size()));
 		const auto sections = std::array{
@@ -2443,12 +2486,58 @@ struct ConsentState {
 	}
 	const auto card = AddCardTo(container);
 	const auto padding = st::exdInstallCardPadding;
-	card->add(
-		object_ptr<Ui::FlatLabel>(
-			card,
-			tr::lng_exd_install_perms_title(),
-			st::exdThreatTitle),
-		QMargins(padding.left(), padding.left(), padding.left(), 4));
+	const auto hasHighRisk = ranges::any_of(state->shown, [](const QString &k) {
+		return (k == u"native"_q) || (k == u"messages.send"_q);
+	});
+	const auto hasMedRisk = ranges::any_of(state->shown, [](const QString &k) {
+		return (k == u"network"_q) || (k == u"files"_q) || (k == u"messages.read"_q);
+	});
+	const auto headerRow = card->add(
+		object_ptr<Ui::FixedHeightWidget>(card, style::ConvertScale(30)),
+		QMargins(
+			padding.left(),
+			style::ConvertScale(12),
+			padding.left(),
+			style::ConvertScale(4)));
+	const auto headerTitle = Ui::CreateChild<Ui::FlatLabel>(
+		headerRow,
+		tr::lng_exd_install_perms_title(),
+		st::exdThreatTitle);
+	const auto countText = QString::number(state->shown.size());
+	const auto countPill = Ui::CreateChild<Ui::RpWidget>(headerRow);
+	const auto &pillFont = st::exdThreatChipFont;
+	countPill->resize(
+		pillFont->width(countText) + style::ConvertScale(16),
+		pillFont->height + style::ConvertScale(6));
+	countPill->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(countPill);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto base = hasHighRisk
+			? ThreatColor(ThreatLevel::Danger)
+			: hasMedRisk
+			? ThreatColor(ThreatLevel::Attention)
+			: st::windowActiveTextFg->c;
+		const auto surfaceBg = Exd::Md3::Enabled()
+			? Exd::Md3::CurrentSurfaceTokens().surfaceContainerLow
+			: st::windowBgOver->c;
+		const auto fg = Exd::Md3::EnsureWcagAaBody(base, surfaceBg);
+		auto bg = fg;
+		bg.setAlphaF(0.15);
+		p.setPen(Qt::NoPen);
+		p.setBrush(bg);
+		p.drawRoundedRect(
+			countPill->rect(),
+			countPill->height() / 2.,
+			countPill->height() / 2.);
+		p.setPen(fg);
+		p.setFont(st::exdThreatChipFont);
+		p.drawText(countPill->rect(), Qt::AlignCenter, countText);
+	}, countPill->lifetime());
+	headerRow->widthValue() | rpl::on_next([=](int w) {
+		headerTitle->resizeToWidth(std::max(w - countPill->width() - style::ConvertScale(8), 1));
+		headerTitle->moveToLeft(0, (headerRow->height() - headerTitle->height()) / 2, w);
+		countPill->moveToRight(0, (headerRow->height() - countPill->height()) / 2, w);
+	}, headerRow->lifetime());
 	for (const auto &key : state->shown) {
 		const auto locked = (key == u"native"_q) && !allowed.contains(key);
 		const auto on = allowed.contains(key)
@@ -2502,7 +2591,7 @@ struct ConsentState {
 				st::settingsButtonNoIcon.padding.left(),
 				0,
 				padding.left() + (grouped ? st::settingsButtonNoIcon.padding.left() : 0),
-				grouped ? 12 : 6));
+				style::ConvertScale(grouped ? 12 : 6)));
 		label->setSelectable(true);
 		if (grouped) {
 			Ui::SetupGroupedRowBackground(group);
@@ -2513,7 +2602,7 @@ struct ConsentState {
 			card,
 			tr::lng_exd_install_perms_about(),
 			st::exdAbout),
-		QMargins(padding.left(), 4, padding.left(), padding.left()));
+		QMargins(padding.left(), style::ConvertScale(6), padding.left(), style::ConvertScale(14)));
 	return state;
 }
 
@@ -2565,7 +2654,9 @@ Fn<void(Fn<void()>)> AddTopActions(
 		auto p = QPainter(actions);
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
-		p.setBrush(st::windowBgOver);
+		p.setBrush(Exd::Md3::Enabled()
+			? QBrush(Exd::Md3::CurrentSurfaceTokens().surfaceContainerHigh)
+			: QBrush(st::windowBgOver));
 		p.drawRoundedRect(actions->rect(), size / 2., size / 2.);
 	}, actions->lifetime());
 	const auto addButton = [=](int index, const style::icon &icon, Fn<void()> callback) {
@@ -2573,6 +2664,13 @@ Fn<void(Fn<void()>)> AddTopActions(
 		button->setGeometry(index * size, 0, size, size);
 		button->paintRequest() | rpl::on_next([=, &icon] {
 			auto p = QPainter(button);
+			if (button->isOver() || button->isDown()) {
+				auto hq = PainterHighQualityEnabler(p);
+				p.setPen(Qt::NoPen);
+				p.setBrush(st::windowBgRipple);
+				p.drawEllipse(button->rect().marginsRemoved(
+					QMargins(2, 2, 2, 2)));
+			}
 			icon.paintInCenter(p, button->rect());
 		}, button->lifetime());
 		button->setClickedCallback(std::move(callback));
@@ -2789,13 +2887,23 @@ void AddSourcePill(
 	widget->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(widget);
 		auto hq = PainterHighQualityEnabler(p);
-		const auto color = trusted
+		const auto base = trusted
 			? st::windowActiveTextFg->c
 			: st::attentionButtonFg->c;
+		const auto color = Exd::Md3::EnsureWcagAaBody(base, st::boxBg->c);
 		auto bg = color;
-		bg.setAlphaF(0.16);
-		const auto left = (widget->width() - width) / 2;
-		const auto rect = QRect(left, 0, width, widget->height());
+		bg.setAlphaF(widget->isOver() ? 0.22 : 0.14);
+		const auto chrome = padding.left()
+			+ icon.width()
+			+ st::exdInstallPillSkip
+			+ padding.right();
+		const auto available = widget->width();
+		const auto shown = (width <= available)
+			? text
+			: font->elided(text, std::max(available - chrome, 0));
+		const auto pill = std::min(chrome + font->width(shown), available);
+		const auto left = (available - pill) / 2;
+		const auto rect = QRect(left, 0, pill, widget->height());
 		p.setPen(Qt::NoPen);
 		p.setBrush(bg);
 		p.drawRoundedRect(rect, rect.height() / 2., rect.height() / 2.);
@@ -2810,7 +2918,7 @@ void AddSourcePill(
 		p.drawText(
 			iconLeft + icon.width() + st::exdInstallPillSkip,
 			(rect.height() - font->height) / 2 + font->ascent,
-			text);
+			shown);
 	}, widget->lifetime());
 	widget->setClickedCallback([=] {
 		controller->showToast(trusted
@@ -2957,9 +3065,9 @@ public:
 	: RpWidget(parent)
 	, _text(std::move(text))
 	, _color(color) {
-		const auto &font = st::normalFont;
+		const auto &font = st::exdThreatChipFont;
 		resize(
-			font->width(_text) + style::ConvertScale(16),
+			font->width(_text) + style::ConvertScale(18),
 			font->height + style::ConvertScale(6));
 	}
 
@@ -2969,9 +3077,9 @@ public:
 		}
 		_text = std::move(text);
 		_color = color;
-		const auto &font = st::normalFont;
+		const auto &font = st::exdThreatChipFont;
 		resize(
-			font->width(_text) + style::ConvertScale(16),
+			font->width(_text) + style::ConvertScale(18),
 			font->height + style::ConvertScale(6));
 		update();
 	}
@@ -2980,13 +3088,17 @@ protected:
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
-		auto bg = _color;
-		bg.setAlphaF(0.16);
+		const auto surfaceBg = Exd::Md3::Enabled()
+			? Exd::Md3::CurrentSurfaceTokens().surfaceContainerLow
+			: st::windowBgOver->c;
+		const auto fg = Exd::Md3::EnsureWcagAaBody(_color, surfaceBg);
+		auto bg = fg;
+		bg.setAlphaF(0.15);
 		p.setPen(Qt::NoPen);
 		p.setBrush(bg);
 		p.drawRoundedRect(rect(), height() / 2., height() / 2.);
-		p.setPen(_color);
-		p.setFont(st::normalFont);
+		p.setPen(fg);
+		p.setFont(st::exdThreatChipFont);
 		p.drawText(rect(), Qt::AlignCenter, _text);
 	}
 
@@ -3046,44 +3158,74 @@ void ShowGuardAnalysis(
 		box->setWidth(st::exdInstallWidth);
 		const auto color = GuardLevelColor(report.level);
 		const auto score = box->addRow(
-			object_ptr<Ui::FixedHeightWidget>(box, style::ConvertScale(92)),
+			object_ptr<Ui::FixedHeightWidget>(box, style::ConvertScale(96)),
 			st::exdInstallCardMargin);
 		const auto name = meta.value(u"name"_q).toString();
 		const auto level = LevelTitle(report.level);
 		score->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(score);
 			auto hq = PainterHighQualityEnabler(p);
-			const auto side = score->height() - style::ConvertScale(12);
-			const auto circle = QRectF(6, 6, side, side);
-			auto pen = QPen(color);
-			pen.setWidthF(style::ConvertScale(5.));
-			auto back = color;
+			const auto surfaceBg = Exd::Md3::Enabled()
+				? Exd::Md3::CurrentSurfaceTokens().surfaceContainerLow
+				: st::windowBgOver->c;
+			if (Exd::Md3::Enabled()) {
+				Exd::Md3::PaintSquircle(
+					p,
+					QRectF(score->rect()),
+					surfaceBg,
+					Exd::Md3::ShapeRadius(Exd::Md3::ShapeScale::Large));
+			} else {
+				p.setPen(Qt::NoPen);
+				p.setBrush(surfaceBg);
+				p.drawRoundedRect(
+					score->rect(),
+					st::exdInstallCardRadius,
+					st::exdInstallCardRadius);
+			}
+			const auto fg = Exd::Md3::EnsureWcagAaBody(color, surfaceBg);
+			const auto pad = style::ConvertScale(14);
+			const auto side = score->height() - pad * 2;
+			const auto circle = QRectF(pad, pad, side, side);
+			const auto stroke = style::ConvertScaleExact(5.);
+			const auto inset = stroke / 2.;
+			const auto arcRect = circle.marginsRemoved(
+				QMarginsF(inset, inset, inset, inset));
+			auto back = fg;
 			back.setAlphaF(0.18);
-			p.setPen(QPen(back, pen.widthF()));
-			p.drawEllipse(circle.marginsRemoved(QMarginsF(3, 3, 3, 3)));
+			auto backPen = QPen(back, stroke);
+			backPen.setCapStyle(Qt::RoundCap);
+			p.setPen(backPen);
+			p.setBrush(Qt::NoBrush);
+			p.drawEllipse(arcRect);
+			auto pen = QPen(fg, stroke);
+			pen.setCapStyle(Qt::RoundCap);
 			p.setPen(pen);
 			p.drawArc(
-				circle.marginsRemoved(QMarginsF(3, 3, 3, 3)),
+				arcRect,
 				90 * 16,
 				-int(360 * 16 * report.score / 100.));
-			p.setFont(st::semiboldFont->f);
 			auto big = st::semiboldFont->f;
-			big.setPixelSize(style::ConvertScale(22));
+			big.setPixelSize(style::ConvertScale(20));
 			p.setFont(big);
 			p.drawText(circle, Qt::AlignCenter, QString::number(report.score));
 			const auto left = int(circle.right()) + style::ConvertScale(14);
+			const auto textAvail = std::max(score->width() - left - pad, 1);
 			p.setPen(st::windowBoldFg);
 			p.setFont(st::semiboldFont);
 			p.drawText(
 				left,
 				score->height() / 2 - style::ConvertScale(4),
-				name);
-			p.setPen(color);
+				st::semiboldFont->elided(name, textAvail));
+			p.setPen(fg);
 			p.setFont(st::normalFont);
+			const auto subtitle = level
+				+ u" \u00B7 "_q
+				+ QString::number(report.score)
+				+ u"/100"_q;
 			p.drawText(
 				left,
 				score->height() / 2 + st::normalFont->height,
-				level + u" \u00B7 "_q + QString::number(report.score) + u"/100"_q);
+				st::normalFont->elided(subtitle, textAvail));
 		}, score->lifetime());
 
 		auto vectorLines = QStringList();
@@ -3611,13 +3753,18 @@ void ShowInstallBoxResolved(
 			const auto count = port ? 3 : 2;
 			const auto each = (width - gap * (count - 1)) / count;
 			auto left = 0;
+			auto placed = 0;
 			for (const auto button : { cancel, port, install }) {
 				if (!button) {
 					continue;
 				}
-				button->setFullWidth(each);
+				++placed;
+				const auto w = (placed == count)
+					? std::max(width - left, 1)
+					: each;
+				button->setFullWidth(w);
 				button->moveToLeft(left, 0);
-				left += each + gap;
+				left += w + gap;
 			}
 		}, buttons->lifetime());
 		cancel->setClickedCallback([=] { box->closeBox(); });
@@ -4302,11 +4449,20 @@ void AddColorPill(
 	widget->paintRequest() | rpl::on_next([=, &icon] {
 		auto p = QPainter(widget);
 		auto hq = PainterHighQualityEnabler(p);
-		const auto fg = color();
+		const auto fg = Exd::Md3::EnsureWcagAaBody(color(), st::boxBg->c);
 		auto bg = fg;
-		bg.setAlphaF(0.16);
-		const auto left = (widget->width() - width) / 2;
-		const auto rect = QRect(left, 0, width, widget->height());
+		bg.setAlphaF(0.15);
+		const auto chrome = padding.left()
+			+ icon.width()
+			+ st::exdInstallPillSkip
+			+ padding.right();
+		const auto available = widget->width();
+		const auto shown = (width <= available)
+			? text
+			: font->elided(text, std::max(available - chrome, 0));
+		const auto pill = std::min(chrome + font->width(shown), available);
+		const auto left = (available - pill) / 2;
+		const auto rect = QRect(left, 0, pill, widget->height());
 		p.setPen(Qt::NoPen);
 		p.setBrush(bg);
 		p.drawRoundedRect(rect, rect.height() / 2., rect.height() / 2.);
@@ -4321,7 +4477,7 @@ void AddColorPill(
 		p.drawText(
 			iconLeft + icon.width() + st::exdInstallPillSkip,
 			(rect.height() - font->height) / 2 + font->ascent,
-			text);
+			shown);
 	}, widget->lifetime());
 }
 
@@ -5527,7 +5683,6 @@ void ShowPermissionAlert(
 			});
 		Ui::AddSkip(card, 8);
 		const auto details = AddCard(box);
-		details->add(object_ptr<Ui::RpWidget>(details));
 		details->add(
 			object_ptr<Ui::FlatLabel>(
 				details,
@@ -5535,7 +5690,7 @@ void ShowPermissionAlert(
 				st::exdThreatTitle),
 			QMargins(
 				st::exdInstallCardPadding.left(),
-				st::exdInstallCardPadding.left(),
+				style::ConvertScale(14),
 				st::exdInstallCardPadding.left(),
 				0));
 		const auto what = details->add(
@@ -5545,9 +5700,9 @@ void ShowPermissionAlert(
 				st::boxLabel),
 			QMargins(
 				st::exdInstallCardPadding.left(),
-				6,
+				style::ConvertScale(6),
 				st::exdInstallCardPadding.left(),
-				code.isEmpty() ? st::exdInstallCardPadding.left() : 0));
+				code.isEmpty() ? style::ConvertScale(14) : 0));
 		what->setSelectable(true);
 		if (!code.isEmpty()) {
 			const auto shown = tr::lng_exd_perm_details_code(tr::now)
@@ -5561,9 +5716,9 @@ void ShowPermissionAlert(
 				object_ptr<Ui::FlatLabel>(details, st::exdPluginCode),
 				QMargins(
 					st::exdInstallCardPadding.left(),
-					8,
+					style::ConvertScale(8),
 					st::exdInstallCardPadding.left(),
-					st::exdInstallCardPadding.left()));
+					style::ConvertScale(14)));
 			block->setMarkedText(text);
 			block->setSelectable(true);
 		}
@@ -5723,8 +5878,8 @@ struct PwState {
 }
 
 [[nodiscard]] QPainterPath PwGroupPath(QRectF r, bool first, bool last) {
-	const auto t = first ? float64(Px(18)) : float64(Px(4));
-	const auto b = last ? float64(Px(18)) : float64(Px(4));
+	const auto t = first ? float64(Px(14)) : float64(Px(4));
+	const auto b = last ? float64(Px(14)) : float64(Px(4));
 	auto path = QPainterPath();
 	path.moveTo(r.left() + t, r.top());
 	path.lineTo(r.right() - t, r.top());
@@ -5864,11 +6019,14 @@ struct PwTag {
 	const auto sub = st::windowSubTextFg->c;
 	const auto neutral = PwSurface(0.06);
 	if (!entry.error.isEmpty()) {
-		auto bg = st::attentionButtonFg->c;
-		bg.setAlphaF(0.16);
+		const auto fg = Exd::Md3::EnsureWcagAaBody(
+			st::attentionButtonFg->c,
+			st::windowBg->c);
+		auto bg = fg;
+		bg.setAlphaF(0.14);
 		result.push_back({
 			tr::lng_exd_pw_tag_error(tr::now),
-			st::attentionButtonFg->c,
+			fg,
 			bg,
 		});
 	}
@@ -5901,8 +6059,8 @@ int PwPaintTags(
 		int top,
 		int right) {
 	const auto &font = st::normalFont;
-	const auto height = font->height + Px(4);
-	const auto padding = Px(8);
+	const auto height = font->height + Px(6);
+	const auto padding = Px(9);
 	auto x = left;
 	for (const auto &tag : tags) {
 		const auto width = font->width(tag.text) + padding * 2;
@@ -5967,7 +6125,7 @@ public:
 	, _text(std::move(text))
 	, _count(count)
 	, _active(std::move(active)) {
-		resize(width(), Px(44));
+		resize(width(), Px(40));
 	}
 
 	void setCount(int count) {
@@ -5985,40 +6143,53 @@ private:
 		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto active = _active();
+		const auto md3 = Exd::Md3::Enabled();
 		const auto path = PwGroupPath(QRectF(this->rect()), _first, _last);
-		p.fillPath(path, PwGroupFill(isOver() && !active));
 		if (active) {
-			auto bg = st::windowActiveTextFg->c;
-			bg.setAlphaF(0.16);
-			p.fillPath(path, bg);
+			if (md3) {
+				p.fillPath(path, Exd::Md3::CurrentSurfaceTokens().secondaryContainer);
+			} else {
+				p.fillPath(path, PwMix(st::boxBg->c, st::windowActiveTextFg->c, 0.14));
+			}
+		} else {
+			p.fillPath(path, PwGroupFill(isOver()));
 		}
-		const auto fg = active ? st::windowActiveTextFg->c : st::windowFg->c;
+		const auto fg = active
+			? (md3
+				? Exd::Md3::CurrentSurfaceTokens().onSecondaryContainer
+				: st::windowActiveTextFg->c)
+			: st::windowFg->c;
 		_icon.paint(
 			p,
 			Px(12),
 			(height() - _icon.height()) / 2,
 			width(),
 			active ? fg : st::menuIconColor->c);
+		const auto &labelFont = active ? st::semiboldFont : st::normalFont;
 		p.setPen(fg);
-		p.setFont(st::normalFont);
+		p.setFont(labelFont);
 		const auto textLeft = Px(12) + _icon.width() + Px(10);
 		const auto count = (_count >= 0) ? QString::number(_count) : QString();
-		const auto countWidth = st::normalFont->width(count);
+		const auto countWidth = count.isEmpty() ? 0 : labelFont->width(count);
+		const auto rightReserve = count.isEmpty()
+			? Px(14)
+			: (countWidth + Px(22));
+		const auto textAvail = std::max(width() - textLeft - rightReserve, 1);
 		p.drawText(
-			QRect(
-				textLeft,
-				0,
-				width() - textLeft - countWidth - Px(24),
-				height()),
+			QRect(textLeft, 0, textAvail, height()),
 			Qt::AlignVCenter | Qt::AlignLeft,
-			st::normalFont->elided(
-				_text,
-				width() - textLeft - countWidth - Px(24)));
-		p.setPen(active ? fg : st::windowSubTextFg->c);
-		p.drawText(
-			QRect(0, 0, width() - Px(14), height()),
-			Qt::AlignVCenter | Qt::AlignRight,
-			count);
+			labelFont->elided(_text, textAvail));
+		if (!count.isEmpty()) {
+			auto countColor = active ? fg : st::windowSubTextFg->c;
+			if (_count == 0 && !active) {
+				countColor.setAlphaF(0.55);
+			}
+			p.setPen(countColor);
+			p.drawText(
+				QRect(0, 0, width() - Px(14), height()),
+				Qt::AlignVCenter | Qt::AlignRight,
+				count);
+		}
 	}
 
 	const style::icon &_icon;
@@ -6037,7 +6208,7 @@ public:
 	, _text(std::move(text))
 	, _active(std::move(active)) {
 		resize(
-			st::normalFont->width(_text) + Px(24),
+			st::semiboldFont->width(_text) + Px(26),
 			st::normalFont->height + Px(12));
 	}
 
@@ -6046,18 +6217,28 @@ private:
 		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto active = _active();
-		const auto rect = QRectF(this->rect()).marginsRemoved(
-			{ 0.5, 0.5, 0.5, 0.5 });
+		const auto md3 = Exd::Md3::Enabled();
+		p.setPen(Qt::NoPen);
 		if (active) {
-			p.setPen(Qt::NoPen);
-			p.setBrush(PwSurface(0.1));
+			if (md3) {
+				p.setBrush(Exd::Md3::CurrentSurfaceTokens().secondaryContainer);
+			} else {
+				auto bg = st::windowActiveTextFg->c;
+				bg.setAlphaF(0.16);
+				p.setBrush(bg);
+			}
 		} else {
-			p.setPen(QPen(PwSurface(0.12), 1.));
-			p.setBrush(isOver() ? PwSurface(0.02) : Qt::transparent);
+			p.setBrush(isOver() ? PwSurface(0.09) : PwSurface(0.05));
 		}
-		p.drawRoundedRect(rect, rect.height() / 2., rect.height() / 2.);
-		p.setPen(active ? st::windowFg->c : st::windowSubTextFg->c);
-		p.setFont(st::normalFont);
+		const auto r = QRectF(this->rect());
+		p.drawRoundedRect(r, r.height() / 2., r.height() / 2.);
+		const auto fg = active
+			? (md3
+				? Exd::Md3::CurrentSurfaceTokens().onSecondaryContainer
+				: st::windowActiveTextFg->c)
+			: (isOver() ? st::windowFg->c : st::windowSubTextFg->c);
+		p.setPen(fg);
+		p.setFont(active ? st::semiboldFont : st::normalFont);
 		p.drawText(this->rect(), Qt::AlignCenter, _text);
 	}
 
@@ -6272,18 +6453,20 @@ public:
 		if (_grid) {
 			_settings = Ui::CreateChild<PwIconButton>(
 				this,
-				st::menuIconSettings);
+				st::menuIconSettings,
+				32);
 			_settings->setClickedCallback([=] {
 				openSettings(_id);
 			});
 			_pin = Ui::CreateChild<PwIconButton>(
 				this,
-				entry.pinned ? st::menuIconUnpin : st::menuIconPin);
+				entry.pinned ? st::menuIconUnpin : st::menuIconPin,
+				32);
 			if (entry.pinned) {
 				_pin->setActiveColor(st::windowActiveTextFg->c);
 			}
 			_pin->setClickedCallback([=] { togglePin(_id); });
-			_more = Ui::CreateChild<PwIconButton>(this, st::exdIconMore);
+			_more = Ui::CreateChild<PwIconButton>(this, st::exdIconMore, 32);
 			_more->setClickedCallback([=] { showMenu(_more, _id); });
 		}
 		setClickedCallback([=] { select(_id); });
@@ -6294,20 +6477,20 @@ public:
 		}) | rpl::on_next([=] {
 			showMenu(this, _id);
 		}, lifetime());
-		resize(width(), _grid ? Px(180) : Px(58));
+		resize(width(), _grid ? Px(190) : Px(62));
 	}
 
 	void layout() {
-		const auto padding = _grid ? Px(14) : Px(12);
+		const auto padding = _grid ? Px(16) : Px(14);
 		const auto iconSize = _iconSize;
 		if (_grid) {
 			_icon->moveToLeft(padding, padding);
 			_toggle->moveToLeft(
 				width() - padding - _toggle->width() + Px(4),
 				padding + (iconSize - _toggle->height()) / 2);
-			const auto bottom = height() - padding + Px(4) - _settings->height();
+			const auto bottom = height() - Px(10) - _settings->height();
 			_settings->moveToLeft(padding - Px(6), bottom);
-			_pin->moveToLeft(padding - Px(6) + _settings->width(), bottom);
+			_pin->moveToLeft(padding - Px(6) + _settings->width() + Px(2), bottom);
 			_more->moveToLeft(
 				width() - padding + Px(6) - _more->width(),
 				bottom);
@@ -6327,19 +6510,36 @@ protected:
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
+		const auto md3 = Exd::Md3::Enabled();
 		const auto radius = _grid ? Px(18) : Px(14);
-		p.setPen(Qt::NoPen);
-		p.setBrush(isOver() ? PwSurface(0.08) : PwSurface(0.04));
-		p.drawRoundedRect(rect(), radius, radius);
+		auto fill = md3
+			? (isOver()
+				? Exd::Md3::CurrentSurfaceTokens().surfaceContainerHigh
+				: Exd::Md3::CurrentSurfaceTokens().surfaceContainerLow)
+			: (isOver() ? PwSurface(0.08) : PwSurface(0.04));
 		if (_selected) {
-			p.setPen(QPen(st::windowActiveTextFg->c, Px(2)));
-			p.setBrush(Qt::NoBrush);
-			p.drawRoundedRect(
-				QRectF(rect()).marginsRemoved({ 1., 1., 1., 1. }),
-				radius,
-				radius);
+			fill = PwMix(fill, st::windowActiveTextFg->c, 0.12);
 		}
-		const auto padding = _grid ? Px(14) : Px(12);
+		if (md3) {
+			Exd::Md3::PaintSquircle(p, QRectF(rect()), fill, radius);
+		} else {
+			p.setPen(Qt::NoPen);
+			p.setBrush(fill);
+			p.drawRoundedRect(rect(), radius, radius);
+		}
+		if (_selected) {
+			auto ring = st::windowActiveTextFg->c;
+			ring.setAlphaF(0.42);
+			p.setPen(QPen(ring, 1.));
+			p.setBrush(Qt::NoBrush);
+			const auto inner = QRectF(rect()).marginsRemoved({ 0.5, 0.5, 0.5, 0.5 });
+			if (md3) {
+				p.drawPath(Exd::Md3::SquirclePath(inner, radius));
+			} else {
+				p.drawRoundedRect(inner, radius, radius);
+			}
+		}
+		const auto padding = _grid ? Px(16) : Px(14);
 		const auto iconSize = _iconSize;
 		const auto textLeft = padding + iconSize + Px(12);
 		const auto textRight = _toggle->x() - Px(8);
@@ -6386,7 +6586,7 @@ protected:
 				p,
 				_tags,
 				padding,
-				descTop + st::defaultTextStyle.font->height * 2 + Px(10),
+				descTop + st::defaultTextStyle.font->height * 2 + Px(8),
 				width() - padding);
 		} else {
 			const auto nameColumn = std::min(nameWidth, Px(220));
@@ -6427,7 +6627,7 @@ protected:
 				p,
 				_tags,
 				std::max(descRight, descLeft),
-				(height() - st::normalFont->height - Px(4)) / 2,
+				(height() - st::normalFont->height - Px(6)) / 2,
 				textRight);
 		}
 		p.setOpacity(1.);
@@ -6468,7 +6668,7 @@ protected:
 		if (_cards.empty()) {
 			return 0;
 		}
-		const auto gap = _grid ? Px(10) : Px(3);
+		const auto gap = _grid ? Px(12) : Px(6);
 		const auto columns = _grid
 			? std::max(1, (newWidth + gap) / (Px(250) + gap))
 			: 1;
@@ -7008,26 +7208,36 @@ public:
 			primary);
 		_install->setClickedCallback(std::move(install));
 		setClickedCallback(std::move(open));
-		resize(width(), Px(180));
+		resize(width(), Px(190));
 	}
 
 protected:
 	void resizeEvent(QResizeEvent *e) override {
-		const auto padding = Px(14);
+		const auto padding = Px(16);
 		_icon->moveToLeft(padding, padding);
 		_install->moveToLeft(
 			width() - padding - _install->width(),
-			height() - padding - _install->height());
+			height() - Px(12) - _install->height());
 	}
 
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
+		const auto md3 = Exd::Md3::Enabled();
 		const auto radius = Px(18);
-		p.setPen(Qt::NoPen);
-		p.setBrush(isOver() ? PwSurface(0.08) : PwSurface(0.04));
-		p.drawRoundedRect(rect(), radius, radius);
-		const auto padding = Px(14);
+		const auto fill = md3
+			? (isOver()
+				? Exd::Md3::CurrentSurfaceTokens().surfaceContainerHigh
+				: Exd::Md3::CurrentSurfaceTokens().surfaceContainerLow)
+			: (isOver() ? PwSurface(0.08) : PwSurface(0.04));
+		if (md3) {
+			Exd::Md3::PaintSquircle(p, QRectF(rect()), fill, radius);
+		} else {
+			p.setPen(Qt::NoPen);
+			p.setBrush(fill);
+			p.drawRoundedRect(rect(), radius, radius);
+		}
+		const auto padding = Px(16);
 		const auto iconSize = Px(44);
 		const auto textLeft = padding + iconSize + Px(12);
 		const auto nameWidth = std::max(width() - textLeft - padding, 0);
@@ -7058,7 +7268,7 @@ protected:
 			p,
 			_tags,
 			padding,
-			height() - padding - (_install->height() + st::normalFont->height + Px(4)) / 2,
+			height() - Px(12) - (_install->height() + st::normalFont->height + Px(6)) / 2,
 			_install->x() - Px(8));
 	}
 
@@ -7093,7 +7303,7 @@ protected:
 		if (_cards.empty()) {
 			return 0;
 		}
-		const auto gap = Px(10);
+		const auto gap = Px(12);
 		const auto columns = std::max(1, (newWidth + gap) / (Px(250) + gap));
 		const auto cardWidth = (newWidth - gap * (columns - 1)) / columns;
 		auto top = 0;
@@ -7496,6 +7706,16 @@ void ShowPluginsWindow(
 		side->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(side);
 			p.fillRect(side->rect(), st::boxBg);
+			auto divider = Exd::Md3::Enabled()
+				? Exd::Md3::CurrentSurfaceTokens().outlineVariant
+				: st::shadowFg->c;
+			divider.setAlphaF(0.35);
+			p.fillRect(
+				side->width() - st::lineWidth,
+				0,
+				st::lineWidth,
+				side->height(),
+				divider);
 		}, side->lifetime());
 		const auto sideScroll = Ui::CreateChild<Ui::ScrollArea>(
 			side,
@@ -7528,27 +7748,53 @@ void ShowPluginsWindow(
 			p.fillPath(
 				PwGroupPath(QRectF(engine->rect()), true, false),
 				PwGroupFill(false));
-			const auto status = !Exd::Plugins::Available()
+			const auto missing = !Exd::Plugins::Available();
+			const auto running = !missing
+				&& Exd::Bool(u"plugins_enabled"_q)
+				&& Exd::Plugins::Started();
+			const auto status = missing
 				? tr::lng_exd_pw_engine_missing(tr::now)
-				: (Exd::Bool(u"plugins_enabled"_q)
-					&& Exd::Plugins::Started())
+				: running
 				? tr::lng_exd_pw_engine_on(tr::now)
 				: tr::lng_exd_pw_engine_off(tr::now);
-			const auto textWidth = engineToggle->x() - Px(22);
+			const auto textWidth = std::max(engineToggle->x() - Px(22), 1);
+			const auto lineGap = Px(2);
+			const auto totalH = st::semiboldFont->height
+				+ lineGap
+				+ st::normalFont->height;
+			const auto topY = (engine->height() - totalH) / 2;
 			p.setPen(st::windowFg);
 			p.setFont(st::semiboldFont);
 			p.drawText(
 				Px(14),
-				Px(10) + st::semiboldFont->ascent,
+				topY + st::semiboldFont->ascent,
 				st::semiboldFont->elided(
 					tr::lng_exd_pw_engine(tr::now),
 					textWidth));
-			p.setPen(st::windowSubTextFg);
+			const auto dotSize = Px(6);
+			const auto statusY = topY + st::semiboldFont->height + lineGap;
+			const auto dotColor = missing
+				? st::attentionButtonFg->c
+				: running
+				? st::boxTextFgGood->c
+				: st::windowSubTextFg->c;
+			p.setPen(Qt::NoPen);
+			p.setBrush(dotColor);
+			p.drawEllipse(
+				QRectF(
+					Px(14),
+					statusY + (st::normalFont->height - dotSize) / 2.,
+					dotSize,
+					dotSize));
+			const auto statusLeft = Px(14) + dotSize + Px(6);
+			p.setPen(missing ? st::attentionButtonFg->c : st::windowSubTextFg->c);
 			p.setFont(st::normalFont);
 			p.drawText(
-				Px(14),
-				Px(12) + st::semiboldFont->height + st::normalFont->ascent,
-				st::normalFont->elided(status, textWidth));
+				statusLeft,
+				statusY + st::normalFont->ascent,
+				st::normalFont->elided(
+					status,
+					std::max(textWidth - dotSize - Px(6), 1)));
 		}, engine->lifetime());
 		engineToggle->changes(
 		) | rpl::on_next([=](bool value) {
@@ -7583,7 +7829,7 @@ void ShowPluginsWindow(
 				sideInner,
 				tr::lng_exd_pw_filters(),
 				st::defaultSubsectionTitle),
-			style::margins(Px(22), Px(14), Px(22), Px(6)));
+			style::margins(Px(22), Px(16), Px(22), Px(8)));
 		const auto catalogPage = Ui::CreateChild<Ui::RpWidget>(root);
 		catalogPage->hide();
 		const auto enginePage = Ui::CreateChild<Ui::RpWidget>(root);
@@ -7839,7 +8085,7 @@ void ShowPluginsWindow(
 				sideInner,
 				tr::lng_exd_pw_sources(),
 				st::defaultSubsectionTitle),
-			style::margins(Px(22), Px(14), Px(22), Px(6)));
+			style::margins(Px(22), Px(16), Px(22), Px(8)));
 		addSource(
 			st::menuIconAntispam,
 			tr::lng_exd_pw_trusted(tr::now),
@@ -8056,7 +8302,7 @@ void ShowPluginsWindow(
 		chips->widthValue() | rpl::on_next([=](int) {
 			auto left = Px(20);
 			for (const auto chip : chipList) {
-				chip->moveToLeft(left, 0);
+				chip->moveToLeft(left, (chips->height() - chip->height()) / 2);
 				left += chip->width() + Px(8);
 			}
 		}, chips->lifetime());
@@ -8097,6 +8343,11 @@ void ShowPluginsWindow(
 		detail->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(detail);
 			p.fillRect(detail->rect(), st::windowBg);
+			auto divider = Exd::Md3::Enabled()
+				? Exd::Md3::CurrentSurfaceTokens().outlineVariant
+				: st::shadowFg->c;
+			divider.setAlphaF(0.35);
+			p.fillRect(0, 0, st::lineWidth, detail->height(), divider);
 		}, detail->lifetime());
 		const auto detailScroll = Ui::CreateChild<Ui::ScrollArea>(
 			detail,
@@ -8377,7 +8628,7 @@ void ShowPluginsWindow(
 				const auto row = detailInner->add(
 					object_ptr<Ui::RpWidget>(detailInner),
 					style::margins(Px(20), Px(10), Px(20), 0));
-				row->resize(row->width(), st::normalFont->height + Px(4));
+				row->resize(row->width(), st::normalFont->height + Px(6));
 				row->paintRequest() | rpl::on_next([=] {
 					auto p = QPainter(row);
 					auto hq = PainterHighQualityEnabler(p);
@@ -8393,15 +8644,29 @@ void ShowPluginsWindow(
 			if (!entry->error.isEmpty()) {
 				const auto developer = Exd::Bool(
 					u"plugins_developer_mode"_q);
-				const auto error = detailInner->add(
+				const auto errorCard = detailInner->add(
+					object_ptr<Ui::VerticalLayout>(detailInner),
+					style::margins(Px(16), Px(12), Px(16), 0));
+				errorCard->paintRequest() | rpl::on_next([=] {
+					auto p = QPainter(errorCard);
+					auto hq = PainterHighQualityEnabler(p);
+					auto bg = st::attentionButtonFg->c;
+					bg.setAlphaF(0.11);
+					p.setPen(Qt::NoPen);
+					p.setBrush(bg);
+					p.drawRoundedRect(errorCard->rect(), Px(12), Px(12));
+				}, errorCard->lifetime());
+				const auto error = errorCard->add(
 					object_ptr<Ui::FlatLabel>(
-						detailInner,
+						errorCard,
 						rpl::single(developer
 							? entry->error
 							: entry->error.split('\n').last()),
 						st::exdAbout),
-					style::margins(Px(20), Px(12), Px(20), 0));
-				error->setTextColorOverride(st::attentionButtonFg->c);
+					style::margins(Px(12), Px(10), Px(12), Px(10)));
+				error->setTextColorOverride(Exd::Md3::EnsureWcagAaBody(
+					st::attentionButtonFg->c,
+					st::windowBg->c));
 				error->setSelectable(true);
 			}
 			const auto addBlock = [&] {

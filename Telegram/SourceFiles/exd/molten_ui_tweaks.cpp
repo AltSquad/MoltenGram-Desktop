@@ -219,12 +219,6 @@ void ShowHideElementsBox(not_null<Window::SessionController*> controller) {
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu ? u"Чистый интерфейс"_q : u"Clean Interface"_q,
-			isRu ? u"Отключите лишние элементы списка чатов, профиля и сообщений"_q : u"Turn off extra elements in chat list, profile, and messages"_q,
-			&st::exdIconAppearance);
-
 		Exd::Md3::AddSectionLabel(content, isRu ? u"Список чатов и навигация"_q : u"Chat list & navigation"_q);
 		const auto listCard = Exd::Md3::AddCard(content);
 		AddConfigToggle(listCard, u"hide_stories"_q, u"Скрыть истории"_q, u"Hide Stories"_q);
@@ -284,12 +278,7 @@ void ShowMenusButtonsBox(not_null<Window::SessionController*> controller) {
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu ? u"Поведение по умолчанию"_q : u"Default Behavior"_q,
-			isRu ? u"Удаление сообщений и уведомления"_q : u"Message deletion and notifications"_q,
-			&st::exdIconChats);
-
+		Exd::Md3::AddSectionLabel(content, isRu ? u"Поведение по умолчанию"_q : u"Default Behavior"_q);
 		const auto card = Exd::Md3::AddCard(content);
 		AddConfigToggle(card, u"molten_delete_for_all_default"_q, u"Удалять у всех по умолчанию"_q, u"Check 'Delete for everyone' by default"_q);
 		AddConfigToggle(card, u"hide_copy_toast"_q, u"Скрыть уведомление при копировании"_q, u"Hide copy toast notification"_q);
@@ -310,12 +299,7 @@ void ShowWhatsNewBox(not_null<Window::SessionController*> controller) {
 
 		const auto content = box->verticalLayout();
 		const auto weakController = base::make_weak(controller);
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu ? u"Новые возможности"_q : u"New Features"_q,
-			isRu ? u"Нажмите на карточку, чтобы открыть настройку"_q : u"Tap a card to open its settings"_q,
-			&st::exdIconOther,
-			u"NEW"_q);
+		Exd::Md3::AddSectionLabel(content, isRu ? u"Новые возможности"_q : u"New Features"_q);
 
 		const auto card = Exd::Md3::AddCard(content);
 		for (const auto &entry : SettingsIndex()) {
@@ -331,8 +315,7 @@ void ShowWhatsNewBox(not_null<Window::SessionController*> controller) {
 					if (const auto c = weakController.get()) {
 						OpenIndexedSetting(c, entry.id);
 					}
-				},
-				u"NEW"_q);
+				});
 		}
 
 		Ui::AddSkip(content, style::ConvertScale(8));
@@ -358,6 +341,7 @@ void ShowSettingsSearchBox(not_null<Window::SessionController*> controller) {
 				rpl::single(isRu ? u"Введите название фишки..."_q : u"Type feature name..."_q)),
 			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(6)));
 
+		Ui::AddSkip(content, style::ConvertScale(6));
 		const auto listWrap = content->add(object_ptr<Ui::VerticalLayout>(box));
 		const auto weakBox = base::make_weak(box.get());
 		const auto weakList = QPointer<Ui::VerticalLayout>(listWrap);
@@ -389,8 +373,7 @@ void ShowSettingsSearchBox(not_null<Window::SessionController*> controller) {
 						if (const auto c = weakController.get()) {
 							OpenIndexedSetting(c, entry.id);
 						}
-					},
-					entry.isNew ? u"NEW"_q : QString());
+					});
 			}
 			if (!any) {
 				card->add(
@@ -410,6 +393,7 @@ void ShowSettingsSearchBox(not_null<Window::SessionController*> controller) {
 		}, queryField->lifetime());
 		(*rebuild)();
 
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 		box->setFocusCallback([=] { queryField->setFocusFast(); });
 	}));
@@ -435,20 +419,22 @@ void ApplyCustomFont() {
 }
 
 void ShowCustomFontBox(not_null<Window::SessionController*> controller) {
-	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+	const auto isRu = IsRuLocale();
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setWidth(Exd::Md3::BoxWidth());
-		box->setTitle(rpl::single(isRu ? u"Пользовательский шрифт (.ttf / .otf)"_q : u"Custom Font Manager (.ttf / .otf)"_q));
+		box->setTitle(rpl::single(isRu ? u"Пользовательский шрифт"_q : u"Custom Font"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto content = box->verticalLayout();
 		const auto curPath = Exd::String(u"custom_font_path"_q).trimmed();
 		const auto curLabel = curPath.isEmpty()
 			? (isRu ? u"Системный (по умолчанию)"_q : u"System Default"_q)
 			: QFileInfo(curPath).fileName();
-		const auto card = Exd::Md3::AddCard(content);
+
+		Exd::Md3::AddSectionLabel(content, isRu ? u"Шрифт (.ttf / .otf)"_q : u"Font (.ttf / .otf)"_q);
+		const auto fontCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardRow(
-			card,
-			isRu ? u"Выбрать файл шрифта..."_q : u"Choose Font File (.ttf / .otf)..."_q,
+			fontCard,
+			isRu ? u"Выбрать файл шрифта..."_q : u"Choose Font File..."_q,
 			curLabel,
 			[=] {
 				const auto picked = QFileDialog::getOpenFileName(
@@ -465,7 +451,7 @@ void ShowCustomFontBox(not_null<Window::SessionController*> controller) {
 				}
 			});
 		Exd::Md3::AddCardRow(
-			card,
+			fontCard,
 			isRu ? u"Сбросить шрифт по умолчанию"_q : u"Reset to Default Font"_q,
 			QString(),
 			[=] {
@@ -474,11 +460,16 @@ void ShowCustomFontBox(not_null<Window::SessionController*> controller) {
 				controller->showToast(isRu ? u"Шрифт сброшен (перезапустите клиент)"_q : u"Font reset (restart to apply)"_q);
 				box->closeBox();
 			});
+
+		Exd::Md3::AddSectionLabel(content, isRu ? u"Боковое меню"_q : u"Drawer"_q);
+		const auto drawerCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardToggle(
-			card,
-			isRu ? u"Принудительный снег в меню (Force Snow)"_q : u"Force Snowfall in Drawer"_q,
+			drawerCard,
+			isRu ? u"Принудительный снег в меню"_q : u"Force Snowfall in Drawer"_q,
 			Exd::Bool(u"force_snow"_q),
 			[](bool v) { Exd::Config::Instance().setBool(u"force_snow"_q, v); });
+
+		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }

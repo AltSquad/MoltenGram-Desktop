@@ -9,6 +9,7 @@
 #include "data/stickers/data_custom_emoji.h"
 #include "exd/exd_config.h"
 #include "exd/molten_bot_sync.h"
+#include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_config.h"
@@ -1283,12 +1284,9 @@ constexpr std::array<IdDateAnchor, 139> kIdDateAnchors = {{
 		"Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 	};
 	static constexpr const char *kMonthsRu[12] = {
-		"\xD1\x8F\xD0\xBD\xD0\xB2.", "\xD1\x84\xD0\xB5\xD0\xB2\xD1\x80.",
-		"\xD0\xBC\xD0\xB0\xD1\x80.", "\xD0\xB0\xD0\xBF\xD1\x80.",
-		"\xD0\xBC\xD0\xB0\xD0\xB9", "\xD0\xB8\xD1\x8E\xD0\xBD.",
-		"\xD0\xB8\xD1\x8E\xD0\xBB.", "\xD0\xB0\xD0\xB2\xD0\xB3.",
-		"\xD1\x81\xD0\xB5\xD0\xBD\xD1\x82.", "\xD0\xBE\xD0\xBA\xD1\x82.",
-		"\xD0\xBD\xD0\xBE\xD1\x8F\xD0\xB1.", "\xD0\xB4\xD0\xB5\xD0\xBA.",
+		"\xD0\xAF\xD0\xBD\xD0\xB2", "\xD0\xA4\xD0\xB5\xD0\xB2", "\xD0\x9C\xD0\xB0\xD1\x80", "\xD0\x90\xD0\xBF\xD1\x80",
+		"\xD0\x9C\xD0\xB0\xD0\xB9", "\xD0\x98\xD1\x8E\xD0\xBD", "\xD0\x98\xD1\x8E\xD0\xBB", "\xD0\x90\xD0\xB2\xD0\xB3",
+		"\xD0\xA1\xD0\xB5\xD0\xBD", "\xD0\x9E\xD0\xBA\xD1\x82", "\xD0\x9D\xD0\xBE\xD1\x8F", "\xD0\x94\xD0\xB5\xD0\xBA",
 	};
 	if (month < 1 || month > 12 || year <= 0) {
 		return QString();
@@ -1344,7 +1342,12 @@ QString EstimateRegistrationDateByUserId(uint64 userId, bool isRu) {
 }
 
 QString FormatRegistrationDate(not_null<PeerData*> peer) {
-	if (!ShowRegistrationDateEnabled() || !peer->isUser()) {
+	if (!ShowRegistrationDateEnabled()
+		|| !peer->isUser()
+		|| peer->isServiceUser()
+		|| peer->isNotificationsUser()
+		|| peer->isRepliesChat()
+		|| peer->isVerifyCodes()) {
 		return QString();
 	}
 	const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);

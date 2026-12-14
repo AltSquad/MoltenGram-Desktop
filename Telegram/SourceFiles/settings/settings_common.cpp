@@ -440,8 +440,8 @@ void Icon::paint(QPainter &p, int x, int y) const {
 			std::min(sz.width(), sz.height()),
 			style::ConvertScale(28));
 		const auto circleRect = QRectF(
-			rect.center().x() - circleSide * 0.5,
-			rect.center().y() - circleSide * 0.5,
+			x + (sz.width() - circleSide) * 0.5,
+			y + (sz.height() - circleSide) * 0.5,
 			circleSide,
 			circleSide);
 		const auto bg = Exd::Md3::M3TonalBackground(_m3ColorTop, _m3ColorBottom);
@@ -487,9 +487,13 @@ bool Icon::hasM3Tonal() const {
 
 QSize Icon::size() const {
 	if (hasM3Tonal() && Exd::Md3::M3ListItemsEnabled()) {
+		const auto rawSide = std::max(_icon->width(), _icon->height());
 		const auto side = std::max(
-			style::ConvertScale(26),
-			std::max(_icon->width(), _icon->height()) + style::ConvertScale(4));
+			rawSide,
+			std::clamp(
+				rawSide + style::ConvertScale(4),
+				style::ConvertScale(26),
+				style::ConvertScale(28)));
 		return QSize(side, side);
 	}
 	return _icon->size();

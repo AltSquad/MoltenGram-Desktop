@@ -141,16 +141,18 @@ void ShowEditCommandBox(
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			existing
-				? (isRu ? u"\u0420\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435 \u043A\u043E\u043C\u0430\u043D\u0434\u044B"_q : u"Edit Command"_q)
-				: (isRu ? u"\u041D\u043E\u0432\u0430\u044F \u043A\u043E\u043C\u0430\u043D\u0434\u0430"_q : u"New Command"_q),
-			isRu
-				? u"\u0417\u0430\u0434\u0430\u0439\u0442\u0435 \u043F\u0440\u0435\u0444\u0438\u043A\u0441, \u0438\u043C\u044F \u0438 \u043E\u043F\u0438\u0441\u0430\u043D\u0438\u0435 \u0434\u043B\u044F \u0430\u0432\u0442\u043E\u0434\u043E\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u044F"_q
-				: u"Configure prefix, trigger name and optional description for autocomplete"_q,
-			&st::menuIconEdit,
-			u"CMD"_q);
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				rpl::single(isRu
+					? u"\u0417\u0430\u0434\u0430\u0439\u0442\u0435 \u043F\u0440\u0435\u0444\u0438\u043A\u0441, \u0438\u043C\u044F \u0438 \u043E\u043F\u0438\u0441\u0430\u043D\u0438\u0435 \u0434\u043B\u044F \u0430\u0432\u0442\u043E\u0434\u043E\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u044F."_q
+					: u"Configure prefix, trigger name, and optional description for autocomplete."_q),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(2),
+				style::ConvertScale(18),
+				style::ConvertScale(8)));
 
 		const auto card = Exd::Md3::AddCard(content, 8);
 		const auto fieldMargins = style::margins(
@@ -378,16 +380,18 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu
-				? u"\u0410\u0432\u0442\u043E\u0434\u043E\u043F\u043E\u043B\u043D\u0435\u043D\u0438\u0435 \u043A\u043E\u043C\u0430\u043D\u0434"_q
-				: u"Custom Autocomplete Commands"_q,
-			isRu
-				? u"\u0411\u044B\u0441\u0442\u0440\u044B\u0435 \u043F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0438 \u043F\u043E \u043F\u0440\u0435\u0444\u0438\u043A\u0441\u0430\u043C \u0432 \u043F\u043E\u043B\u0435 \u0432\u0432\u043E\u0434\u0430"_q
-				: u"Instant prefix-triggered suggestions in the message input field"_q,
-			&st::menuIconEdit,
-			u"CMD"_q);
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				rpl::single(isRu
+					? u"\u0411\u044B\u0441\u0442\u0440\u044B\u0435 \u043F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0438 \u043F\u043E \u043F\u0440\u0435\u0444\u0438\u043A\u0441\u0430\u043C \u0432 \u043F\u043E\u043B\u0435 \u0432\u0432\u043E\u0434\u0430 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439."_q
+					: u"Instant prefix-triggered suggestions in the message input field."_q),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(2),
+				style::ConvertScale(18),
+				style::ConvertScale(6)));
 
 		Exd::Md3::AddSectionLabel(
 			content,
@@ -483,14 +487,25 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 								actionBox->setTitle(rpl::single(cmd.fullCommand()));
 								actionBox->addTopButton(st::boxTitleClose, [=] { actionBox->closeBox(); });
 								const auto actionContent = actionBox->verticalLayout();
-								Exd::Md3::AddHeroHeader(
-									actionContent,
-									cmd.fullCommand(),
-									cmd.description.isEmpty()
-										? (isRu ? u"\u0423\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u043A\u043E\u043C\u0430\u043D\u0434\u043E\u0439"_q : u"Manage custom command"_q)
-										: cmd.description,
-									&st::menuIconEdit,
-									u"CMD"_q);
+								const auto infoCard = Exd::Md3::AddCard(actionContent, 8);
+								infoCard->add(
+									object_ptr<Ui::FlatLabel>(
+										infoCard,
+										rpl::single(cmd.description.isEmpty()
+											? (isRu ? u"\u041E\u043F\u0438\u0441\u0430\u043D\u0438\u0435 \u043D\u0435 \u0437\u0430\u0434\u0430\u043D\u043E."_q : u"No description set."_q)
+											: cmd.description),
+										st::boxLabel),
+									style::margins(
+										style::ConvertScale(16),
+										style::ConvertScale(6),
+										style::ConvertScale(16),
+										style::ConvertScale(6)));
+								Ui::AddSkip(actionContent, style::ConvertScale(8));
+								actionBox->addLeftButton(tr::lng_box_delete(), [=] {
+									actionBox->closeBox();
+									Remove(i);
+									safeRebuild();
+								}, st::attentionBoxButton);
 								actionBox->addButton(
 									rpl::single(isRu ? u"\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C"_q : u"Edit"_q),
 									[=] {
@@ -499,12 +514,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 											ShowEditCommandBox(c, i, safeRebuild);
 										}
 									});
-								actionBox->addButton(tr::lng_box_delete(), [=] {
-									actionBox->closeBox();
-									Remove(i);
-									safeRebuild();
-								}, st::attentionBoxButton);
-								actionBox->addLeftButton(tr::lng_cancel(), [=] {
+								actionBox->addButton(tr::lng_cancel(), [=] {
 									actionBox->closeBox();
 								});
 							}));
@@ -521,14 +531,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			}
 		});
 		Ui::AddSkip(content, style::ConvertScale(8));
-		box->addButton(
-			rpl::single(isRu ? u"\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C"_q : u"Add command"_q),
-			[=] {
-				if (const auto c = weakController.get()) {
-					ShowEditCommandBox(c, -1, safeRebuild);
-				}
-			});
-		box->addButton(
+		box->addLeftButton(
 			rpl::single(isRu ? u"\u0428\u0430\u0431\u043B\u043E\u043D\u044B"_q : u"Templates"_q),
 			[=] {
 				const auto strongController = weakController.get();
@@ -538,16 +541,22 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				strongController->show(Box([=](not_null<Ui::GenericBox*> tmplBox) {
 					tmplBox->setWidth(Exd::Md3::BoxWidth());
 					tmplBox->setTitle(rpl::single(isRu
-						? u"\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0448\u0430\u0431\u043B\u043E\u043D"_q
-						: u"Select Command Template"_q));
+						? u"\u0428\u0430\u0431\u043B\u043E\u043D\u044B \u043A\u043E\u043C\u0430\u043D\u0434"_q
+						: u"Command Templates"_q));
 					tmplBox->addTopButton(st::boxTitleClose, [=] { tmplBox->closeBox(); });
 					const auto tmplContent = tmplBox->verticalLayout();
-					Exd::Md3::AddHeroHeader(
-						tmplContent,
-						isRu ? u"\u0428\u0430\u0431\u043B\u043E\u043D\u044B \u043A\u043E\u043C\u0430\u043D\u0434"_q : u"Command Templates"_q,
-						isRu ? u"\u041D\u0430\u0436\u043C\u0438\u0442\u0435, \u0447\u0442\u043E\u0431\u044B \u0434\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u043A\u043E\u043C\u0430\u043D\u0434\u0443 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A"_q : u"Click a template to add it to your commands"_q,
-						&st::menuIconEdit,
-						u"CMD"_q);
+					tmplContent->add(
+						object_ptr<Ui::FlatLabel>(
+							tmplContent,
+							rpl::single(isRu
+								? u"\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u043D\u0430 \u0448\u0430\u0431\u043B\u043E\u043D, \u0447\u0442\u043E\u0431\u044B \u0434\u043E\u0431\u0430\u0432\u0438\u0442\u044C \u0435\u0433\u043E \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u043A\u043E\u043C\u0430\u043D\u0434."_q
+								: u"Click a template to add it to your custom commands."_q),
+							st::boxDividerLabel),
+						style::margins(
+							style::ConvertScale(18),
+							style::ConvertScale(2),
+							style::ConvertScale(18),
+							style::ConvertScale(8)));
 					const auto tmplCard = Exd::Md3::AddCard(tmplContent);
 					for (const auto &tmpl : PresetTemplates()) {
 						Exd::Md3::AddCardRow(
@@ -566,8 +575,15 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 							});
 					}
 					Ui::AddSkip(tmplContent, style::ConvertScale(8));
-					tmplBox->addButton(tr::lng_cancel(), [=] { tmplBox->closeBox(); });
+					tmplBox->addButton(tr::lng_close(), [=] { tmplBox->closeBox(); });
 				}));
+			});
+		box->addButton(
+			rpl::single(isRu ? u"\u0414\u043E\u0431\u0430\u0432\u0438\u0442\u044C"_q : u"Add command"_q),
+			[=] {
+				if (const auto c = weakController.get()) {
+					ShowEditCommandBox(c, -1, safeRebuild);
+				}
 			});
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));

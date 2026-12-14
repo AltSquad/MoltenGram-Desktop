@@ -187,6 +187,28 @@ void FiltersMenu::setup() {
 		refresh();
 	}, _outer.lifetime());
 
+	Exd::Config::Instance().changes(
+	) | rpl::filter([](const QString &key) {
+		return key == u"md3"_q
+			|| key == u"md3_expressive"_q
+			|| key == u"chip_folders_enabled"_q
+			|| key == u"chip_folders_style"_q
+			|| key == u"chip_folders_radius"_q
+			|| key == u"chip_folders_md3_colors"_q
+			|| key == u"glass_enabled"_q
+			|| key == u"glass_dialogs"_q;
+	}) | rpl::on_next([=] {
+		_outer.update();
+		if (_list) {
+			_list->update();
+		}
+		for (const auto &[id, button] : _filters) {
+			if (button) {
+				button->update();
+			}
+		}
+	}, _outer.lifetime());
+
 	_activeFilterId = _session->activeChatsFilterCurrent();
 	_session->activeChatsFilter(
 	) | rpl::filter([=](FilterId id) {
@@ -199,11 +221,13 @@ void FiltersMenu::setup() {
 		const auto i = _filters.find(_activeFilterId);
 		if (i != end(_filters)) {
 			i->second->setActive(false);
+			i->second->update();
 		}
 		_activeFilterId = id;
 		const auto j = _filters.find(_activeFilterId);
 		if (j != end(_filters)) {
 			j->second->setActive(true);
+			j->second->update();
 			scrollToButton(j->second);
 		}
 		_reorder->finishReordering();
@@ -508,64 +532,6 @@ void FiltersMenu::refresh() {
 void FiltersMenu::setupList() {
 	_list = _container->add(object_ptr<TabListLayout>(_container));
 	_list->setAccessibleName(tr::lng_filters_title(tr::now));
-
-	_list->paintRequest(
-	) | rpl::on_next([=](QRect) {
-		if (!Exd::Md3::Enabled() || !Exd::Bool(u"chip_folders_enabled"_q)) {
-			return;
-		}
-		auto p = QPainter(_list);
-		p.setRenderHint(QPainter::Antialiasing, true);
-		const auto chipStyle = Exd::Int(u"chip_folders_style"_q);
-		const auto rawR = Exd::Int(u"chip_folders_radius"_q);
-		const auto radius = float64(style::ConvertScale(std::clamp(rawR > 0 ? rawR : 14, 4, 24)));
-		const auto useMd3 = Exd::Bool(u"chip_folders_md3_colors"_q);
-		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
-		const auto globalGlass = Exd::Md3::CurrentLiquidGlassStyle();
-		const auto inset = style::ConvertScale(5);
-		for (const auto &[id, button] : _filters) {
-			if (!button || !button->isVisible()) {
-				continue;
-			}
-			const auto r = QRectF(button->geometry()).adjusted(inset, inset / 2., -inset, -inset / 2.);
-			if (r.width() <= 4. || r.height() <= 4.) {
-				continue;
-			}
-			const auto active = (id == _activeFilterId);
-			const auto rad = std::min(radius, std::min(r.width(), r.height()) / 2.);
-			if (chipStyle == 2 && globalGlass.enabled) {
-				auto glass = globalGlass;
-				glass.shadow = 0;
-				glass.opacity = active ? std::max(globalGlass.opacity, 48) : std::min(globalGlass.opacity, 28);
-				Exd::Md3::PaintLiquidGlass(p, r, rad, glass);
-			} else if (chipStyle == 1) {
-				auto fill = active
-					? (useMd3 ? tokens.primaryContainer : st::windowBgActive->c)
-					: QColor(0, 0, 0, 0);
-				if (active && !useMd3) {
-					fill.setAlpha(45);
-				}
-				p.setBrush(fill);
-				auto border = active
-					? (useMd3 ? tokens.primary : st::windowBgActive->c)
-					: tokens.outlineVariant;
-				p.setPen(QPen(border, style::ConvertScaleExact(active ? 1.5 : 1.)));
-				p.drawRoundedRect(r, rad, rad);
-			} else {
-				auto fill = active
-					? (useMd3 ? tokens.primaryContainer : st::windowBgActive->c)
-					: tokens.surfaceContainerHigh;
-				if (!active) {
-					fill.setAlpha(95);
-				} else if (!useMd3) {
-					fill.setAlpha(60);
-				}
-				p.setPen(Qt::NoPen);
-				p.setBrush(fill);
-				p.drawRoundedRect(r, rad, rad);
-			}
-		}
-	}, _list->lifetime());
 	_setup = prepareButton(
 		_container,
 		-1,
@@ -729,6 +695,117 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 				paused));
 	}
 	if (id >= 0) {
+		const auto chipOverlay = Ui::CreateChild<Ui::RpWidget>(raw);
+		chipOverlay->setAttribute(Qt::WA_TransparentForMouseEvents);
+		chipOverlay->show();
+		raw->sizeValue(
+		) | rpl::on_next([=](QSize size) {
+			chipOverlay->setGeometry(QRect(QPoint(), size));
+		}, chipOverlay->lifetime());
+		raw->events(
+		) | rpl::filter([](not_null<QEvent*> e) {
+			const auto type = e->type();
+			return type == QEvent::Enter
+				|| type == QEvent::Leave
+				|| type == QEvent::MouseButtonPress
+				|| type == QEvent::MouseButtonRelease;
+		}) | rpl::on_next([=] {
+			chipOverlay->update();
+		}, chipOverlay->lifetime());
+		chipOverlay->paintRequest(
+		) | rpl::on_next([=] {
+			if (!Exd::Md3::Enabled() || !Exd::Bool(u"chip_folders_enabled"_q)) {
+				return;
+			}
+			const auto insetX = float64(style::ConvertScale(5));
+			const auto insetY = float64(style::ConvertScale(3));
+			const auto r = QRectF(chipOverlay->rect()).adjusted(
+				insetX,
+				insetY,
+				-insetX,
+				-insetY);
+			if (r.width() <= 4. || r.height() <= 4.) {
+				return;
+			}
+			auto p = QPainter(chipOverlay);
+			p.setRenderHint(QPainter::Antialiasing, true);
+			const auto chipStyle = Exd::Int(u"chip_folders_style"_q);
+			const auto rawR = Exd::Int(u"chip_folders_radius"_q);
+			const auto radius = float64(style::ConvertScale(
+				std::clamp(rawR > 0 ? rawR : 14, 4, 24)));
+			const auto rad = std::min(radius, std::min(r.width(), r.height()) / 2.);
+			const auto useMd3 = Exd::Bool(u"chip_folders_md3_colors"_q);
+			const auto expressive = Exd::Md3::Expressive();
+			const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+			const auto globalGlass = Exd::Md3::CurrentLiquidGlassStyle();
+			const auto active = (id == _activeFilterId);
+			const auto hovered = raw->isOver();
+			const auto pressed = raw->isDown();
+			const auto accent = useMd3 ? tokens.primary : st::windowBgActive->c;
+
+			if (chipStyle == 2 && globalGlass.enabled) {
+				auto glass = globalGlass;
+				glass.shadow = 0;
+				glass.opacity = active
+					? std::clamp(globalGlass.opacity / 2, 18, 30)
+					: (hovered ? 18 : 12);
+				Exd::Md3::PaintLiquidGlass(p, r, rad, glass);
+				if (active) {
+					const auto penW = style::ConvertScaleExact(1.25);
+					const auto strokeR = r.adjusted(
+						penW / 2., penW / 2., -penW / 2., -penW / 2.);
+					const auto sRad = std::min(
+						rad, std::min(strokeR.width(), strokeR.height()) / 2.);
+					auto border = accent;
+					border.setAlpha(155);
+					p.setBrush(Qt::NoBrush);
+					p.setPen(QPen(border, penW));
+					p.drawRoundedRect(strokeR, sRad, sRad);
+				}
+			} else if (chipStyle == 1) {
+				const auto penW = style::ConvertScaleExact(active ? 1.5 : 1.);
+				const auto strokeR = r.adjusted(
+					penW / 2., penW / 2., -penW / 2., -penW / 2.);
+				const auto sRad = std::min(
+					rad, std::min(strokeR.width(), strokeR.height()) / 2.);
+				auto fill = QColor(0, 0, 0, 0);
+				if (active) {
+					fill = accent;
+					fill.setAlpha(pressed ? 44 : hovered ? 38 : 30);
+				} else if (pressed || hovered) {
+					fill = Exd::Md3::StateLayerColor(
+						tokens.onSurface,
+						pressed ? Exd::Md3::StateLayer::Pressed : Exd::Md3::StateLayer::Hover,
+						expressive);
+				}
+				auto border = active ? accent : tokens.outlineVariant;
+				border.setAlpha(active ? 210 : (hovered ? 180 : 120));
+				p.setBrush(fill);
+				p.setPen(QPen(border, penW));
+				p.drawRoundedRect(strokeR, sRad, sRad);
+			} else {
+				if (active) {
+					auto fill = accent;
+					fill.setAlpha(pressed ? 48 : hovered ? 42 : 34);
+					const auto penW = style::ConvertScaleExact(1.);
+					const auto strokeR = r.adjusted(
+						penW / 2., penW / 2., -penW / 2., -penW / 2.);
+					const auto sRad = std::min(
+						rad, std::min(strokeR.width(), strokeR.height()) / 2.);
+					auto border = accent;
+					border.setAlpha(90);
+					p.setBrush(fill);
+					p.setPen(QPen(border, penW));
+					p.drawRoundedRect(strokeR, sRad, sRad);
+				} else {
+					auto fill = tokens.onSurface;
+					fill.setAlpha(pressed ? 28 : hovered ? 20 : 11);
+					p.setPen(Qt::NoPen);
+					p.setBrush(fill);
+					p.drawRoundedRect(r, rad, rad);
+				}
+			}
+		}, chipOverlay->lifetime());
 		if (locked) {
 			// Surface a locked folder's premium-gated status and what pressing
 			// it does, which the visual lock glyph alone can't convey to a
@@ -740,16 +817,18 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 		}
 		rpl::combine(
 			Data::UnreadStateValue(&_session->session(), id),
-			Data::IncludeMutedCounterFoldersValue()
+			Data::IncludeMutedCounterFoldersValue(),
+			Exd::Config::Instance().boolChanges(u"chip_folders_hide_counter"_q)
 		) | rpl::on_next([=](
 				const Dialogs::UnreadState &state,
-				bool includeMuted) {
+				bool includeMuted,
+				bool hideCounter) {
 			const auto chats = state.chats;
 			const auto chatsMuted = state.chatsMuted;
 			const auto muted = (chatsMuted + state.marksMuted);
 			const auto count = (chats + state.marks)
 				- (includeMuted ? 0 : muted);
-			const auto string = (!count || Exd::Bool(u"chip_folders_hide_counter"_q))
+			const auto string = (!count || hideCounter)
 				? QString()
 				: (count > 999)
 				? "99+"

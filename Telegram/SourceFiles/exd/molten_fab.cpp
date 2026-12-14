@@ -45,6 +45,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPaintEvent>
+#include <QtGui/QLinearGradient>
 #include <QtGui/QRadialGradient>
 #include <QtWidgets/QApplication>
 
@@ -152,6 +153,55 @@ constexpr ActionMeta kAllActions[] = {
 	return result;
 }
 
+[[nodiscard]] bool IsDarkTheme() {
+	return Exd::Md3::RelativeLuminance(st::windowBg->c) < 0.18;
+}
+
+[[nodiscard]] QColor BlendColor(const QColor &a, const QColor &b, float64 t) {
+	const auto k = std::clamp(t, 0.0, 1.0);
+	return QColor::fromRgbF(
+		a.redF() + (b.redF() - a.redF()) * k,
+		a.greenF() + (b.greenF() - a.greenF()) * k,
+		a.blueF() + (b.blueF() - a.blueF()) * k,
+		a.alphaF() + (b.alphaF() - a.alphaF()) * k);
+}
+
+void PaintElevationShadow(
+		QPainter &p,
+		const QPainterPath &path,
+		float64 elevationScale,
+		bool dark) {
+	if (elevationScale <= 0.01) {
+		return;
+	}
+	struct Layer {
+		float64 yOff;
+		float64 spread;
+		float64 alphaLight;
+		float64 alphaDark;
+	};
+	const Layer layers[] = {
+		{ 3.2 * elevationScale, 5.5 * elevationScale, 0.042, 0.11 },
+		{ 1.8 * elevationScale, 2.6 * elevationScale, 0.072, 0.17 },
+		{ 0.6 * elevationScale, 1.2 * elevationScale, 0.040, 0.09 },
+	};
+	p.save();
+	p.setBrush(Qt::NoBrush);
+	for (const auto &layer : layers) {
+		auto shadowColor = QColor(0, 0, 0);
+		shadowColor.setAlphaF(dark ? layer.alphaDark : layer.alphaLight);
+		const auto penW = style::ConvertScaleExact(layer.spread * 2.0);
+		const auto dy = style::ConvertScaleExact(layer.yOff);
+		p.save();
+		p.translate(0.0, dy);
+		p.setPen(QPen(shadowColor, penW, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		p.setBrush(shadowColor);
+		p.drawPath(path);
+		p.restore();
+	}
+	p.restore();
+}
+
 struct FabColors {
 	QColor bg;
 	QColor fg;
@@ -164,7 +214,8 @@ struct FabColors {
 		ColorStyle style,
 		ItemStyle itemStyle,
 		bool md3Enabled,
-		bool useGlassPills = false) {
+		bool useGlassPills = false,
+		bool useGlassFab = false) {
 	FabColors out;
 	if (!md3Enabled) {
 		out.bg = st::windowBgActive->c;
@@ -230,6 +281,17 @@ struct FabColors {
 			glassBackdropEstimate);
 		out.pillIcon = out.pillFg;
 	}
+	if (md3Enabled && useGlassFab) {
+		const auto fabGlassEstimate = BlendColor(
+			st::windowBg->c,
+			out.bg,
+			0.34);
+		if (!Exd::Md3::MeetsWcagAaBody(out.fg, fabGlassEstimate)) {
+			out.fg = Exd::Md3::EnsureWcagAaBody(
+				tokens.onSurface,
+				fabGlassEstimate);
+		}
+	}
 	return out;
 }
 
@@ -289,15 +351,6 @@ struct FabColors {
 	default:
 		return isRu ? u"\u041F\u0440\u0443\u0436\u0438\u043D\u043D\u0430\u044F (MD3 Expressive)"_q : u"Spring (MD3 Expressive)"_q;
 	}
-}
-
-[[nodiscard]] QColor BlendColor(const QColor &a, const QColor &b, float64 t) {
-	const auto k = std::clamp(t, 0.0, 1.0);
-	return QColor::fromRgbF(
-		a.redF() + (b.redF() - a.redF()) * k,
-		a.greenF() + (b.greenF() - a.greenF()) * k,
-		a.blueF() + (b.blueF() - a.blueF()) * k,
-		a.alphaF() + (b.alphaF() - a.alphaF()) * k);
 }
 
 [[nodiscard]] float64 EaseOutCubic(float64 t) {
@@ -461,10 +514,15 @@ void PaintFabButtonSurface(
 		bool rippleActive,
 		const QPointF &rippleOrigin,
 		float64 rippleProgress) {
-	// Zero drop shadow & zero 1px outline in MD3 Expressive mode (Rec 1 spec).
-	// In Liquid Glass mode, let PaintLiquidGlass own the single rim/shadow exclusively
-	// (no extra shadow underneath, no duplicate QLinearGradient rim on top).
+	const auto dark = IsDarkTheme();
 	if (glass && md3Enabled) {
+		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+		auto backing = tokens.surfaceContainerHigh;
+		backing.setAlphaF(dark ? 0.34 : 0.42);
+		p.setPen(Qt::NoPen);
+		p.setBrush(backing);
+		p.drawPath(path);
+
 		auto glassStyle = Exd::Md3::CurrentLiquidGlassStyle();
 		glassStyle.tint = bg;
 		glassStyle.tintAmount = std::max(glassStyle.tintAmount, 38);
@@ -474,10 +532,37 @@ void PaintFabButtonSurface(
 			0.0,
 			std::min(rect.width(), rect.height()) * 0.5);
 		p.save();
-		p.setClipPath(path);
+		p.setClipPath(path, Qt::IntersectClip);
 		Exd::Md3::PaintLiquidGlass(p, rect, radius, glassStyle);
+
+		// Shape-following 45-deg specular rim contour across all 44 shapes (Android FragmentFloatingButton)
+		if (!dark) {
+			auto lightSep = tokens.onSurface;
+			lightSep.setAlphaF(0.14);
+			p.setPen(QPen(lightSep, style::ConvertScaleExact(1.8), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+			p.setBrush(Qt::NoBrush);
+			p.drawPath(path);
+		}
+		QLinearGradient rimGrad(rect.topLeft(), rect.bottomRight());
+		auto rimTop = QColor(255, 255, 255);
+		rimTop.setAlphaF(dark ? 0.34 : 0.52);
+		auto rimMid = QColor(255, 255, 255);
+		rimMid.setAlphaF(dark ? 0.08 : 0.14);
+		auto rimBot = QColor(255, 255, 255);
+		rimBot.setAlphaF(dark ? 0.22 : 0.32);
+		rimGrad.setColorAt(0.0, rimTop);
+		rimGrad.setColorAt(0.48, rimMid);
+		rimGrad.setColorAt(1.0, rimBot);
+		p.setPen(QPen(QBrush(rimGrad), style::ConvertScaleExact(1.5), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		p.setBrush(Qt::NoBrush);
+		p.drawPath(path);
 		p.restore();
 	} else {
+		const auto elevScale = pressed
+			? 0.76
+			: (1.0 + 0.22 * std::clamp(hoverAlpha, 0.0, 1.0));
+		PaintElevationShadow(p, path, elevScale, dark);
+
 		p.setPen(Qt::NoPen);
 		p.setBrush(bg);
 		p.drawPath(path);
@@ -519,10 +604,10 @@ void PaintComposeOrPlusIcon(
 	p.save();
 	const auto center = iconZone.center();
 	const auto side = std::min(iconZone.width(), iconZone.height());
-	// Exact Recording 1 spec: 14x14px crisp 2px stroke inside 56x56 zone
+	// Crisp 16px span with 2px stroke inside 56x56 FAB zone (MD3 Expressive)
 	const auto iconSize = std::max(
-		float64(style::ConvertScale(14)),
-		side * 0.25);
+		float64(style::ConvertScale(16)),
+		side * 0.285);
 	const auto strokeW = std::max(
 		float64(style::ConvertScale(2)),
 		side * 0.036);
@@ -1338,10 +1423,10 @@ void Widget::relayout() {
 	}
 	const auto showPills = SpeedDialEnabled() && anyPillVisible;
 
-	// Exact Rec 1 pill geometry: 48px height, 8px vertical gaps, 8px above Close FAB
+	// MD3 Expressive pill geometry: 48px height, 8px vertical gaps, 12px above Close FAB
 	auto pillH = style::ConvertScale(48);
 	auto pillGap = style::ConvertScale(8);
-	auto pillBottomGap = style::ConvertScale(8);
+	auto pillBottomGap = style::ConvertScale(12);
 	const auto leadPad = style::ConvertScale(18);
 	const auto iconBox = style::ConvertScale(20);
 	const auto iconGap = style::ConvertScale(12);
@@ -1361,6 +1446,7 @@ void Widget::relayout() {
 			// Try slightly tighter vertical spacing before capping count
 			pillH = style::ConvertScale(40);
 			pillGap = style::ConvertScale(6);
+			pillBottomGap = style::ConvertScale(8);
 			needed = visibleCount * pillH + (visibleCount - 1) * pillGap;
 		}
 		while (visibleCount > 0 && (visibleCount * pillH + (visibleCount - 1) * pillGap) > availAboveFab) {
@@ -1398,27 +1484,33 @@ void Widget::relayout() {
 		: 0;
 	const auto topSlideAllowance = (visibleCount > 0) ? style::ConvertScale(12) : 0;
 
-	const auto totalW = maxContentW;
-	const auto totalH = btnSize + pillsStackH + topSlideAllowance;
+	const auto shadowPadX = style::ConvertScale(8);
+	const auto shadowPadTop = style::ConvertScale(6);
+	const auto shadowPadBottom = style::ConvertScale(10);
 
-	// Right edge pinned identically across ALL states (when right-aligned)
-	const auto x = alignLeft
+	const auto contentW = maxContentW;
+	const auto contentH = btnSize + pillsStackH + topSlideAllowance;
+	const auto totalW = contentW + shadowPadX * 2;
+	const auto totalH = contentH + shadowPadTop + shadowPadBottom;
+
+	// Visual edges pinned identically across ALL states; outer padding keeps elevation shadows unclipped
+	const auto x = (alignLeft
 		? (_hostBounds.left() + margin)
-		: (_hostBounds.right() + 1 - rightInset - totalW);
-	const auto y = _hostBounds.bottom() + 1 - margin - totalH;
+		: (_hostBounds.right() + 1 - rightInset - contentW)) - shadowPadX;
+	const auto y = (_hostBounds.bottom() + 1 - margin - contentH) - shadowPadTop;
 
 	if (geometry() != QRect(x, y, totalW, totalH)) {
 		setGeometry(x, y, totalW, totalH);
 	}
 
-	const auto fabX = alignLeft ? 0 : (totalW - curFabW);
-	const auto fabY = totalH - btnSize;
+	const auto fabX = alignLeft ? shadowPadX : (shadowPadX + contentW - curFabW);
+	const auto fabY = shadowPadTop + contentH - btnSize;
 	_fabRect = QRect(fabX, fabY, curFabW, btnSize);
 
 	for (int i = 0; i < int(_actions.size()); ++i) {
 		if (i < visibleCount) {
 			const auto w = pillWidths[i];
-			const auto px = alignLeft ? 0 : (totalW - w);
+			const auto px = alignLeft ? shadowPadX : (shadowPadX + contentW - w);
 			const auto py = fabY - pillBottomGap - (i + 1) * pillH - i * pillGap;
 			_actions[i].rect = QRect(px, py, w, pillH);
 		} else {
@@ -1459,8 +1551,8 @@ void Widget::paintActionIcon(
 
 	const auto &icon = item.icon.isEmpty() ? item.key : item.icon;
 	if (icon == u"chat"_q) {
-		p.drawRoundedRect(QRectF(cx - s, cy - s * 0.85, s * 2.0, s * 1.45), 3.0, 3.0);
-		p.drawLine(QPointF(cx - s * 0.45, cy + s * 0.6), QPointF(cx - s * 0.75, cy + s * 1.0));
+		p.drawRoundedRect(QRectF(cx - s, cy - s * 0.78, s * 2.0, s * 1.38), s * 0.35, s * 0.35);
+		p.drawLine(QPointF(cx - s * 0.42, cy + s * 0.60), QPointF(cx - s * 0.72, cy + s * 0.92));
 	} else if (icon == u"group"_q) {
 		p.drawEllipse(QPointF(cx - s * 0.35, cy - s * 0.35), s * 0.36, s * 0.36);
 		p.drawEllipse(QPointF(cx + s * 0.42, cy - s * 0.25), s * 0.28, s * 0.28);
@@ -1468,12 +1560,12 @@ void Widget::paintActionIcon(
 		p.drawArc(QRectF(cx - s * 0.05, cy + s * 0.25, s * 0.95, s * 0.8), 0, 180 * 16);
 	} else if (icon == u"channel"_q) {
 		QPainterPath mega;
-		mega.moveTo(cx - s * 0.85, cy - s * 0.25);
-		mega.lineTo(cx - s * 0.25, cy - s * 0.25);
-		mega.lineTo(cx + s * 0.7, cy - s * 0.75);
-		mega.lineTo(cx + s * 0.7, cy + s * 0.65);
-		mega.lineTo(cx - s * 0.25, cy + s * 0.15);
-		mega.lineTo(cx - s * 0.85, cy + s * 0.15);
+		mega.moveTo(cx - s * 0.85, cy - s * 0.22);
+		mega.lineTo(cx - s * 0.25, cy - s * 0.22);
+		mega.lineTo(cx + s * 0.72, cy - s * 0.70);
+		mega.lineTo(cx + s * 0.72, cy + s * 0.70);
+		mega.lineTo(cx - s * 0.25, cy + s * 0.22);
+		mega.lineTo(cx - s * 0.85, cy + s * 0.22);
 		mega.closeSubpath();
 		p.drawPath(mega);
 	} else if (icon == u"saved"_q || icon == u"bookmark"_q) {
@@ -1504,13 +1596,14 @@ void Widget::paintActionIcon(
 	} else if (icon == u"qr"_q) {
 		// Clean 3-finder QR glyph
 		const auto box = s * 0.65;
-		p.drawRect(QRectF(cx - s * 0.9, cy - s * 0.9, box, box));
-		p.drawRect(QRectF(cx + s * 0.25, cy - s * 0.9, box, box));
-		p.drawRect(QRectF(cx - s * 0.9, cy + s * 0.25, box, box));
+		const auto qrRad = s * 0.14;
+		p.drawRoundedRect(QRectF(cx - s * 0.9, cy - s * 0.9, box, box), qrRad, qrRad);
+		p.drawRoundedRect(QRectF(cx + s * 0.25, cy - s * 0.9, box, box), qrRad, qrRad);
+		p.drawRoundedRect(QRectF(cx - s * 0.9, cy + s * 0.25, box, box), qrRad, qrRad);
 		p.setPen(Qt::NoPen);
 		p.setBrush(color);
-		p.drawRect(QRectF(cx + s * 0.25, cy + s * 0.25, s * 0.32, s * 0.32));
-		p.drawRect(QRectF(cx + s * 0.62, cy + s * 0.62, s * 0.32, s * 0.32));
+		p.drawRoundedRect(QRectF(cx + s * 0.25, cy + s * 0.25, s * 0.32, s * 0.32), qrRad * 0.5, qrRad * 0.5);
+		p.drawRoundedRect(QRectF(cx + s * 0.62, cy + s * 0.62, s * 0.32, s * 0.32), qrRad * 0.5, qrRad * 0.5);
 	} else if (icon == u"link"_q) {
 		p.drawRoundedRect(QRectF(cx - s * 0.9, cy - s * 0.35, s * 1.05, s * 0.7), s * 0.35, s * 0.35);
 		p.drawRoundedRect(QRectF(cx - s * 0.15, cy - s * 0.35, s * 1.05, s * 0.7), s * 0.35, s * 0.35);
@@ -1529,8 +1622,15 @@ void Widget::paintActionIcon(
 		star.closeSubpath();
 		p.drawPath(star);
 	} else {
-		p.drawEllipse(QPointF(cx, cy), s * 0.35, s * 0.35);
-		p.drawEllipse(QPointF(cx, cy), s * 0.78, s * 0.78);
+		// Gear icon for Settings
+		p.drawEllipse(QPointF(cx, cy), s * 0.30, s * 0.30);
+		p.drawEllipse(QPointF(cx, cy), s * 0.64, s * 0.64);
+		for (int i = 0; i < 6; ++i) {
+			const auto ang = i * (kPi / 3.0);
+			p.drawLine(
+				QPointF(cx + std::cos(ang) * s * 0.68, cy + std::sin(ang) * s * 0.68),
+				QPointF(cx + std::cos(ang) * s * 0.94, cy + std::sin(ang) * s * 0.94));
+		}
 	}
 	p.restore();
 }
@@ -1553,10 +1653,11 @@ void Widget::paintEvent(QPaintEvent *e) {
 	const auto alignLeft = (CurrentAlignment() == Alignment::Left);
 	const auto btnSize = ButtonPixelSize(CurrentSize());
 
+	const auto dark = IsDarkTheme();
 	const auto useGlassPills = md3Enabled && (glass || itemStyle == ItemStyle::GlassOutline);
 	const auto morphT = SpeedDialEnabled() ? std::clamp(_morphProgress, 0.0, 1.0) : 0.0;
-	const auto idleColors = ResolveFabColors(CurrentColorStyle(), itemStyle, md3Enabled, useGlassPills);
-	const auto activeColors = ResolveFabColors(CurrentActiveColorStyle(), itemStyle, md3Enabled, useGlassPills);
+	const auto idleColors = ResolveFabColors(CurrentColorStyle(), itemStyle, md3Enabled, useGlassPills, glass);
+	const auto activeColors = ResolveFabColors(CurrentActiveColorStyle(), itemStyle, md3Enabled, useGlassPills, glass);
 
 	auto fabBg = idleColors.bg;
 	auto fabFg = idleColors.fg;
@@ -1584,9 +1685,13 @@ void Widget::paintEvent(QPaintEvent *e) {
 			if (rawProg <= 0.005) {
 				continue;
 			}
+			const auto isHovered = (_hoveredAction == i);
+			const auto isFocused = (_focusedAction == i);
+			const auto isPressed = (_pressedAction == i);
 			const auto opacity = std::clamp(rawProg, 0.0, 1.0);
 			const auto slideOffset = (1.0 - opacity) * slideMax;
-			const auto scale = 0.94 + 0.06 * std::clamp(rawProg, 0.0, 1.02);
+			const auto scale = (0.94 + 0.06 * std::clamp(rawProg, 0.0, 1.02))
+				* (isPressed ? 0.97 : 1.0);
 
 			const auto baseRect = QRectF(action.rect).translated(0., slideOffset);
 			const auto radius = (itemStyle == ItemStyle::Card && md3Enabled)
@@ -1629,20 +1734,39 @@ void Widget::paintEvent(QPaintEvent *e) {
 				p.drawPath(pillPath);
 				p.restore();
 			} else {
+				const auto pillElev = isPressed ? 0.52 : (isHovered ? 0.90 : 0.70);
+				PaintElevationShadow(p, pillPath, pillElev, dark);
 				p.setPen(Qt::NoPen);
 				p.setBrush(idleColors.pillBg);
 				p.drawPath(pillPath);
+				if (md3Enabled && (itemStyle == ItemStyle::Card || CurrentColorStyle() == ColorStyle::SurfaceHigh)) {
+					p.save();
+					p.setClipPath(pillPath, Qt::IntersectClip);
+					auto hairline = Exd::Md3::CurrentSurfaceTokens().outlineVariant;
+					hairline.setAlphaF(dark ? 0.30 : 0.42);
+					p.setPen(QPen(hairline, style::ConvertScaleExact(1.5)));
+					p.setBrush(Qt::NoBrush);
+					p.drawPath(pillPath);
+					p.restore();
+				}
 			}
 
-			const auto isHovered = (_hoveredAction == i);
-			const auto isFocused = (_focusedAction == i);
-			const auto isPressed = (_pressedAction == i);
 			if (isPressed || isHovered || isFocused) {
 				auto state = idleColors.pillFg;
 				state.setAlphaF(isPressed ? 0.12 : (isFocused ? 0.10 : 0.08));
 				p.setPen(Qt::NoPen);
 				p.setBrush(state);
 				p.drawPath(pillPath);
+			}
+			if (isFocused) {
+				p.save();
+				p.setClipPath(pillPath, Qt::IntersectClip);
+				auto focusRing = idleColors.pillFg;
+				focusRing.setAlphaF(0.40);
+				p.setPen(QPen(focusRing, style::ConvertScaleExact(2.0)));
+				p.setBrush(Qt::NoBrush);
+				p.drawPath(pillPath);
+				p.restore();
 			}
 
 			if (_rippleActive && !_rippleOnFab && _rippleActionIdx == i) {
@@ -1704,6 +1828,14 @@ void Widget::paintEvent(QPaintEvent *e) {
 		? fabRectF.bottomLeft()
 		: fabRectF.bottomRight()) + _rippleOrigin;
 
+	p.save();
+	if (_fabPressed) {
+		const auto fabCenter = fabRectF.center();
+		p.translate(fabCenter);
+		p.scale(0.96, 0.96);
+		p.translate(-fabCenter);
+	}
+
 	PaintFabButtonSurface(
 		p,
 		fabRectF,
@@ -1754,6 +1886,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 		? QRectF(fabRectF.left(), fabRectF.top(), btnSize, btnSize)
 		: QRectF(fabRectF.right() - btnSize, fabRectF.top(), btnSize, btnSize);
 	paintMainIcon(p, iconZone, fabFg, morphT);
+	p.restore();
 }
 
 void Widget::mouseMoveEvent(QMouseEvent *e) {
@@ -1996,10 +2129,13 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			if (!enabled) {
 				p.setOpacity(0.32);
 			}
+			const auto glassOn = GlassEnabled();
 			const auto colors = ResolveFabColors(
 				expanded ? CurrentActiveColorStyle() : CurrentColorStyle(),
 				CurrentItemStyle(),
-				md3Enabled);
+				md3Enabled,
+				false,
+				glassOn);
 			const auto fabPath = BuildMorphFabPath(
 				btnRect,
 				CurrentShapeId(),

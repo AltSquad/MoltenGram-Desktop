@@ -458,14 +458,25 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 		const auto content = box->verticalLayout();
 		const auto weakController = base::make_weak(controller);
 
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu ? u"\u0420\u0435\u0437\u0435\u0440\u0432\u043D\u043E\u0435 \u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u0435"_q : u"Encrypted Backup & Import"_q,
-			isRu ? u"\u041A\u043E\u043D\u0442\u0435\u0439\u043D\u0435\u0440 AES-256-GCM \u0438 \u0438\u043C\u043F\u043E\u0440\u0442 \u0432\u043D\u0435\u0448\u043D\u0438\u0445 \u0434\u0430\u043D\u043D\u044B\u0445"_q : u"AES-256-GCM container & external data migration"_q,
-			&st::exdIconOther,
-			u"AES-256"_q);
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				rpl::single(isRu
+					? u"\u042D\u043A\u0441\u043F\u043E\u0440\u0442 \u0438 \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043A \u0432 \u043A\u043E\u043D\u0442\u0435\u0439\u043D\u0435\u0440\u0435 AES-256-GCM, \u0430 \u0442\u0430\u043A\u0436\u0435 \u043C\u0438\u0433\u0440\u0430\u0446\u0438\u044F \u0432\u043D\u0435\u0448\u043D\u0438\u0445 \u0434\u0430\u043D\u043D\u044B\u0445."_q
+					: u"Export and restore settings in an optional AES-256-GCM container, or migrate external backups."_q),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(2),
+				style::ConvertScale(18),
+				style::ConvertScale(6)));
 
-		const auto passCard = Exd::Md3::AddCard(content, 6);
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu
+				? u"\u0428\u0438\u0444\u0440\u043E\u0432\u0430\u043D\u0438\u0435 (\u043D\u0435\u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E)"_q
+				: u"Encryption (Optional)"_q);
+		const auto passCard = Exd::Md3::AddCard(content, 8);
 		const auto passField = passCard->add(
 			object_ptr<Ui::InputField>(
 				passCard,
@@ -473,9 +484,17 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 				rpl::single(isRu
 					? u"\u041F\u0430\u0440\u043E\u043B\u044C \u0448\u0438\u0444\u0440\u043E\u0432\u0430\u043D\u0438\u044F AES-256 (\u043D\u0435\u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E)"_q
 					: u"AES-256 encryption password (optional)"_q)),
-			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(6)));
+			style::margins(
+				style::ConvertScale(16),
+				style::ConvertScale(4),
+				style::ConvertScale(16),
+				style::ConvertScale(8)));
 
-		Exd::Md3::AddSectionLabel(content, u"MoltenBackup"_q);
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu
+				? u"\u0420\u0435\u0437\u0435\u0440\u0432\u043D\u0430\u044F \u043A\u043E\u043F\u0438\u044F MoltenGram"_q
+				: u"MoltenGram Backup"_q);
 		const auto backupCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardRow(
 			backupCard,
@@ -501,7 +520,7 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 						: res.error);
 				}
 			},
-			u"Export"_q);
+			isRu ? u"\u042D\u043A\u0441\u043F\u043E\u0440\u0442"_q : u"Export"_q);
 
 		Exd::Md3::AddCardRow(
 			backupCard,
@@ -524,7 +543,7 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 						: res.error);
 				}
 			},
-			u"Restore"_q);
+			isRu ? u"\u0418\u043C\u043F\u043E\u0440\u0442"_q : u"Restore"_q);
 
 		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041C\u0438\u0433\u0440\u0430\u0446\u0438\u044F"_q : u"Migration"_q);
 		const auto migCard = Exd::Md3::AddCard(content);

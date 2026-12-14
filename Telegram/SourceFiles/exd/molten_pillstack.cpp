@@ -128,6 +128,48 @@ const auto kRamModeKey = u"pillstack_ram_mode"_q;
 		1.0);
 }
 
+[[nodiscard]] int PillBarHeight() { return style::ConvertScale(34); }
+[[nodiscard]] int PillHeight() { return style::ConvertScale(26); }
+[[nodiscard]] int PillGap() { return style::ConvertScale(6); }
+[[nodiscard]] int PillBarMarginX() { return style::ConvertScale(8); }
+[[nodiscard]] int PillPadLeft() { return style::ConvertScale(9); }
+[[nodiscard]] int PillPadRight() { return style::ConvertScale(10); }
+[[nodiscard]] int PillIconSize() { return style::ConvertScale(14); }
+[[nodiscard]] int PillIconTextGap() { return style::ConvertScale(5); }
+
+void PaintPillElevationShadow(
+		QPainter &p,
+		const QPainterPath &path,
+		bool hovered,
+		bool pressed,
+		bool dark) {
+	const auto scale = pressed ? 0.50 : (hovered ? 1.25 : 0.85);
+	struct Layer {
+		float64 yOff;
+		float64 spread;
+		float64 alphaLight;
+		float64 alphaDark;
+	};
+	const Layer layers[] = {
+		{ 1.8 * scale, 2.2 * scale, 0.040, 0.11 },
+		{ 0.8 * scale, 1.0 * scale, 0.065, 0.16 },
+	};
+	p.save();
+	for (const auto &layer : layers) {
+		auto sc = QColor(0, 0, 0);
+		sc.setAlphaF(dark ? layer.alphaDark : layer.alphaLight);
+		const auto dy = style::ConvertScaleExact(layer.yOff);
+		const auto penW = style::ConvertScaleExact(layer.spread * 2.0);
+		p.save();
+		p.translate(0.0, dy);
+		p.setPen(QPen(sc, penW, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		p.setBrush(sc);
+		p.drawPath(path);
+		p.restore();
+	}
+	p.restore();
+}
+
 
 struct CpuState {
 	double percent = -1.0;
@@ -639,189 +681,189 @@ void PaintPillIcon(QPainter &p, PillType type, const QRect &r, const QColor &fg)
 	p.save();
 	p.setRenderHint(QPainter::Antialiasing, true);
 
-	const auto cx = r.center().x();
-	const auto cy = r.center().y();
+	const auto rf = QRectF(r);
+	const auto center = rf.center();
+	const auto s = std::max(0.5, std::min(rf.width(), rf.height()) / 14.0);
+
+	const auto isCoinBadge = (type == PillType::Rates
+		|| type == PillType::Btc
+		|| type == PillType::Eth
+		|| type == PillType::Usd
+		|| type == PillType::Eur
+		|| type == PillType::Gold);
+	if (isCoinBadge) {
+		const auto sym = (type == PillType::Btc)
+			? u"B"_q
+			: (type == PillType::Eth)
+			? u"E"_q
+			: (type == PillType::Usd || type == PillType::Rates)
+			? u"$"_q
+			: (type == PillType::Gold)
+			? u"Au"_q
+			: u"\u20AC"_q;
+		const auto rad = 5.0 * s;
+		p.setPen(QPen(fg, 1.25 * s, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		p.setBrush(QColor(fg.red(), fg.green(), fg.blue(), 42));
+		p.drawEllipse(center, rad, rad);
+		auto badgeFont = st::semiboldFont->f;
+		badgeFont.setPixelSize(std::max(6, int(std::round((type == PillType::Gold ? 6.5 : 8.2) * s))));
+		p.setFont(badgeFont);
+		p.setPen(fg);
+		p.drawText(
+			QRectF(center.x() - rad, center.y() - rad, rad * 2.0, rad * 2.0),
+			Qt::AlignCenter,
+			sym);
+		p.restore();
+		return;
+	}
+
+	p.translate(center);
+	p.scale(s, s);
 
 	switch (type) {
 	case PillType::DcPing: {
 		p.setPen(Qt::NoPen);
 		p.setBrush(fg);
-		p.drawEllipse(QPointF(cx, cy + 2), 1.6, 1.6);
+		p.drawEllipse(QPointF(0.0, 2.8), 1.5, 1.5);
 
 		p.setBrush(Qt::NoBrush);
-		p.setPen(QPen(fg, 1.3));
-		p.drawArc(QRectF(cx - 4, cy - 2, 8, 8), 45 * 16, 90 * 16);
-		p.drawArc(QRectF(cx - 7, cy - 5, 14, 14), 45 * 16, 90 * 16);
+		p.setPen(QPen(fg, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		p.drawArc(QRectF(-3.6, -1.2, 7.2, 7.2), 45 * 16, 90 * 16);
+		p.drawArc(QRectF(-6.2, -3.8, 12.4, 12.4), 45 * 16, 90 * 16);
 		break;
 	}
 	case PillType::NetSpeed: {
 		p.setPen(QPen(fg, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-		p.drawLine(cx, cy - 4, cx, cy + 3);
-		p.drawLine(cx - 3, cy, cx, cy + 3);
-		p.drawLine(cx + 3, cy, cx, cy + 3);
-		p.drawLine(cx - 4, cy + 5, cx + 4, cy + 5);
+		p.drawLine(QPointF(0.0, -4.5), QPointF(0.0, 2.5));
+		p.drawLine(QPointF(-2.8, -0.3), QPointF(0.0, 2.5));
+		p.drawLine(QPointF(2.8, -0.3), QPointF(0.0, 2.5));
+		p.drawLine(QPointF(-3.8, 4.6), QPointF(3.8, 4.6));
 		break;
 	}
 	case PillType::Ram: {
-		p.setPen(QPen(fg, 1.2));
+		p.setPen(QPen(fg, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 		p.setBrush(Qt::NoBrush);
-		p.drawRoundedRect(QRectF(cx - 4, cy - 4, 8, 8), 1.5, 1.5);
-		p.drawLine(cx - 2, cy - 6, cx - 2, cy - 4);
-		p.drawLine(cx + 2, cy - 6, cx + 2, cy - 4);
-		p.drawLine(cx - 2, cy + 4, cx - 2, cy + 6);
-		p.drawLine(cx + 2, cy + 4, cx + 2, cy + 6);
-		p.drawLine(cx - 6, cy - 2, cx - 4, cy - 2);
-		p.drawLine(cx - 6, cy + 2, cx - 4, cy + 2);
-		p.drawLine(cx + 4, cy - 2, cx + 6, cy - 2);
-		p.drawLine(cx + 4, cy + 2, cx + 6, cy + 2);
+		p.drawRoundedRect(QRectF(-3.8, -3.8, 7.6, 7.6), 1.5, 1.5);
+		p.drawLine(QPointF(-1.8, -5.6), QPointF(-1.8, -3.8));
+		p.drawLine(QPointF(1.8, -5.6), QPointF(1.8, -3.8));
+		p.drawLine(QPointF(-1.8, 3.8), QPointF(-1.8, 5.6));
+		p.drawLine(QPointF(1.8, 3.8), QPointF(1.8, 5.6));
+		p.drawLine(QPointF(-5.6, -1.8), QPointF(-3.8, -1.8));
+		p.drawLine(QPointF(-5.6, 1.8), QPointF(-3.8, 1.8));
+		p.drawLine(QPointF(3.8, -1.8), QPointF(5.6, -1.8));
+		p.drawLine(QPointF(3.8, 1.8), QPointF(5.6, 1.8));
 		break;
 	}
 	case PillType::Ghost: {
 		QPainterPath gp;
-		gp.moveTo(cx - 4, cy + 4);
-		gp.lineTo(cx - 4, cy);
-		gp.arcTo(QRectF(cx - 4, cy - 5, 8, 8), 180, -180);
-		gp.lineTo(cx + 4, cy + 4);
-		gp.lineTo(cx + 2, cy + 2.5);
-		gp.lineTo(cx, cy + 4);
-		gp.lineTo(cx - 2, cy + 2.5);
+		gp.moveTo(-4.0, 4.2);
+		gp.lineTo(-4.0, -0.2);
+		gp.arcTo(QRectF(-4.0, -4.8, 8.0, 8.0), 180, -180);
+		gp.lineTo(4.0, 4.2);
+		gp.lineTo(2.0, 2.6);
+		gp.lineTo(0.0, 4.2);
+		gp.lineTo(-2.0, 2.6);
 		gp.closeSubpath();
-		p.setPen(QPen(fg, 1.1));
+		p.setPen(QPen(fg, 1.15, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 		p.setBrush(QColor(fg.red(), fg.green(), fg.blue(), 60));
 		p.drawPath(gp);
 		p.setPen(Qt::NoPen);
 		p.setBrush(fg);
-		p.drawEllipse(QPointF(cx - 1.5, cy - 1), 0.9, 0.9);
-		p.drawEllipse(QPointF(cx + 1.5, cy - 1), 0.9, 0.9);
+		p.drawEllipse(QPointF(-1.5, -0.8), 0.9, 0.9);
+		p.drawEllipse(QPointF(1.5, -0.8), 0.9, 0.9);
 		break;
 	}
 	case PillType::Proxy: {
 		QPainterPath sp;
-		sp.moveTo(cx - 4.5, cy - 4.5);
-		sp.lineTo(cx + 4.5, cy - 4.5);
-		sp.lineTo(cx + 4.5, cy - 1.0);
-		sp.quadTo(cx + 4.0, cy + 4.0, cx, cy + 5.5);
-		sp.quadTo(cx - 4.0, cy + 4.0, cx - 4.5, cy - 1.0);
+		sp.moveTo(-4.4, -4.6);
+		sp.lineTo(4.4, -4.6);
+		sp.lineTo(4.4, -1.0);
+		sp.quadTo(3.9, 3.8, 0.0, 5.2);
+		sp.quadTo(-3.9, 3.8, -4.4, -1.0);
 		sp.closeSubpath();
-		p.setPen(QPen(fg, 1.2));
+		p.setPen(QPen(fg, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 		p.setBrush(QColor(fg.red(), fg.green(), fg.blue(), 50));
 		p.drawPath(sp);
-		p.setPen(QPen(fg, 1.2, Qt::SolidLine, Qt::RoundCap));
-		p.drawLine(cx - 2, cy, cx - 0.5, cy + 1.8);
-		p.drawLine(cx - 0.5, cy + 1.8, cx + 2.2, cy - 1.5);
+		p.setPen(QPen(fg, 1.25, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		p.drawLine(QPointF(-1.9, -0.2), QPointF(-0.4, 1.5));
+		p.drawLine(QPointF(-0.4, 1.5), QPointF(2.1, -1.6));
 		break;
 	}
 	case PillType::Weather: {
 		const auto code = GetWeatherState().weatherCode;
 		p.setPen(QPen(fg, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 		if (code == 45 || code == 48) {
-			// Fog bars
-			p.drawLine(QPointF(cx - 4.5, cy - 2.5), QPointF(cx + 4.5, cy - 2.5));
-			p.drawLine(QPointF(cx - 3.5, cy), QPointF(cx + 4.5, cy));
-			p.drawLine(QPointF(cx - 4.5, cy + 2.5), QPointF(cx + 3.0, cy + 2.5));
+			p.drawLine(QPointF(-4.5, -2.5), QPointF(4.5, -2.5));
+			p.drawLine(QPointF(-3.5, 0.0), QPointF(4.5, 0.0));
+			p.drawLine(QPointF(-4.5, 2.5), QPointF(3.0, 2.5));
 		} else if ((code > 0 && code <= 3) || (code >= 51 && code <= 86) || code >= 95) {
-			// Cloud outline + optional precipitation
 			QPainterPath cloud;
-			cloud.addRoundedRect(QRectF(cx - 4.8, cy - 2.6, 9.6, 4.6), 2.3, 2.3);
-			cloud.addEllipse(QPointF(cx - 1.2, cy - 2.4), 2.4, 2.4);
+			cloud.addRoundedRect(QRectF(-4.8, -2.6, 9.6, 4.6), 2.3, 2.3);
+			cloud.addEllipse(QPointF(-1.2, -2.4), 2.4, 2.4);
 			p.setBrush(QColor(fg.red(), fg.green(), fg.blue(), 48));
 			p.drawPath(cloud);
 			if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
-				p.drawLine(QPointF(cx - 2.2, cy + 2.6), QPointF(cx - 2.8, cy + 4.6));
-				p.drawLine(QPointF(cx + 0.5, cy + 2.6), QPointF(cx - 0.1, cy + 4.6));
-				p.drawLine(QPointF(cx + 3.0, cy + 2.6), QPointF(cx + 2.4, cy + 4.6));
+				p.drawLine(QPointF(-2.2, 2.6), QPointF(-2.8, 4.6));
+				p.drawLine(QPointF(0.5, 2.6), QPointF(-0.1, 4.6));
+				p.drawLine(QPointF(3.0, 2.6), QPointF(2.4, 4.6));
 			} else if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) {
 				p.setPen(Qt::NoPen);
 				p.setBrush(fg);
-				p.drawEllipse(QPointF(cx - 2.5, cy + 3.8), 0.9, 0.9);
-				p.drawEllipse(QPointF(cx, cy + 4.2), 0.9, 0.9);
-				p.drawEllipse(QPointF(cx + 2.5, cy + 3.8), 0.9, 0.9);
+				p.drawEllipse(QPointF(-2.5, 3.8), 0.9, 0.9);
+				p.drawEllipse(QPointF(0.0, 4.2), 0.9, 0.9);
+				p.drawEllipse(QPointF(2.5, 3.8), 0.9, 0.9);
 			} else if (code >= 95) {
-				p.drawLine(QPointF(cx + 0.5, cy + 1.8), QPointF(cx - 1.2, cy + 3.8));
-				p.drawLine(QPointF(cx - 1.2, cy + 3.8), QPointF(cx + 0.8, cy + 3.8));
-				p.drawLine(QPointF(cx + 0.8, cy + 3.8), QPointF(cx - 0.6, cy + 5.6));
+				p.drawLine(QPointF(0.5, 1.8), QPointF(-1.2, 3.8));
+				p.drawLine(QPointF(-1.2, 3.8), QPointF(0.8, 3.8));
+				p.drawLine(QPointF(0.8, 3.8), QPointF(-0.6, 5.6));
 			}
 		} else {
-			// Sun
 			p.setBrush(QColor(fg.red(), fg.green(), fg.blue(), 64));
-			p.drawEllipse(QPointF(cx, cy), 3.0, 3.0);
+			p.drawEllipse(QPointF(0.0, 0.0), 3.0, 3.0);
 			for (int i = 0; i < 8; ++i) {
 				const double angle = i * (kPi / 4.0);
 				const double r1 = 4.1;
 				const double r2 = 5.6;
 				p.drawLine(
-					QPointF(cx + std::cos(angle) * r1, cy + std::sin(angle) * r1),
-					QPointF(cx + std::cos(angle) * r2, cy + std::sin(angle) * r2));
+					QPointF(std::cos(angle) * r1, std::sin(angle) * r1),
+					QPointF(std::cos(angle) * r2, std::sin(angle) * r2));
 			}
 		}
 		break;
 	}
-	case PillType::Rates: {
-		p.setPen(QPen(fg, 1.2));
-		p.setBrush(QColor(fg.red(), fg.green(), fg.blue(), 42));
-		p.drawEllipse(QPointF(cx, cy), 4.8, 4.8);
-		auto badgeFont = st::semiboldFont->f;
-		badgeFont.setPixelSize(std::max(7, style::ConvertScale(8)));
-		p.setFont(badgeFont);
-		p.setPen(fg);
-		p.drawText(QRectF(cx - 4.5, cy - 4.5, 9.0, 9.0), Qt::AlignCenter, u"$"_q);
-		break;
-	}
 	case PillType::Cpu: {
-		p.setPen(QPen(fg, 1.2));
+		p.setPen(QPen(fg, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 		p.setBrush(Qt::NoBrush);
-		p.drawRoundedRect(QRectF(cx - 3.5, cy - 3.5, 7.0, 7.0), 1.4, 1.4);
+		p.drawRoundedRect(QRectF(-3.5, -3.5, 7.0, 7.0), 1.4, 1.4);
 		p.setBrush(fg);
-		p.drawRect(QRectF(cx - 1.3, cy - 1.3, 2.6, 2.6));
+		p.drawRect(QRectF(-1.3, -1.3, 2.6, 2.6));
 		for (int i = -1; i <= 1; i += 2) {
-			p.drawLine(QPointF(cx + i * 2.0, cy - 5.2), QPointF(cx + i * 2.0, cy - 3.5));
-			p.drawLine(QPointF(cx + i * 2.0, cy + 3.5), QPointF(cx + i * 2.0, cy + 5.2));
-			p.drawLine(QPointF(cx - 5.2, cy + i * 2.0), QPointF(cx - 3.5, cy + i * 2.0));
-			p.drawLine(QPointF(cx + 3.5, cy + i * 2.0), QPointF(cx + 5.2, cy + i * 2.0));
+			p.drawLine(QPointF(i * 2.0, -5.2), QPointF(i * 2.0, -3.5));
+			p.drawLine(QPointF(i * 2.0, 3.5), QPointF(i * 2.0, 5.2));
+			p.drawLine(QPointF(-5.2, i * 2.0), QPointF(-3.5, i * 2.0));
+			p.drawLine(QPointF(3.5, i * 2.0), QPointF(5.2, i * 2.0));
 		}
 		break;
 	}
 	case PillType::Custom: {
-		p.setPen(QPen(fg, 1.3));
+		p.setPen(QPen(fg, 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 		p.setBrush(Qt::NoBrush);
-		p.drawEllipse(QPointF(cx, cy), 4.4, 4.4);
+		p.drawEllipse(QPointF(0.0, 0.0), 4.4, 4.4);
 		p.setBrush(fg);
-		p.drawEllipse(QPointF(cx, cy), 1.6, 1.6);
+		p.drawEllipse(QPointF(0.0, 0.0), 1.6, 1.6);
 		break;
 	}
 	case PillType::Cache: {
-		p.setPen(QPen(fg, 1.2));
+		p.setPen(QPen(fg, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 		p.setBrush(Qt::NoBrush);
-		p.drawEllipse(QPointF(cx, cy - 3.0), 4.2, 1.7);
-		p.drawLine(QPointF(cx - 4.2, cy - 3.0), QPointF(cx - 4.2, cy + 3.0));
-		p.drawLine(QPointF(cx + 4.2, cy - 3.0), QPointF(cx + 4.2, cy + 3.0));
-		p.drawArc(QRectF(cx - 4.2, cy + 1.3, 8.4, 3.4), 180 * 16, 180 * 16);
+		p.drawEllipse(QPointF(0.0, -3.0), 4.2, 1.7);
+		p.drawLine(QPointF(-4.2, -3.0), QPointF(-4.2, 3.0));
+		p.drawLine(QPointF(4.2, -3.0), QPointF(4.2, 3.0));
+		p.drawArc(QRectF(-4.2, 1.3, 8.4, 3.4), 180 * 16, 180 * 16);
 		break;
 	}
-	case PillType::Btc:
-	case PillType::Eth:
-	case PillType::Usd:
-	case PillType::Eur:
-	case PillType::Gold: {
-		const auto sym = (type == PillType::Btc)
-			? u"B"_q
-			: (type == PillType::Eth)
-			? u"E"_q
-			: (type == PillType::Usd)
-			? u"$"_q
-			: (type == PillType::Gold)
-			? u"Au"_q
-			: u"\u20AC"_q;
-		p.setPen(QPen(fg, 1.2));
-		p.setBrush(QColor(fg.red(), fg.green(), fg.blue(), 42));
-		p.drawEllipse(QPointF(cx, cy), 5.0, 5.0);
-		auto badgeFont = st::semiboldFont->f;
-		badgeFont.setPixelSize(std::max(6, style::ConvertScale(type == PillType::Gold ? 6 : 8)));
-		p.setFont(badgeFont);
-		p.setPen(fg);
-		p.drawText(QRectF(cx - 5.0, cy - 5.0, 10.0, 10.0), Qt::AlignCenter, sym);
+	default:
 		break;
-	}
 	}
 
 	p.restore();
@@ -1370,6 +1412,11 @@ void PaintPills(
 		&& Exd::Bool(u"glass_enabled"_q)
 		&& Exd::Bool(u"glass_headers"_q);
 	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+	const auto dark = (Exd::Md3::RelativeLuminance(st::dialogsBg->c) < 0.18);
+	const auto iconSize = PillIconSize();
+	const auto padLeft = PillPadLeft();
+	const auto padRight = PillPadRight();
+	const auto textGap = PillIconTextGap();
 
 	for (int i = 0; i < int(pills.size()); ++i) {
 		const auto &pill = pills[i];
@@ -1381,21 +1428,36 @@ void PaintPills(
 		const auto hovered = (i == hoveredIndex);
 		const auto pressed = (i == pressedIndex);
 
+		const auto rectF = QRectF(rect);
 		const auto h = rect.height();
 		const auto r = h / 2.0;
 
-		QPainterPath path;
-		path.addRoundedRect(QRectF(rect), r, r);
+		p.save();
+		if (pressed) {
+			const auto center = rectF.center();
+			p.translate(center);
+			p.scale(0.96, 0.96);
+			p.translate(-center);
+		}
 
-		QColor baseFill = md3Enabled ? tokens.surfaceContainerHigh : st::windowBgOver->c;
+		QPainterPath path;
+		path.addRoundedRect(rectF, r, r);
+
+		const auto ghostActive = (pill.type == PillType::Ghost && Exd::GhostActive());
+		const auto proxyActive = (pill.type == PillType::Proxy && Core::App().settings().proxy().isEnabled());
+		const auto isActivePill = ghostActive || proxyActive;
+
+		QColor baseFill = md3Enabled
+			? (dark ? tokens.surfaceContainerHigh : tokens.surfaceContainerHighest)
+			: st::windowBgOver->c;
 		QColor baseText = md3Enabled ? tokens.onSurface : st::windowFg->c;
 		QColor baseIcon = md3Enabled ? tokens.primary : st::windowFg->c;
 
-		if (pill.type == PillType::Ghost && Exd::GhostActive()) {
+		if (ghostActive) {
 			baseFill = md3Enabled ? tokens.primaryContainer : st::windowBgActive->c;
 			baseText = md3Enabled ? tokens.onPrimaryContainer : st::windowFgActive->c;
 			baseIcon = baseText;
-		} else if (pill.type == PillType::Proxy && Core::App().settings().proxy().isEnabled()) {
+		} else if (proxyActive) {
 			baseFill = md3Enabled ? tokens.secondaryContainer : st::windowBgActive->c;
 			baseText = md3Enabled ? tokens.onSecondaryContainer : st::windowFgActive->c;
 			baseIcon = baseText;
@@ -1412,7 +1474,6 @@ void PaintPills(
 			}
 		}
 
-		// Apply tonal hover/pressed state layer over resolved surface (zero 1px borders)
 		QColor effectiveFill = baseFill;
 		if (pressed) {
 			effectiveFill = BlendOver(
@@ -1425,13 +1486,24 @@ void PaintPills(
 		}
 
 		if (useGlass) {
+			auto backing = isActivePill ? baseFill : tokens.surfaceContainerHigh;
+			backing.setAlphaF(dark ? 0.38 : 0.50);
+			p.setPen(Qt::NoPen);
+			p.setBrush(backing);
+			p.drawPath(path);
+
 			auto glassStyle = Exd::Md3::CurrentLiquidGlassStyle();
 			glassStyle.shadow = 0;
 			glassStyle.tint = baseFill;
-			glassStyle.tintAmount = std::max(glassStyle.tintAmount, 36);
+			glassStyle.tintAmount = std::max(glassStyle.tintAmount, isActivePill ? 44 : 34);
 			p.save();
-			p.setClipPath(path);
-			Exd::Md3::PaintLiquidGlass(p, QRectF(rect), r, glassStyle);
+			p.setClipPath(path, Qt::IntersectClip);
+			Exd::Md3::PaintLiquidGlass(p, rectF, r, glassStyle);
+			auto rimColor = dark ? QColor(255, 255, 255) : tokens.onSurface;
+			rimColor.setAlphaF(hovered ? (dark ? 0.28 : 0.26) : (dark ? 0.18 : 0.16));
+			p.setPen(QPen(rimColor, style::ConvertScaleExact(1.25)));
+			p.setBrush(Qt::NoBrush);
+			p.drawPath(path);
 			p.restore();
 			if (pressed || hovered) {
 				p.setPen(Qt::NoPen);
@@ -1442,21 +1514,34 @@ void PaintPills(
 				p.drawPath(path);
 			}
 		} else {
+			PaintPillElevationShadow(p, path, hovered, pressed, dark);
 			p.setPen(Qt::NoPen);
 			p.setBrush(effectiveFill);
 			p.drawPath(path);
+
+			p.save();
+			p.setClipPath(path, Qt::IntersectClip);
+			auto contour = isActivePill
+				? baseText
+				: (md3Enabled ? tokens.outlineVariant : st::windowFg->c);
+			const auto baseContourAlpha = isActivePill
+				? 0.18
+				: (dark ? 0.28 : 0.42);
+			contour.setAlphaF(hovered ? std::min(0.65, baseContourAlpha + 0.14) : baseContourAlpha);
+			p.setPen(QPen(contour, style::ConvertScaleExact(1.25)));
+			p.setBrush(Qt::NoBrush);
+			p.drawPath(path);
+			p.restore();
 		}
 
 		// Guarantee WCAG AA (>= 4.5:1) text and icon contrast in both light & dark themes
 		const auto contrastBg = useGlass
-			? BlendOver(st::dialogsBg->c, QColor(effectiveFill.red(), effectiveFill.green(), effectiveFill.blue(), 160))
+			? BlendOver(st::dialogsBg->c, QColor(effectiveFill.red(), effectiveFill.green(), effectiveFill.blue(), dark ? 150 : 175))
 			: effectiveFill;
 		const auto textColor = Exd::Md3::EnsureWcagAaBody(baseText, contrastBg);
 		const auto iconColor = Exd::Md3::EnsureWcagAaBody(baseIcon, contrastBg);
 
-		// Icon
-		const auto iconSize = style::ConvertScale(13);
-		const auto padLeft = style::ConvertScale(8);
+		// Icon (aligned symmetrically with rebuildPills metrics)
 		const auto iconRect = QRect(
 			rect.left() + padLeft,
 			rect.top() + (h - iconSize) / 2,
@@ -1465,13 +1550,14 @@ void PaintPills(
 		PaintPillIcon(p, pill.type, iconRect, iconColor);
 
 		// Text
-		const auto textLeft = iconRect.right() + style::ConvertScale(5);
-		const auto textRight = rect.right() - style::ConvertScale(8);
+		const auto textLeft = iconRect.left() + iconRect.width() + textGap;
+		const auto textRight = rect.left() + rect.width() - padRight;
 		const auto textRect = QRect(textLeft, rect.top(), std::max(1, textRight - textLeft), h);
 
 		p.setFont(st::semiboldFont);
 		p.setPen(textColor);
 		p.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, pill.text);
+		p.restore();
 	}
 
 	p.restore();
@@ -1487,6 +1573,12 @@ Widget::Widget(QWidget *parent, Window::SessionController *controller)
 , _refreshTimer([=] { updateData(); }) {
 	setAttribute(Qt::WA_OpaquePaintEvent, false);
 	setMouseTracking(true);
+	resize(width(), PillBarHeight());
+
+	sizeValue() | rpl::on_next([=](QSize) {
+		rebuildPills();
+		update();
+	}, lifetime());
 
 	// Load initial state modes from config
 	GetNetSpeedState().mode = static_cast<NetSpeedDisplayMode>(ConfigInt(kNetSpeedModeKey, 0));
@@ -1781,25 +1873,29 @@ void Widget::rebuildPills() {
 		});
 	}
 
-	// Compute geometries adhering to MD3 8dp spatial grid
+	// Compute geometries using unified MD3 PillStack spatial metrics
 	const auto font = st::semiboldFont;
-	const auto pillH = style::ConvertScale(24);
-	const auto gap = style::ConvertScale(8);
-	const auto padX = style::ConvertScale(8);
-	const auto iconSize = style::ConvertScale(14);
-	const auto textGap = style::ConvertScale(6);
+	const auto pillH = PillHeight();
+	const auto gap = PillGap();
+	const auto marginX = PillBarMarginX();
+	const auto padLeft = PillPadLeft();
+	const auto padRight = PillPadRight();
+	const auto iconSize = PillIconSize();
+	const auto textGap = PillIconTextGap();
 
-	int curX = padX;
+	int curX = marginX;
 	const int curY = (height() > pillH) ? ((height() - pillH) / 2) : 0;
 
 	for (auto &pill : _pills) {
 		const auto textWidth = font->width(pill.text);
-		const auto pillW = padX + iconSize + textGap + textWidth + padX;
+		const auto pillW = padLeft + iconSize + textGap + textWidth + padRight;
 		pill.rect = QRect(curX, curY, pillW, pillH);
 		curX += pillW + gap;
 	}
 
-	const int totalW = curX + padX;
+	const int totalW = _pills.empty()
+		? 0
+		: (_pills.back().rect.left() + _pills.back().rect.width() + marginX);
 	_maxScrollX = std::max(0, totalW - width());
 	_scrollX = std::clamp(_scrollX, 0, _maxScrollX);
 }
@@ -1808,7 +1904,7 @@ int Widget::naturalWidth() const {
 	if (_pills.empty()) {
 		return 0;
 	}
-	return _pills.back().rect.right() + style::ConvertScale(8);
+	return _pills.back().rect.left() + _pills.back().rect.width() + PillBarMarginX();
 }
 
 int Widget::pillAt(const QPoint &pos) const {
@@ -1831,19 +1927,24 @@ void Widget::paintEvent(QPaintEvent *e) {
 	PaintPills(p, visibleRect, _pills, _hoveredIndex, _pressedIndex);
 	p.restore();
 
-	// Smooth fade edge gradients matching dialogs sidebar background
+	// Smooth 3-stop fade edge gradients matching dialogs sidebar background
+	const auto bg = st::dialogsBg->c;
+	const auto bgMid = QColor(bg.red(), bg.green(), bg.blue(), 165);
+	const auto bgClear = QColor(bg.red(), bg.green(), bg.blue(), 0);
 	if (_scrollX > 0) {
-		const auto edgeW = style::ConvertScale(16);
+		const auto edgeW = style::ConvertScale(18);
 		QLinearGradient lg(0, 0, edgeW, 0);
-		lg.setColorAt(0, st::dialogsBg->c);
-		lg.setColorAt(1, QColor(st::dialogsBg->c.red(), st::dialogsBg->c.green(), st::dialogsBg->c.blue(), 0));
+		lg.setColorAt(0.0, bg);
+		lg.setColorAt(0.45, bgMid);
+		lg.setColorAt(1.0, bgClear);
 		p.fillRect(0, 0, edgeW, height(), lg);
 	}
 	if (_scrollX < _maxScrollX) {
-		const auto edgeW = style::ConvertScale(16);
+		const auto edgeW = style::ConvertScale(18);
 		QLinearGradient rg(width() - edgeW, 0, width(), 0);
-		rg.setColorAt(0, QColor(st::dialogsBg->c.red(), st::dialogsBg->c.green(), st::dialogsBg->c.blue(), 0));
-		rg.setColorAt(1, st::dialogsBg->c);
+		rg.setColorAt(0.0, bgClear);
+		rg.setColorAt(0.55, bgMid);
+		rg.setColorAt(1.0, bg);
 		p.fillRect(width() - edgeW, 0, edgeW, height(), rg);
 	}
 }
@@ -1883,11 +1984,20 @@ void Widget::mouseMoveEvent(QMouseEvent *e) {
 }
 
 void Widget::leaveEventHook(QEvent *e) {
+	auto dirty = false;
 	if (_hoveredIndex != -1) {
 		_hoveredIndex = -1;
 		setToolTip(QString());
+		dirty = true;
+	}
+	if (!_dragging && _pressedIndex != -1) {
+		_pressedIndex = -1;
+		dirty = true;
+	}
+	if (dirty) {
 		update();
 	}
+	Ui::RpWidget::leaveEventHook(e);
 }
 
 void Widget::mousePressEvent(QMouseEvent *e) {
@@ -2293,7 +2403,7 @@ void ShowCustomPillsBox(not_null<Window::SessionController*> controller) {
 
 		Exd::Md3::AddSectionLabel(container, isRu ? u"Новый пилл"_q : u"New Custom Pill"_q);
 		const auto formCard = Exd::Md3::AddCard(container, 8);
-		const auto fieldMargins = QMargins(16, 2, 16, 6);
+		const auto fieldMargins = style::margins(style::ConvertScale(16), style::ConvertScale(2), style::ConvertScale(16), style::ConvertScale(6));
 		const auto labelField = formCard->add(
 			object_ptr<Ui::InputField>(formCard, st::defaultInputField, rpl::single(isRu ? u"Название (напр. TON)"_q : u"Label (e.g. TON)"_q)),
 			fieldMargins);
@@ -2444,13 +2554,13 @@ void ShowDcStatusBox(not_null<Window::SessionController*> controller) {
 					card,
 					rpl::single(region),
 					st::defaultFlatLabel),
-				QMargins(16, 6, 16, 0));
+				style::margins(style::ConvertScale(16), style::ConvertScale(6), style::ConvertScale(16), 0));
 			const auto lbl = card->add(
 				object_ptr<Ui::FlatLabel>(
 					card,
 					rpl::single(isRu ? u"Проверка..."_q : u"Checking..."_q),
 					st::boxDividerLabel),
-				QMargins(16, 1, 16, 6));
+				style::margins(style::ConvertScale(16), style::ConvertScale(1), style::ConvertScale(16), style::ConvertScale(6));
 			rows->push_back({ id, region, lbl });
 		}
 

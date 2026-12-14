@@ -1427,17 +1427,7 @@ void Service::showResultBox(
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			result.title.isEmpty()
-				? (isRu ? u"\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0439 \u0442\u0440\u0435\u043A"_q : u"Unknown Track"_q)
-				: result.title,
-			result.artist.isEmpty()
-				? (isRu ? u"\u0418\u0441\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C \u043D\u0435 \u0443\u043A\u0430\u0437\u0430\u043D"_q : u"Unknown Artist"_q)
-				: result.artist,
-			&st::menuIconSoundOn);
-
-		const auto coverCard = Exd::Md3::AddCard(content, style::ConvertScale(12));
+		const auto coverCard = Exd::Md3::AddCard(content, 12);
 		const auto coverContainer = coverCard->add(
 			object_ptr<Ui::RpWidget>(coverCard));
 		coverContainer->resize(box->width(), style::ConvertScale(176));
@@ -1481,6 +1471,33 @@ void Service::showResultBox(
 				}
 			}));
 		}
+
+		coverCard->add(
+			object_ptr<Ui::FlatLabel>(
+				coverCard,
+				rpl::single(result.title.isEmpty()
+					? (isRu ? u"\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0439 \u0442\u0440\u0435\u043A"_q : u"Unknown Track"_q)
+					: result.title),
+				st::boxLabel),
+			style::margins(
+				style::ConvertScale(16),
+				style::ConvertScale(4),
+				style::ConvertScale(16),
+				style::ConvertScale(2)),
+			style::al_top);
+		coverCard->add(
+			object_ptr<Ui::FlatLabel>(
+				coverCard,
+				rpl::single(result.artist.isEmpty()
+					? (isRu ? u"\u0418\u0441\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C \u043D\u0435 \u0443\u043A\u0430\u0437\u0430\u043D"_q : u"Unknown Artist"_q)
+					: result.artist),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(16),
+				0,
+				style::ConvertScale(16),
+				style::ConvertScale(4)),
+			style::al_top);
 
 		if (!result.artist.isEmpty() || !result.album.isEmpty()) {
 			Exd::Md3::AddSectionLabel(
@@ -1570,18 +1587,18 @@ void Service::showSettingsBox(not_null<Window::SessionController*> controller) {
 
 		const auto content = box->verticalLayout();
 		const auto recognizing = Service::Instance().isRecognizing();
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu
-				? u"\u0420\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435 \u043C\u0443\u0437\u044B\u043A\u0438"_q
-				: u"Music Recognition Engine"_q,
-			isRu
-				? u"\u041E\u043F\u0440\u0435\u0434\u0435\u043B\u044F\u0439\u0442\u0435 \u0442\u0440\u0435\u043A\u0438 \u0441 \u043C\u0438\u043A\u0440\u043E\u0444\u043E\u043D\u0430, \u043F\u043B\u0435\u0435\u0440\u0430 \u0438\u043B\u0438 \u0430\u0443\u0434\u0438\u043E\u0444\u0430\u0439\u043B\u043E\u0432 \u043F\u043E \u0430\u043A\u0443\u0441\u0442\u0438\u0447\u0435\u0441\u043A\u043E\u043C\u0443 \u043E\u0442\u043F\u0435\u0447\u0430\u0442\u043A\u0443"_q
-				: u"Identify music from microphone, playback, or audio files using acoustic fingerprints"_q,
-			&st::menuIconSoundOn,
-			recognizing
-				? (isRu ? u"\u041F\u041E\u0418\u0421\u041A"_q : u"ACTIVE"_q)
-				: (isRu ? u"\u0413\u041E\u0422\u041E\u0412\u041E"_q : u"READY"_q));
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				rpl::single(isRu
+					? u"\u041E\u043F\u0440\u0435\u0434\u0435\u043B\u044F\u0439\u0442\u0435 \u0442\u0440\u0435\u043A\u0438 \u0441 \u043C\u0438\u043A\u0440\u043E\u0444\u043E\u043D\u0430, \u043F\u043B\u0435\u0435\u0440\u0430 \u0438\u043B\u0438 \u0430\u0443\u0434\u0438\u043E\u0444\u0430\u0439\u043B\u043E\u0432 \u043F\u043E \u0430\u043A\u0443\u0441\u0442\u0438\u0447\u0435\u0441\u043A\u043E\u043C\u0443 \u043E\u0442\u043F\u0435\u0447\u0430\u0442\u043A\u0443."_q
+					: u"Identify music from microphone, playback, or audio files using acoustic fingerprints."_q),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(2),
+				style::ConvertScale(18),
+				style::ConvertScale(8)));
 
 		const auto enabledState = box->lifetime().make_state<bool>(IsEnabled());
 		const auto artworkState = box->lifetime().make_state<bool>(OnlineArtworkFallback());
@@ -1688,18 +1705,18 @@ void Service::showSettingsBox(not_null<Window::SessionController*> controller) {
 			isRu
 				? u"\u041A\u043E\u043D\u0444\u0438\u0433\u0443\u0440\u0430\u0446\u0438\u044F AudD API (\u043D\u0435\u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E)"_q
 				: u"AudD API Configuration (Optional)"_q);
-		const auto tokenCard = Exd::Md3::AddCard(content, style::ConvertScale(10));
+		const auto tokenCard = Exd::Md3::AddCard(content, 8);
 		tokenCard->add(
 			object_ptr<Ui::FlatLabel>(
 				tokenCard,
 				rpl::single(isRu
-					? u"\u041B\u0438\u0447\u043D\u044B\u0439 \u0442\u043E\u043A\u0435\u043D audd.io \u0434\u043B\u044F \u0443\u0432\u0435\u043B\u0438\u0447\u0435\u043D\u0438\u044F \u043B\u0438\u043C\u0438\u0442\u043E\u0432 \u0438 \u0440\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u043D\u043E\u0439 \u0431\u0430\u0437\u044B"_q
-					: u"Personal API token from audd.io for higher rate limits and extended library access"_q),
+					? u"\u041B\u0438\u0447\u043D\u044B\u0439 \u0442\u043E\u043A\u0435\u043D audd.io \u0434\u043B\u044F \u0443\u0432\u0435\u043B\u0438\u0447\u0435\u043D\u0438\u044F \u043B\u0438\u043C\u0438\u0442\u043E\u0432 \u0438 \u0440\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u043D\u043E\u0439 \u0431\u0430\u0437\u044B."_q
+					: u"Personal API token from audd.io for higher rate limits and extended library access."_q),
 				st::boxDividerLabel),
 			QMargins(
-				style::ConvertScale(14),
+				style::ConvertScale(16),
 				style::ConvertScale(4),
-				style::ConvertScale(14),
+				style::ConvertScale(16),
 				style::ConvertScale(6)));
 		const auto auddTokenField = tokenCard->add(
 			object_ptr<Ui::InputField>(
@@ -1708,9 +1725,9 @@ void Service::showSettingsBox(not_null<Window::SessionController*> controller) {
 				rpl::single(isRu ? u"\u0412\u0432\u0435\u0434\u0438\u0442\u0435 AudD API \u0442\u043E\u043A\u0435\u043D"_q : u"Enter AudD API Token"_q),
 				AudDApiToken()),
 			QMargins(
-				style::ConvertScale(14),
+				style::ConvertScale(16),
 				style::ConvertScale(2),
-				style::ConvertScale(14),
+				style::ConvertScale(16),
 				style::ConvertScale(8)));
 
 		Exd::Md3::AddSectionLabel(

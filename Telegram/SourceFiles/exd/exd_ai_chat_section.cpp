@@ -2,6 +2,7 @@
 
 #include "exd/exd_ai_chat.h"
 #include "exd/exd_md3.h"
+#include "exd/molten_ai_extras.h"
 #include <QtCore/QLocale>
 #include "base/unixtime.h"
 #include "lang/lang_keys.h"
@@ -45,14 +46,6 @@ namespace {
 		anim::interpolate(a.red(), b.red(), k),
 		anim::interpolate(a.green(), b.green(), k),
 		anim::interpolate(a.blue(), b.blue(), k));
-}
-
-[[nodiscard]] QColor CardColor() {
-	return Mix(st::windowBg->c, st::windowFg->c, 0.055);
-}
-
-[[nodiscard]] QColor TonalColor(float64 amount = 0.22) {
-	return Mix(st::windowBg->c, st::windowBgActive->c, amount);
 }
 
 // Bubble
@@ -264,10 +257,30 @@ void Bubble::paintEvent(QPaintEvent *e) {
 	const auto rect = bubbleRect();
 	const auto out = _message.user;
 	const auto md3 = style::Md3Enabled();
+	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+	const auto bubbleBg = out
+		? tokens.primaryContainer
+		: (_message.error
+			? Mix(tokens.surfaceContainerHigh, st::attentionButtonFg->c, 0.12)
+			: tokens.surfaceContainerHigh);
 	p.setPen(Qt::NoPen);
 	if (md3) {
-		p.setBrush(out ? TonalColor() : CardColor());
-		p.drawRoundedRect(rect, st::exdAiBubbleRadius, st::exdAiBubbleRadius);
+		Exd::Md3::PaintSquircle(
+			p,
+			QRectF(rect),
+			bubbleBg,
+			float64(st::exdAiBubbleRadius),
+			0.65);
+		if (!out) {
+			p.setPen(QPen(
+				_message.error ? st::attentionButtonFg->c : tokens.outlineVariant,
+				style::ConvertScaleExact(1.0)));
+			p.setBrush(Qt::NoBrush);
+			p.drawPath(Exd::Md3::SquirclePath(
+				QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5),
+				float64(st::exdAiBubbleRadius),
+				0.65));
+		}
 	} else {
 		p.setBrush(out ? st::msgOutBg : st::msgInBg);
 		p.drawRoundedRect(rect, st::bubbleRadiusLarge, st::bubbleRadiusLarge);
@@ -283,7 +296,12 @@ void Bubble::paintEvent(QPaintEvent *e) {
 		top += st::msgNameFont->height;
 	}
 	if (md3) {
-		p.setPen(_typing ? st::windowSubTextFg : st::windowFg);
+		const auto textFg = _typing
+			? tokens.onSurfaceVariant
+			: Exd::Md3::EnsureWcagAaBody(
+				out ? tokens.onPrimaryContainer : tokens.onSurface,
+				bubbleBg);
+		p.setPen(textFg);
 	} else {
 		p.setPen(_typing
 			? (out ? st::msgOutDateFg : st::msgInDateFg)
@@ -296,17 +314,27 @@ void Bubble::paintEvent(QPaintEvent *e) {
 	});
 	if (hasCopy()) {
 		const auto copy = copyRect();
+		const auto copyBg = tokens.secondaryContainer;
+		const auto copyFg = Exd::Md3::EnsureWcagAaBody(
+			tokens.onSecondaryContainer,
+			copyBg);
 		p.setPen(Qt::NoPen);
-		p.setBrush(TonalColor(_copyOver ? 0.3 : 0.22));
+		p.setBrush(copyBg);
 		p.drawRoundedRect(copy, copy.height() / 2., copy.height() / 2.);
+		if (_copyOver) {
+			p.setBrush(Exd::Md3::StateLayerColor(
+				copyFg,
+				Exd::Md3::StateLayer::Hover));
+			p.drawRoundedRect(copy, copy.height() / 2., copy.height() / 2.);
+		}
 		const auto &icon = st::menuIconCopy;
 		icon.paint(
 			p,
 			copy.x() + st::exdAiCopyPadding,
 			copy.y() + (copy.height() - icon.height()) / 2,
 			width(),
-			st::windowFg->c);
-		p.setPen(st::windowFg);
+			copyFg);
+		p.setPen(copyFg);
 		p.setFont(st::normalFont);
 		p.drawText(
 			copy.x() + st::exdAiCopyPadding + icon.width() + st::exdAiCopyIconSkip,
@@ -418,7 +446,8 @@ private:
 	Ui::IconButton *_exdSettings = nullptr;
 	base::unique_qptr<Ui::PopupMenu> _menu;
 	Ui::Text::String _title;
-	Ui::Text::String _beta;
+	QRect _modelPillRect;
+	bool _modelPillOver = false;
 
 };
 
@@ -487,21 +516,55 @@ void AiChatWidget::setupTopBar() {
 			p.setFont(font);
 			const auto title = tr::lng_exd_ai_chat(tr::now);
 			p.drawText(textLeft, nameTop + font->ascent, title);
+			const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 			const auto &chipFont = st::exdAiChipFont;
-			const auto chipPadding = style::ConvertScale(6);
-			const auto chipText = tr::lng_exd_beta(tr::now);
-			const auto chip = QRect(
-				textLeft + font->width(title) + style::ConvertScale(8),
-				nameTop + (font->height - chipFont->height - 4) / 2,
-				chipFont->width(chipText) + chipPadding * 2,
-				chipFont->height + 4);
-			p.setPen(Qt::NoPen);
-			p.setBrush(st::windowBgActive);
-			const auto r = style::ConvertScale(6);
-			p.drawRoundedRect(chip, r, r);
-			p.setPen(st::windowBg);
-			p.setFont(chipFont);
-			p.drawText(chip, Qt::AlignCenter, chipText);
+			const auto chipPadding = style::ConvertScale(10);
+			const auto waiting = Exd::AiChatWaiting();
+			const auto rawChip = waiting
+				? tr::lng_exd_ai_typing(tr::now)
+				: Exd::AiChatModel();
+			const auto chipLeft = textLeft
+				+ font->width(title)
+				+ style::ConvertScale(10);
+			const auto rightLimit = (_exdClear && !_exdClear->isHidden())
+				? (_exdClear->x() - style::ConvertScale(8))
+				: (int(plaque.right()) - style::ConvertScale(12));
+			const auto maxChipW = std::max(0, rightLimit - chipLeft);
+			if (!rawChip.isEmpty() && maxChipW > chipPadding * 2 + style::ConvertScale(20)) {
+				const auto chipText = chipFont->elided(
+					rawChip,
+					maxChipW - chipPadding * 2);
+				const auto chipH = chipFont->height + style::ConvertScale(8);
+				const auto chipW = std::min(
+					chipFont->width(chipText) + chipPadding * 2,
+					maxChipW);
+				const auto chip = QRect(
+					chipLeft,
+					int(plaque.y()) + (int(plaque.height()) - chipH) / 2,
+					chipW,
+					chipH);
+				_modelPillRect = chip;
+				const auto chipBg = waiting
+					? tokens.primaryContainer
+					: tokens.secondaryContainer;
+				const auto chipFg = Exd::Md3::EnsureWcagAaBody(
+					waiting ? tokens.onPrimaryContainer : tokens.onSecondaryContainer,
+					chipBg);
+				p.setPen(Qt::NoPen);
+				p.setBrush(chipBg);
+				p.drawRoundedRect(chip, chipH / 2., chipH / 2.);
+				if (_modelPillOver) {
+					p.setBrush(Exd::Md3::StateLayerColor(
+						chipFg,
+						Exd::Md3::StateLayer::Hover));
+					p.drawRoundedRect(chip, chipH / 2., chipH / 2.);
+				}
+				p.setPen(chipFg);
+				p.setFont(chipFont);
+				p.drawText(chip, Qt::AlignCenter, chipText);
+			} else {
+				_modelPillRect = QRect();
+			}
 			return;
 		} else {
 			p.fillRect(clip, st::topBarBg);
@@ -539,29 +602,6 @@ void AiChatWidget::setupTopBar() {
 			.position = QPoint(textLeft, nameTop),
 			.availableWidth = _topBar->width() - textLeft,
 		});
-		const auto chipLeft = textLeft
-			+ _title.maxWidth()
-			+ style::ConvertScale(6);
-		const auto chipPadding = style::ConvertScale(6);
-		const auto &chipFont = st::settingsPremiumNewBadge.style.font;
-		const auto chipText = tr::lng_exd_beta(tr::now);
-		const auto chip = QRect(
-			chipLeft,
-			nameTop + (st::semiboldFont->height - chipFont->height) / 2 - 1,
-			chipFont->width(chipText) + chipPadding * 2,
-			chipFont->height + 2);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::windowBgActive);
-		if (md3) {
-			const auto r = style::ConvertScale(6);
-			p.drawRoundedRect(chip, r, r);
-			p.setPen(st::windowBg);
-		} else {
-			p.drawRoundedRect(chip, chip.height() / 2., chip.height() / 2.);
-			p.setPen(st::windowFgActive);
-		}
-		p.setFont(chipFont);
-		p.drawText(chip, Qt::AlignCenter, chipText);
 		const auto waiting = Exd::AiChatWaiting();
 		p.setFont(st::normalFont);
 		p.setPen(waiting ? st::historyStatusFgTyping : st::historyStatusFg);
@@ -608,6 +648,35 @@ void AiChatWidget::setupTopBar() {
 			controller()->showSettings(Settings::ExdAiChatId());
 		});
 	}
+	_topBar->setMouseTracking(true);
+	_topBar->events() | rpl::on_next([=](not_null<QEvent*> e) {
+		const auto type = e->type();
+		if (type == QEvent::Leave) {
+			if (_modelPillOver) {
+				_modelPillOver = false;
+				_topBar->setCursor(style::cur_default);
+				_topBar->update();
+			}
+			return;
+		}
+		if (type == QEvent::MouseMove) {
+			const auto pos = static_cast<QMouseEvent*>(e.get())->pos();
+			const auto over = !_modelPillRect.isEmpty()
+				&& _modelPillRect.contains(pos);
+			if (_modelPillOver != over) {
+				_modelPillOver = over;
+				_topBar->setCursor(over ? style::cur_pointer : style::cur_default);
+				_topBar->update();
+			}
+		} else if (type == QEvent::MouseButtonRelease) {
+			const auto mouse = static_cast<QMouseEvent*>(e.get());
+			if (mouse->button() == Qt::LeftButton
+				&& !_modelPillRect.isEmpty()
+				&& _modelPillRect.contains(mouse->pos())) {
+				Exd::AiExtras::ShowAiCatalogBox(controller());
+			}
+		}
+	}, _topBar->lifetime());
 	_topBar->show();
 	_topBarShadow->show();
 }
@@ -617,18 +686,24 @@ void AiChatWidget::setupComposer() {
 		auto p = QPainter(_composer.data());
 		if (style::Md3Enabled()) {
 			auto hq = PainterHighQualityEnabler(p);
+			const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 			const auto side = std::max(
 				st::exdAiColumnMinSide,
 				(_composer->width() - st::exdAiColumnMax) / 2);
-			const auto pill = QRect(
+			const auto pill = QRectF(
 				side,
-				0,
-				_send->x() - st::exdAiComposerSkip - side,
-				_composer->height() - st::exdAiComposerBottom);
-			const auto radius = pill.height() / 2.;
-			p.setPen(Qt::NoPen);
-			p.setBrush(CardColor());
-			p.drawRoundedRect(pill, radius, radius);
+				0.,
+				std::max(0, _send->x() - st::exdAiComposerSkip - side),
+				std::max(0, _composer->height() - st::exdAiComposerBottom));
+			const auto radius = std::min(
+				pill.height() / 2.,
+				float64(style::ConvertScale(24)));
+			p.setPen(QPen(tokens.outlineVariant, style::ConvertScaleExact(1.0)));
+			p.setBrush(tokens.surfaceContainerHigh);
+			p.drawRoundedRect(
+				pill.adjusted(0.5, 0.5, -0.5, -0.5),
+				radius,
+				radius);
 			return;
 		}
 		p.fillRect(clip, st::historyComposeAreaBg);
@@ -685,12 +760,87 @@ void AiChatWidget::refresh() {
 	_list->clear();
 	const auto history = Exd::AiChatHistory();
 	if (history.empty()) {
+		const auto md3 = style::Md3Enabled();
 		const auto empty = _list->add(object_ptr<Ui::RpWidget>(_list));
-		empty->resize(empty->width(), style::ConvertScale(48));
+		empty->resize(
+			empty->width(),
+			style::ConvertScale(md3 ? 180 : 64));
 		empty->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(empty);
 			auto hq = PainterHighQualityEnabler(p);
 			const auto text = tr::lng_exd_ai_empty(tr::now);
+			if (style::Md3Enabled()) {
+				const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+				const auto cardW = std::min(
+					empty->width() - style::ConvertScale(48),
+					style::ConvertScale(380));
+				if (cardW <= style::ConvertScale(120)) {
+					return;
+				}
+				const auto padX = style::ConvertScale(24);
+				const auto padY = style::ConvertScale(20);
+				const auto innerW = cardW - padX * 2;
+				const auto titleFont = st::semiboldFont;
+				const auto subFont = st::normalFont;
+				const auto chipFont = st::exdAiChipFont;
+				const auto model = Exd::AiChatModel();
+				const auto chipH = chipFont->height + style::ConvertScale(8);
+				const auto cardH = padY
+					+ titleFont->height
+					+ style::ConvertScale(6)
+					+ subFont->height
+					+ (model.isEmpty() ? 0 : (style::ConvertScale(12) + chipH))
+					+ padY;
+				const auto cardRect = QRectF(
+					(empty->width() - cardW) / 2.,
+					(empty->height() - cardH) / 2.,
+					cardW,
+					cardH);
+				Exd::Md3::PaintSquircle(
+					p,
+					cardRect,
+					tokens.surfaceContainerLow,
+					Exd::Md3::ShapeRadius(Exd::Md3::ShapeScale::ExtraLarge),
+					0.65);
+				auto y = int(cardRect.top()) + padY;
+				p.setFont(titleFont);
+				p.setPen(Exd::Md3::EnsureWcagAaBody(
+					tokens.onSurface,
+					tokens.surfaceContainerLow));
+				p.drawText(
+					QRect(int(cardRect.left()) + padX, y, innerW, titleFont->height),
+					Qt::AlignCenter,
+					titleFont->elided(tr::lng_exd_ai_chat(tr::now), innerW));
+				y += titleFont->height + style::ConvertScale(6);
+				p.setFont(subFont);
+				p.setPen(Exd::Md3::EnsureWcagAaBody(
+					tokens.onSurfaceVariant,
+					tokens.surfaceContainerLow));
+				p.drawText(
+					QRect(int(cardRect.left()) + padX, y, innerW, subFont->height),
+					Qt::AlignCenter,
+					subFont->elided(text, innerW));
+				if (!model.isEmpty()) {
+					y += subFont->height + style::ConvertScale(12);
+					const auto chipPad = style::ConvertScale(10);
+					const auto chipText = chipFont->elided(model, innerW - chipPad * 2);
+					const auto chipW = chipFont->width(chipText) + chipPad * 2;
+					const auto chipRect = QRect(
+						int(cardRect.center().x()) - chipW / 2,
+						y,
+						chipW,
+						chipH);
+					p.setPen(Qt::NoPen);
+					p.setBrush(tokens.secondaryContainer);
+					p.drawRoundedRect(chipRect, chipH / 2., chipH / 2.);
+					p.setPen(Exd::Md3::EnsureWcagAaBody(
+						tokens.onSecondaryContainer,
+						tokens.secondaryContainer));
+					p.setFont(chipFont);
+					p.drawText(chipRect, Qt::AlignCenter, chipText);
+				}
+				return;
+			}
 			const auto &font = st::msgServiceFont;
 			const auto w = font->width(text) + style::ConvertScale(24);
 			const auto h = font->height + style::ConvertScale(10);
@@ -717,20 +867,37 @@ void AiChatWidget::refresh() {
 		&& Exd::AiChatPartial().isEmpty()
 		&& style::Md3Enabled()) {
 		const auto typing = _list->add(object_ptr<Ui::RpWidget>(_list));
+		const auto pillPadX = style::ConvertScale(14);
+		const auto pillPadY = style::ConvertScale(8);
+		const auto pillH = st::normalFont->height + pillPadY * 2;
 		typing->resize(
 			typing->width(),
-			st::normalFont->height + st::exdAiBubbleSkip * 2);
+			pillH + st::exdAiBubbleSkip * 2);
 		typing->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(typing);
+			auto hq = PainterHighQualityEnabler(p);
+			const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 			const auto side = std::max(
 				st::exdAiColumnMinSide,
 				(typing->width() - st::exdAiColumnMax) / 2);
-			p.setPen(st::windowSubTextFg);
-			p.setFont(st::normalFont);
-			p.drawText(
+			const auto label = tr::lng_exd_ai_typing(tr::now);
+			const auto pillW = st::normalFont->width(label) + pillPadX * 2;
+			const auto pillRect = QRectF(
 				side,
-				st::exdAiBubbleSkip + st::normalFont->ascent,
-				tr::lng_exd_ai_typing(tr::now));
+				st::exdAiBubbleSkip,
+				pillW,
+				pillH);
+			Exd::Md3::PaintSquircle(
+				p,
+				pillRect,
+				tokens.surfaceContainerHigh,
+				pillH / 2.,
+				0.65);
+			p.setPen(Exd::Md3::EnsureWcagAaBody(
+				tokens.onSurfaceVariant,
+				tokens.surfaceContainerHigh));
+			p.setFont(st::normalFont);
+			p.drawText(pillRect, Qt::AlignCenter, label);
 		}, typing->lifetime());
 	} else if (Exd::AiChatWaiting()) {
 		const auto partial = Exd::AiChatPartial();

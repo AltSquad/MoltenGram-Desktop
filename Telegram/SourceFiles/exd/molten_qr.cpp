@@ -734,11 +734,11 @@ protected:
 	}
 
 	QSize sizeHint() const override {
-		return QSize(360, _options.cardHeight + 16 + 54);
+		return QSize(style::ConvertScale(420), _options.cardHeight + style::ConvertScale(16 + 52));
 	}
 
 	QSize minimumSizeHint() const override {
-		return QSize(320, _options.cardHeight + 16 + 54);
+		return QSize(style::ConvertScale(320), _options.cardHeight + style::ConvertScale(16 + 52));
 	}
 
 private:
@@ -746,20 +746,21 @@ private:
 		PainterHighQualityEnabler hq(p);
 		const auto &styles = AvailableDotStyles();
 		const auto count = static_cast<int>(styles.size());
-		const int chipHeight = 32;
-		const int chipY = _options.cardHeight + 16 + 8;
-		const int totalW = std::min(width() - 24, 340);
-		const int gap = 6;
-		const int chipW = std::max(42, (totalW - (count - 1) * gap) / count);
+		const int chipHeight = style::ConvertScale(32);
+		const int chipY = _options.cardHeight + style::ConvertScale(24);
+		const int totalW = std::min(width() - style::ConvertScale(24), style::ConvertScale(420));
+		const int gap = style::ConvertScale(6);
+		const int chipW = std::max(style::ConvertScale(48), (totalW - (count - 1) * gap) / count);
 		const int actualTotalW = count * chipW + (count - 1) * gap;
 		const int startX = (width() - actualTotalW) / 2;
 
 		auto font = p.font();
-		font.setPixelSize(11);
+		font.setPixelSize(style::ConvertScale(11));
 		font.setBold(true);
 		p.setFont(font);
 
 		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+		const auto radius = chipHeight / 2.0;
 
 		for (int i = 0; i < count; ++i) {
 			const auto rect = QRect(startX + i * (chipW + gap), chipY, chipW, chipHeight);
@@ -768,12 +769,12 @@ private:
 			p.setPen(Qt::NoPen);
 			if (active) {
 				p.setBrush(tokens.primary);
-				p.drawRoundedRect(rect, 16, 16);
-				p.setPen(tokens.onPrimary);
+				p.drawRoundedRect(rect, radius, radius);
+				p.setPen(Exd::Md3::EnsureWcagAaBody(tokens.onPrimary, tokens.primary));
 			} else {
 				p.setBrush(tokens.surfaceContainerHigh);
-				p.drawRoundedRect(rect, 16, 16);
-				p.setPen(tokens.onSurface);
+				p.drawRoundedRect(rect, radius, radius);
+				p.setPen(Exd::Md3::EnsureWcagAaBody(tokens.onSurface, tokens.surfaceContainerHigh));
 			}
 
 			const auto name = DotStyleName(styles[i]);
@@ -784,11 +785,11 @@ private:
 	[[nodiscard]] int chipAt(QPoint pos) const {
 		const auto &styles = AvailableDotStyles();
 		const auto count = static_cast<int>(styles.size());
-		const int chipHeight = 32;
-		const int chipY = _options.cardHeight + 16 + 8;
-		const int totalW = std::min(width() - 24, 340);
-		const int gap = 6;
-		const int chipW = std::max(42, (totalW - (count - 1) * gap) / count);
+		const int chipHeight = style::ConvertScale(32);
+		const int chipY = _options.cardHeight + style::ConvertScale(24);
+		const int totalW = std::min(width() - style::ConvertScale(24), style::ConvertScale(420));
+		const int gap = style::ConvertScale(6);
+		const int chipW = std::max(style::ConvertScale(48), (totalW - (count - 1) * gap) / count);
 		const int actualTotalW = count * chipW + (count - 1) * gap;
 		const int startX = (width() - actualTotalW) / 2;
 
@@ -1251,13 +1252,16 @@ void ShowQrShareBox(
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			title.isEmpty()
-				? (isRu ? u"QR-\u043A\u043E\u0434 \u043F\u0440\u043E\u0444\u0438\u043B\u044F"_q : u"Profile QR Code"_q)
-				: title,
-			effectiveLink,
-			&st::menuIconQrCode);
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				rpl::single(effectiveLink),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(2),
+				style::ConvertScale(18),
+				style::ConvertScale(8)));
 
 		auto options = DefaultOptions();
 		options.title = u"MoltenGram"_q;
@@ -1268,7 +1272,7 @@ void ShowQrShareBox(
 		options.cardHeight = 330;
 		options.qrSize = 210;
 
-		const auto previewCard = Exd::Md3::AddCard(content, style::ConvertScale(8));
+		const auto previewCard = Exd::Md3::AddCard(content, 8);
 		const auto cardWidget = previewCard->add(
 			object_ptr<QrCardWidget>(previewCard, effectiveLink, options),
 			QMargins(0, style::ConvertScale(4), 0, style::ConvertScale(4)));

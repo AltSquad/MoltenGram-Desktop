@@ -620,6 +620,7 @@ private:
 	style::font _titleFont;
 	style::font _subtitleFont;
 	style::font _timeFont;
+	style::font _pillFont;
 	style::font _lineFont;
 	style::font _currentFont;
 	style::font _placeholderFont;
@@ -645,6 +646,7 @@ private:
 	bool _swipingCover = false;
 	QPoint _swipeStart;
 	Button _over = Button::None;
+	int _overLine = -1;
 	Button _pressedButton = Button::None;
 	bool _longPressTriggered = false;
 	base::Timer _longPressTimer;
@@ -685,6 +687,7 @@ View::View(
 , _titleFont(S(20), style::FontFlag::Bold, 0)
 , _subtitleFont(S(15), style::FontFlags(), 0)
 , _timeFont(S(12), style::FontFlags(), 0)
+, _pillFont(S(12), style::FontFlag::Bold, 0)
 , _lineFont(S(17), style::FontFlags(), 0)
 , _currentFont(S(21), style::FontFlag::Bold, 0)
 , _placeholderFont(S(72), style::FontFlags(), 0)
@@ -1625,15 +1628,15 @@ QString View::topButtonLabel(Button button) const {
 QRect View::topButtonRect(Button button) const {
 	const auto buttons = visibleTopButtons();
 	const auto rightEdge = width() - S(28);
-	const auto y = S(10);
-	const auto h = S(26);
-	const auto gap = S(6);
+	const auto y = S(12);
+	const auto h = S(28);
+	const auto gap = S(8);
 	auto x = rightEdge;
 	for (auto it = buttons.rbegin(); it != buttons.rend(); ++it) {
 		const auto label = topButtonLabel(*it);
 		const auto w = std::max(
-			S(54),
-			_timeFont->width(label) + S(20));
+			S(56),
+			_pillFont->width(label) + S(24));
 		x -= w;
 		if (*it == button) {
 			return QRect(x, y, w, h);
@@ -1678,8 +1681,8 @@ std::pair<float64, float64> View::sliderTrackBounds(const QRect &rect) const {
 
 QRect View::coverRect() const {
 	const auto baseSize = columnWidth();
-	const auto minTop = S(42); // Stay strictly below top action pills (y=10, h=26).
-	const auto maxBottom = S(316); // Stay strictly above track title (y=324).
+	const auto minTop = S(46); // Stay strictly below top action pills (y=12, h=28).
+	const auto maxBottom = S(314); // Stay strictly above track title (y=324).
 	const auto maxVertical = std::max(S(100), maxBottom - minTop);
 	const auto showLyrics = PlayerShowLyricsCard() && (width() >= S(460));
 	const auto maxHoriz = showLyrics
@@ -1715,13 +1718,15 @@ QPoint View::buttonCenter(Button button) const {
 	const auto slider = sliderRect();
 	const auto x = slider.x() + slider.width() / 2;
 	const auto y = S(456);
-	const auto row = y + S(56);
 	const auto scaleF = PlayerButtonScale() / 100.0;
+	const auto row = std::min(
+		_height - S(26),
+		y + int(std::round(S(58) * std::clamp(scaleF, 0.9, 1.12))));
 	const auto skipDist = int(std::round(S(76) * std::max(0.9, scaleF)));
 	switch (button) {
 	case Button::Previous: return QPoint(x - skipDist, y);
 	case Button::Next: return QPoint(x + skipDist, y);
-	case Button::Heart: return QPoint(slider.right() - S(16), S(346));
+	case Button::Heart: return QPoint(slider.right() - S(16), S(348));
 	case Button::Play: return QPoint(x, y);
 	default: break;
 	}
@@ -1746,7 +1751,7 @@ QRect View::lyricsCardRect() const {
 	if (cardW < S(80)) {
 		return QRect();
 	}
-	return QRect(left, S(44), cardW, _height - S(68));
+	return QRect(left, S(46), cardW, _height - S(70));
 }
 
 QRect View::lyricsRect() const {
@@ -1779,7 +1784,7 @@ void View::layoutLines() {
 			QRect(0, 0, rect.width(), 10000),
 			Qt::TextWordWrap,
 			text).height();
-		top += line.height + (md3 ? S(10) : S(14));
+		top += line.height + (md3 ? S(12) : S(14));
 	}
 	_linesHeight = top;
 }
@@ -1901,9 +1906,14 @@ void View::mouseMoveEvent(QMouseEvent *e) {
 		}
 		return;
 	}
-	const auto over = buttonAt(e->pos());
-	if (_over != over) {
+	auto overLine = -1;
+	const auto over = buttonAt(e->pos(), &overLine);
+	if (over != Button::Line) {
+		overLine = -1;
+	}
+	if (_over != over || _overLine != overLine) {
 		_over = over;
+		_overLine = overLine;
 		setCursor((over == Button::None)
 			? style::cur_default
 			: style::cur_pointer);
@@ -1912,8 +1922,9 @@ void View::mouseMoveEvent(QMouseEvent *e) {
 }
 
 void View::leaveEventHook(QEvent *e) {
-	if (!_seeking && _over != Button::None) {
+	if (!_seeking && (_over != Button::None || _overLine != -1)) {
 		_over = Button::None;
+		_overLine = -1;
 		setCursor(style::cur_default);
 		update();
 	}
@@ -1939,6 +1950,8 @@ void View::mousePressEvent(QMouseEvent *e) {
 		&& coverRect().contains(e->pos())) {
 		_swipingCover = true;
 		_swipeStart = e->pos();
+	} else if (button != Button::None) {
+		update();
 	}
 }
 
@@ -1950,6 +1963,9 @@ void View::mouseReleaseEvent(QMouseEvent *e) {
 	_swipingCover = false;
 	const auto wasLongPress = std::exchange(_longPressTriggered, false);
 	const auto pressed = std::exchange(_pressedButton, Button::None);
+	if (pressed != Button::None) {
+		update();
+	}
 	if (_seeking) {
 		_seeking = false;
 		Media::Player::instance()->finishSeeking(Type::Song, _seekValue);
@@ -2204,6 +2220,17 @@ void View::paintEvent(QPaintEvent *e) {
 				glass,
 				src.isEmpty() ? nullptr : &glassBackdrop,
 				src);
+		} else if (colors.md3) {
+			const auto card = Exd::Md3::SquirclePath(
+				QRectF(lyricsCard),
+				cardRadius,
+				0.65);
+			p.fillPath(card, colors.card);
+			auto rim = colors.fg;
+			rim.setAlphaF(0.07);
+			p.setPen(QPen(rim, 1.0));
+			p.setBrush(Qt::NoBrush);
+			p.drawPath(card);
 		} else {
 			auto card = QPainterPath();
 			card.addRoundedRect(lyricsCard, cardRadius, cardRadius);
@@ -2224,7 +2251,11 @@ void View::paintEvent(QPaintEvent *e) {
 		path = Exd::AvatarShapes::ShapePath(shapeId, QRectF(cover));
 	} else {
 		const auto r = float64(S(colors.md3 ? PlayerCoverRadius() : std::min(PlayerCoverRadius(), 12)));
-		path.addRoundedRect(cover, r, r);
+		if (colors.md3 && r > 0.0) {
+			path = Exd::Md3::SquirclePath(QRectF(cover), r, 0.65);
+		} else {
+			path.addRoundedRect(cover, r, r);
+		}
 	}
 	if (!_cover.isNull()) {
 		p.save();
@@ -2264,6 +2295,13 @@ void View::paintEvent(QPaintEvent *e) {
 		p.setFont(_placeholderFont->f);
 		p.drawText(cover, Qt::AlignCenter, QString(QChar(0x266B)));
 	}
+	if (colors.md3) {
+		auto coverRim = colors.fg;
+		coverRim.setAlphaF(0.09);
+		p.setPen(QPen(coverRim, 1.0));
+		p.setBrush(Qt::NoBrush);
+		p.drawPath(path);
+	}
 
 	paintTopActions(p, colors, glass, useGlass);
 	paintControls(p, colors, glass, useGlass);
@@ -2284,14 +2322,16 @@ void View::paintTopActions(
 			|| (b == Button::Speed
 				&& !Media::EqualSpeeds(Core::App().settings().audioPlaybackSpeed(), 1.0));
 		const auto hovered = (_over == b);
+		const auto pressed = (_pressedButton == b);
+		const auto pillR = r.height() / 2.;
 		if (useGlass) {
-			Exd::Md3::PaintLiquidGlass(p, QRectF(r), r.height() / 2., glass);
-			if (active || hovered) {
+			Exd::Md3::PaintLiquidGlass(p, QRectF(r), pillR, glass);
+			if (active || hovered || pressed) {
 				auto hl = colors.accent;
-				hl.setAlphaF(active ? 0.25 : 0.14);
+				hl.setAlphaF(pressed ? 0.30 : (active ? 0.24 : 0.14));
 				p.setPen(Qt::NoPen);
 				p.setBrush(hl);
-				p.drawRoundedRect(r, r.height() / 2., r.height() / 2.);
+				p.drawRoundedRect(r, pillR, pillR);
 			}
 		} else {
 			p.setPen(Qt::NoPen);
@@ -2300,10 +2340,28 @@ void View::paintTopActions(
 				: hovered
 				? colors.raised
 				: colors.card);
-			p.drawRoundedRect(r, r.height() / 2., r.height() / 2.);
+			p.drawRoundedRect(r, pillR, pillR);
+			if (pressed) {
+				p.setBrush(Exd::Md3::StateLayerColor(
+					active ? colors.accent : colors.fg,
+					Exd::Md3::StateLayer::Pressed));
+				p.drawRoundedRect(r, pillR, pillR);
+			} else if (active && hovered) {
+				p.setBrush(Exd::Md3::StateLayerColor(
+					colors.accent,
+					Exd::Md3::StateLayer::Hover));
+				p.drawRoundedRect(r, pillR, pillR);
+			}
+			if (!active) {
+				auto rim = colors.fg;
+				rim.setAlphaF(hovered ? 0.16 : 0.09);
+				p.setPen(QPen(rim, 1.0));
+				p.setBrush(Qt::NoBrush);
+				p.drawRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), pillR, pillR);
+			}
 		}
-		p.setPen(active ? colors.accent : (hovered ? colors.fg : colors.sub));
-		p.setFont(_timeFont->f);
+		p.setPen(active ? colors.accent : (hovered || pressed ? colors.fg : colors.sub));
+		p.setFont(_pillFont->f);
 		p.drawText(r, Qt::AlignCenter, topButtonLabel(b));
 	}
 }
@@ -2314,9 +2372,10 @@ void View::paintControlsMd3(
 		const Exd::Md3::LiquidGlassStyle &glass,
 		bool useGlass) {
 	const auto sliderBase = sliderRect();
+	const auto showLyrics = PlayerShowLyricsCard() && (width() >= S(460));
 	const auto rawAlign = PlayerTitleAlign();
 	const auto centerTitle = (rawAlign == 2)
-		|| (rawAlign == 0 && !PlayerShowLyricsCard() && PlayerAutoCenter());
+		|| (rawAlign == 0 && !showLyrics && PlayerAutoCenter());
 	const auto textLeft = centerTitle ? sliderBase.x() + S(36) : sliderBase.x();
 	const auto textWidth = centerTitle
 		? std::max(S(60), sliderBase.width() - S(72))
@@ -2333,16 +2392,24 @@ void View::paintControlsMd3(
 	p.setPen(colors.sub);
 	p.setFont(_subtitleFont->f);
 	p.drawText(
-		QRect(textLeft, S(350), textWidth, _subtitleFont->height),
+		QRect(textLeft, S(352), textWidth, _subtitleFont->height),
 		titleFlags,
 		_subtitleFont->elided(_performer, textWidth));
 
 	const auto heartCenter = buttonCenter(Button::Heart);
 	const auto saved = isSavedToProfile();
-	if (saved || _over == Button::Heart) {
+	const auto heartOver = (_over == Button::Heart);
+	const auto heartPressed = (_pressedButton == Button::Heart);
+	if (saved || heartOver || heartPressed) {
 		p.setPen(Qt::NoPen);
 		p.setBrush(saved ? colors.tonal : colors.raised);
 		p.drawEllipse(QPointF(heartCenter), S(18), S(18));
+		if (heartPressed) {
+			p.setBrush(Exd::Md3::StateLayerColor(
+				saved ? colors.accent : colors.fg,
+				Exd::Md3::StateLayer::Pressed));
+			p.drawEllipse(QPointF(heartCenter), S(18), S(18));
+		}
 	}
 	PaintHeartIcon(
 		p,
@@ -2442,7 +2509,7 @@ void View::paintControlsMd3(
 
 	p.setFont(_timeFont->f);
 	p.setPen(colors.sub);
-	const auto timesTop = slider.y() + slider.height() + S(10);
+	const auto timesTop = slider.y() + slider.height() + S(8);
 	p.drawText(
 		QRect(slider.x(), timesTop, slider.width(), _timeFont->height),
 		Qt::AlignLeft,
@@ -2454,17 +2521,17 @@ void View::paintControlsMd3(
 
 	const auto btnScale = PlayerButtonScale() / 100.0;
 
-	const auto paintSkip = [&](QPoint center, bool forward, bool over) {
-		const auto r = int(std::round(S(26) * btnScale));
+	const auto paintSkip = [&](QPoint center, bool forward, bool over, bool pressed) {
+		const auto r = int(std::round(S(26) * btnScale * (pressed ? 0.94 : 1.0)));
 		if (useGlass) {
 			Exd::Md3::PaintLiquidGlass(
 				p,
 				QRectF(center.x() - r, center.y() - r, r * 2, r * 2),
 				r,
 				glass);
-			if (over) {
+			if (over || pressed) {
 				auto ov = colors.accent;
-				ov.setAlphaF(0.2);
+				ov.setAlphaF(pressed ? 0.28 : 0.18);
 				p.setPen(Qt::NoPen);
 				p.setBrush(ov);
 				p.drawEllipse(QPointF(center), r, r);
@@ -2473,6 +2540,12 @@ void View::paintControlsMd3(
 			p.setPen(Qt::NoPen);
 			p.setBrush(over ? colors.tonal : colors.raised);
 			p.drawEllipse(QPointF(center), r, r);
+			if (pressed) {
+				p.setBrush(Exd::Md3::StateLayerColor(
+					colors.fg,
+					Exd::Md3::StateLayer::Pressed));
+				p.drawEllipse(QPointF(center), r, r);
+			}
 		}
 		p.setPen(Qt::NoPen);
 		p.setBrush(colors.fg);
@@ -2496,8 +2569,13 @@ void View::paintControlsMd3(
 	paintSkip(
 		buttonCenter(Button::Previous),
 		false,
-		_over == Button::Previous);
-	paintSkip(buttonCenter(Button::Next), true, _over == Button::Next);
+		_over == Button::Previous,
+		_pressedButton == Button::Previous);
+	paintSkip(
+		buttonCenter(Button::Next),
+		true,
+		_over == Button::Next,
+		_pressedButton == Button::Next);
 
 	const auto &settings = Core::App().settings();
 	const auto shuffle = (settings.playerOrderMode()
@@ -2514,10 +2592,23 @@ void View::paintControlsMd3(
 			center.y() - size / 2,
 			size,
 			size);
-		if (active || _over == button) {
+		const auto btnOver = (_over == button);
+		const auto btnPressed = (_pressedButton == button);
+		if (active || btnOver || btnPressed) {
 			p.setPen(Qt::NoPen);
 			p.setBrush(active ? colors.tonal : colors.raised);
 			p.drawEllipse(rect);
+			if (btnPressed) {
+				p.setBrush(Exd::Md3::StateLayerColor(
+					active ? colors.accent : colors.fg,
+					Exd::Md3::StateLayer::Pressed));
+				p.drawEllipse(rect);
+			} else if (active && btnOver) {
+				p.setBrush(Exd::Md3::StateLayerColor(
+					colors.accent,
+					Exd::Md3::StateLayer::Hover));
+				p.drawEllipse(rect);
+			}
 		}
 		icon.paintInCenter(
 			p,
@@ -2546,17 +2637,29 @@ void View::paintControlsMd3(
 	}
 
 	const auto play = buttonCenter(Button::Play);
-	const auto playRadius = float64(S(32)) * btnScale;
+	const auto playing = Media::Player::ShowPauseIcon(_state.state);
+	const auto playPressed = (_pressedButton == Button::Play);
+	const auto playRadius = float64(S(32)) * btnScale * (playPressed ? 0.94 : 1.0);
+	const auto playRect = QRectF(
+		play.x() - playRadius,
+		play.y() - playRadius,
+		playRadius * 2.0,
+		playRadius * 2.0);
+	const auto playPath = playing
+		? Exd::Md3::SquirclePath(playRect, playRadius * 0.58, 0.65)
+		: [&] {
+			auto circle = QPainterPath();
+			circle.addEllipse(playRect);
+			return circle;
+		}();
 	p.setPen(Qt::NoPen);
 	auto playBg = colors.accent;
-	if (_over == Button::Play) {
-		playBg = QColor(
-			anim::interpolate(playBg.red(), colors.fg.red(), 0.12),
-			anim::interpolate(playBg.green(), colors.fg.green(), 0.12),
-			anim::interpolate(playBg.blue(), colors.fg.blue(), 0.12));
+	if (playPressed) {
+		playBg = Mix(playBg, colors.bg, 0.12);
+	} else if (_over == Button::Play) {
+		playBg = Mix(playBg, colors.fg, 0.12);
 	}
-	p.setBrush(playBg);
-	p.drawEllipse(QPointF(play), playRadius, playRadius);
+	p.fillPath(playPath, playBg);
 	if (useGlass) {
 		auto rimTop = colors.onAccent;
 		rimTop.setAlpha(130);
@@ -2567,7 +2670,7 @@ void View::paintControlsMd3(
 		gRim.setColorAt(1., rimBot);
 		p.setPen(QPen(QBrush(gRim), 1.4));
 		p.setBrush(Qt::NoBrush);
-		p.drawEllipse(QPointF(play), playRadius, playRadius);
+		p.drawPath(playPath);
 		p.setPen(Qt::NoPen);
 	}
 	p.setBrush(colors.onAccent);
@@ -2617,7 +2720,7 @@ void View::paintControlsClassic(
 	p.setPen(colors.sub);
 	p.setFont(_subtitleFont->f);
 	p.drawText(
-		QRect(textLeft, S(350), textWidth, _subtitleFont->height),
+		QRect(textLeft, S(352), textWidth, _subtitleFont->height),
 		titleFlags,
 		_subtitleFont->elided(_performer, textWidth));
 
@@ -2665,7 +2768,7 @@ void View::paintControlsClassic(
 
 	p.setFont(_timeFont->f);
 	p.setPen(colors.sub);
-	const auto timesTop = sliderBase.y() + sliderBase.height() + S(10);
+	const auto timesTop = sliderBase.y() + sliderBase.height() + S(8);
 	p.drawText(
 		QRect(sliderBase.x(), timesTop, sliderBase.width(), _timeFont->height),
 		Qt::AlignLeft,
@@ -2755,9 +2858,16 @@ void View::paintControlsClassic(
 	}
 
 	const auto play = buttonCenter(Button::Play);
-	const auto playRadius = float64(S(28)) * btnScale;
+	const auto playPressed = (_pressedButton == Button::Play);
+	const auto playRadius = float64(S(28)) * btnScale * (playPressed ? 0.94 : 1.0);
+	auto playBg = colors.accent;
+	if (playPressed) {
+		playBg = Mix(playBg, colors.bg, 0.12);
+	} else if (_over == Button::Play) {
+		playBg = Mix(playBg, colors.fg, 0.12);
+	}
 	p.setPen(Qt::NoPen);
-	p.setBrush(colors.accent);
+	p.setBrush(playBg);
 	p.drawEllipse(QPointF(play), playRadius, playRadius);
 	p.setBrush(colors.onAccent);
 	if (Media::Player::ShowPauseIcon(_state.state)) {
@@ -2825,9 +2935,27 @@ void View::paintLyrics(QPainter &p, const ExdColors &colors) {
 		const auto distFade = (synced && !current && blurFade)
 			? std::clamp(1.0 - std::abs(i - _current) * 0.12, 0.25, 0.55)
 			: 1.0;
-		auto color = (current || !synced || !blurFade) ? colors.fg : colors.sub;
+		const auto hoveredLine = synced
+			&& !current
+			&& (_over == Button::Line)
+			&& (_overLine == i);
+		const auto lineRect = QRect(rect.x(), top, rect.width(), line.height);
+		if (hoveredLine) {
+			auto hl = colors.fg;
+			hl.setAlphaF(0.08 * edgeFade);
+			p.setPen(Qt::NoPen);
+			p.setBrush(hl);
+			const auto pillRect = lineRect.marginsAdded(
+				QMargins(S(8), S(3), S(8), S(3))).intersected(rect);
+			p.drawRoundedRect(pillRect, S(8), S(8));
+		}
+		auto color = (current || hoveredLine || !synced || !blurFade)
+			? colors.fg
+			: colors.sub;
 		const auto lineAlpha = current
 			? 1.
+			: hoveredLine
+			? 0.92
 			: blurFade
 			? (passed ? 0.55 : 0.85)
 			: (passed ? 0.58 : 0.75);
@@ -2835,7 +2963,7 @@ void View::paintLyrics(QPainter &p, const ExdColors &colors) {
 		p.setPen(color);
 		p.setFont((current ? _currentFont : _lineFont)->f);
 		p.drawText(
-			QRect(rect.x(), top, rect.width(), line.height),
+			lineRect,
 			alignFlag | Qt::AlignTop | Qt::TextWordWrap,
 			line.text.isEmpty() ? QString(QChar(0x266A)) : line.text);
 	}
@@ -2917,13 +3045,6 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu ? u"\u041C\u0443\u0437\u044B\u043A\u0430\u043B\u044C\u043D\u044B\u0439 \u043F\u043B\u0435\u0435\u0440"_q : u"Music Player"_q,
-			isRu
-				? u"\u041F\u0430\u043B\u0438\u0442\u0440\u0430, \u043E\u0431\u043B\u043E\u0436\u043A\u0430, \u0432\u043E\u043B\u043D\u043E\u043E\u0431\u0440\u0430\u0437\u043D\u0430\u044F \u043F\u0435\u0440\u0435\u043C\u043E\u0442\u043A\u0430 \u0438 \u0442\u0435\u043A\u0441\u0442\u044B \u043F\u0435\u0441\u0435\u043D"_q
-				: u"Palette, cover art, wavy seekbar, karaoke lyrics, and playback controls"_q,
-			&st::menuIconSoundOn);
 
 		const auto weakBox = base::make_weak(box.get());
 		const auto addToggle = [](
@@ -3139,7 +3260,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		(*rebuildHandle)();
 
 		// 4. Lyrics & SongRec
-		Exd::Md3::AddSectionLabel(content, isRu ? u"\u0422\u0435\u043A\u0441\u0442\u044B \u043F\u0435\u0441\u0435\u043D (Lyrics) \u0438 SongRec"_q : u"Lyrics & SongRec"_q);
+		Exd::Md3::AddSectionLabel(content, isRu ? u"\u0422\u0435\u043A\u0441\u0442\u044B \u043F\u0435\u0441\u0435\u043D \u0438 SongRec"_q : u"Lyrics & SongRec"_q);
 		const auto lyricsChoicesCard = Exd::Md3::AddCard(content);
 		const auto weakLyricsChoices = QPointer<Ui::VerticalLayout>(lyricsChoicesCard);
 		const auto rebuildLyricsChoices = box->lifetime().make_state<Fn<void()>>();

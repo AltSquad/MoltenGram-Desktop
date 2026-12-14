@@ -727,23 +727,28 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 
 		const auto content = box->verticalLayout();
 		const auto broadcasting = Service::Instance().isBroadcasting();
-		const auto heroSub = broadcasting
-			? ((isRu
-				? u"\u0421\u0435\u0439\u0447\u0430\u0441 \u0438\u0433\u0440\u0430\u0435\u0442: "_q
-				: u"Broadcasting: "_q) + Service::Instance().currentTrack().formatted())
-			: (isRu
-				? u"\u0410\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438 \u043E\u0442\u043E\u0431\u0440\u0430\u0436\u0430\u0439\u0442\u0435 \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u0442\u0440\u0435\u043A \u0432 \u043F\u0440\u043E\u0444\u0438\u043B\u0435 \u0438 Last.fm"_q
-				: u"Automatically display active playback on your profile and Last.fm"_q);
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu
-				? u"\u0422\u0440\u0430\u043D\u0441\u043B\u044F\u0446\u0438\u044F \u043C\u0443\u0437\u044B\u043A\u0438"_q
-				: u"Music Broadcast & Status"_q,
-			heroSub,
-			&st::menuIconSoundOn,
+		const auto statusCard = Exd::Md3::AddCard(content);
+		const auto statusRow = Exd::Md3::AddCardRow(
+			statusCard,
+			broadcasting
+				? Service::Instance().currentTrack().formatted()
+				: (isRu
+					? u"\u041D\u0435\u0442 \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u0432\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u0435\u0434\u0435\u043D\u0438\u044F"_q
+					: u"No active playback"_q),
+			broadcasting
+				? (isRu
+					? u"\u0422\u0440\u0430\u043D\u0441\u043B\u044F\u0446\u0438\u044F \u0430\u043A\u0442\u0438\u0432\u043D\u0430"_q
+					: u"Broadcasting to profile"_q)
+				: QString(),
+			nullptr,
 			broadcasting
 				? (isRu ? u"\u0412 \u042D\u0424\u0418\u0420\u0415"_q : u"LIVE"_q)
-				: (isRu ? u"\u041E\u0416\u0418\u0414\u0410\u041D\u0418\u0415"_q : u"IDLE"_q));
+				: (isRu ? u"\u041E\u0416\u0418\u0414\u0410\u041D\u0418\u0415"_q : u"IDLE"_q),
+			QColor(),
+			QColor(),
+			broadcasting,
+			&st::menuIconSoundOn);
+		statusRow->setAttribute(Qt::WA_TransparentForMouseEvents, true);
 
 		const auto enabledState = box->lifetime().make_state<bool>(IsEnabled());
 		const auto toBioState = box->lifetime().make_state<bool>(BroadcastToBioEnabled());
@@ -784,8 +789,8 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		Exd::Md3::AddCardToggle(
 			targetsCard,
 			isRu
-				? u"\u0421\u043A\u0440\u044B\u0442\u0430\u044F \u043A\u043E\u0434\u0438\u0440\u043E\u0432\u043A\u0430 Zero-Width (\u0432\u0438\u0434\u043D\u043E \u0432 MoltenGram)"_q
-				: u"Hide track in bio with Zero-Width codec (invisible)"_q,
+				? u"\u0421\u043A\u0440\u044B\u0442\u0430\u044F \u043A\u043E\u0434\u0438\u0440\u043E\u0432\u043A\u0430 (Zero-Width)"_q
+				: u"Hide track in bio (Zero-Width)"_q,
 			*hiddenState,
 			[=](bool checked) {
 				*hiddenState = checked;
@@ -833,16 +838,10 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				? u"\u0414\u043B\u044F \u0441\u043A\u0440\u043E\u0431\u0431\u043B\u0438\u043D\u0433\u0430 \u0443\u043A\u0430\u0436\u0438\u0442\u0435 \u0441\u043E\u0431\u0441\u0442\u0432\u0435\u043D\u043D\u044B\u0435 API-\u043A\u043B\u044E\u0447 \u0438 \u0441\u0435\u043A\u0440\u0435\u0442 Last.fm (last.fm/api/account/create). \u041F\u043E\u043A\u0430 \u043E\u043D\u0438 \u043D\u0435 \u0437\u0430\u0434\u0430\u043D\u044B, \u0441\u043A\u0440\u043E\u0431\u0431\u043B\u0438\u043D\u0433 \u043E\u0442\u043A\u043B\u044E\u0447\u0451\u043D."_q
 				: u"Scrobbling requires your own Last.fm API key and secret (create one at last.fm/api/account/create). Scrobbling is disabled until both are configured."_q);
 		const auto fieldMargins = QMargins(
-			style::ConvertScale(14),
+			style::ConvertScale(16),
 			style::ConvertScale(4),
-			style::ConvertScale(14),
-			style::ConvertScale(6));
-		lastFmCard->add(
-			object_ptr<Ui::FlatLabel>(
-				lastFmCard,
-				rpl::single(credsNotice),
-				st::boxDividerLabel),
-			fieldMargins);
+			style::ConvertScale(16),
+			style::ConvertScale(8));
 
 		const auto lastFmUserField = lastFmCard->add(
 			object_ptr<Ui::InputField>(
@@ -876,27 +875,16 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				LastFmSessionKey()),
 			fieldMargins);
 
-		Exd::Md3::AddSectionLabel(
-			content,
-			isRu ? u"\u0422\u0435\u043A\u0443\u0449\u0438\u0439 \u0441\u0442\u0430\u0442\u0443\u0441"_q : u"Current Playback Status"_q);
-		const auto statusCard = Exd::Md3::AddCard(content, style::ConvertScale(10));
-		const auto statusText = broadcasting
-			? ((isRu
-				? u"\u0422\u0440\u0430\u043D\u0441\u043B\u044F\u0446\u0438\u044F: "_q
-				: u"Broadcasting: "_q) + Service::Instance().currentTrack().formatted())
-			: (isRu
-				? u"\u041F\u043B\u0435\u0435\u0440 \u043D\u0435 \u0432\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u043E\u0434\u0438\u0442 \u043C\u0443\u0437\u044B\u043A\u0443"_q
-				: u"Player is currently idle (no active playback)"_q);
-		statusCard->add(
+		content->add(
 			object_ptr<Ui::FlatLabel>(
-				statusCard,
-				rpl::single(statusText),
-				st::defaultFlatLabel),
+				content,
+				rpl::single(credsNotice),
+				st::boxDividerLabel),
 			QMargins(
-				style::ConvertScale(16),
-				style::ConvertScale(8),
-				style::ConvertScale(16),
-				style::ConvertScale(8)));
+				style::ConvertScale(18),
+				style::ConvertScale(6),
+				style::ConvertScale(18),
+				style::ConvertScale(4)));
 
 		Ui::AddSkip(content, style::ConvertScale(8));
 		const auto weakController = base::make_weak(controller);

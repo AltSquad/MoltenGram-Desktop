@@ -421,12 +421,7 @@ void ShowKeyBox(not_null<Window::SessionController*> controller) {
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto content = box->verticalLayout();
 
-		Exd::Md3::AddHeroHeader(
-			content,
-			tr::lng_exd_ai_key(tr::now),
-			tr::lng_exd_ai_key_about(tr::now),
-			&st::menuIconLock,
-			u"AI"_q);
+		Ui::AddSkip(content, style::ConvertScale(4));
 
 		Exd::Md3::AddSectionLabel(content, tr::lng_exd_ai_key(tr::now));
 		const auto keyCard = Exd::Md3::AddCard(content, 8);
@@ -441,12 +436,22 @@ void ShowKeyBox(not_null<Window::SessionController*> controller) {
 				style::ConvertScale(4),
 				style::ConvertScale(16),
 				style::ConvertScale(8)));
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				tr::lng_exd_ai_key_about(),
+				st::boxDividerLabel),
+			style::margins(
+				style::ConvertScale(18),
+				style::ConvertScale(6),
+				style::ConvertScale(18),
+				style::ConvertScale(4)));
 
 		Exd::Md3::AddSectionLabel(
 			content,
 			isRu
-				? u"\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0439 \u043F\u0440\u043E\u043C\u043F\u0442 \u0438 \u0440\u0430\u0441\u0441\u0443\u0436\u0434\u0435\u043D\u0438\u044F"_q
-				: u"System Prompt & Reasoning"_q);
+				? u"\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0439 \u043F\u0440\u043E\u043C\u043F\u0442"_q
+				: u"System Prompt"_q);
 		const auto promptCard = Exd::Md3::AddCard(content, 8);
 		const auto promptField = promptCard->add(
 			object_ptr<Ui::InputField>(
@@ -487,9 +492,13 @@ void ShowKeyBox(not_null<Window::SessionController*> controller) {
 			default: return u"Telegram"_q;
 			}
 		};
-		const auto controlsWrap = promptCard->add(
-			object_ptr<Ui::VerticalLayout>(promptCard));
-		const auto weakControls = QPointer<Ui::VerticalLayout>(controlsWrap);
+		Exd::Md3::AddSectionLabel(
+			content,
+			isRu
+				? u"\u0413\u0435\u043D\u0435\u0440\u0430\u0446\u0438\u044F \u0438 \u0433\u043E\u043B\u043E\u0441"_q
+				: u"Generation & Voice"_q);
+		const auto optionsCard = Exd::Md3::AddCard(content);
+		const auto weakControls = QPointer<Ui::VerticalLayout>(optionsCard);
 		const auto weakBox = base::make_weak(box.get());
 		const auto rebuildControls = box->lifetime().make_state<Fn<void()>>();
 		*rebuildControls = [=] {
@@ -533,7 +542,10 @@ void ShowKeyBox(not_null<Window::SessionController*> controller) {
 					}
 				},
 				sttName(curStt));
-			weakControls->resizeToWidth(weakBox->width());
+			if (const auto card = weakControls->parentWidget()
+				; card && card->width() > 0) {
+				weakControls->resizeToWidth(card->width());
+			}
 		};
 		(*rebuildControls)();
 
