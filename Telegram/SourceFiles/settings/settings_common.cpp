@@ -436,13 +436,21 @@ void Icon::paint(QPainter &p, int x, int y) const {
 	if (hasM3Tonal() && Exd::Md3::M3ListItemsEnabled()) {
 		const auto sz = size();
 		const auto rect = QRect(x, y, sz.width(), sz.height());
+		const auto circleSide = std::min(
+			std::min(sz.width(), sz.height()),
+			style::ConvertScale(28));
+		const auto circleRect = QRectF(
+			rect.center().x() - circleSide * 0.5,
+			rect.center().y() - circleSide * 0.5,
+			circleSide,
+			circleSide);
 		const auto bg = Exd::Md3::M3TonalBackground(_m3ColorTop, _m3ColorBottom);
 		const auto fg = Exd::Md3::M3TonalForeground(_m3ColorTop, _m3ColorBottom);
 		{
 			auto hq = PainterHighQualityEnabler(p);
 			p.setPen(Qt::NoPen);
 			p.setBrush(bg);
-			p.drawEllipse(QRectF(rect));
+			p.drawEllipse(circleRect);
 		}
 		_icon->paintInCenter(p, rect, fg);
 		return;
@@ -480,8 +488,8 @@ bool Icon::hasM3Tonal() const {
 QSize Icon::size() const {
 	if (hasM3Tonal() && Exd::Md3::M3ListItemsEnabled()) {
 		const auto side = std::max(
-			style::ConvertScale(34),
-			std::max(_icon->width(), _icon->height()) + style::ConvertScale(8));
+			style::ConvertScale(26),
+			std::max(_icon->width(), _icon->height()) + style::ConvertScale(4));
 		return QSize(side, side);
 	}
 	return _icon->size();

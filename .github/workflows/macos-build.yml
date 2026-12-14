@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_UPGRADE: "1"
+  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+
 jobs:
   build:
     if: github.event_name != 'release' || github.event.release.tag_name != 'deps-cache'
@@ -157,6 +162,17 @@ jobs:
 
       - name: Patch nullability annotations
         run: python3 tdesktop/.github/patches/fix_owt_nullability.py
+
+      - name: Install prebuilt ccache
+        run: |
+          CCACHE_DIR="${RUNNER_TEMP}/ccache-bin"
+          rm -rf "$CCACHE_DIR"
+          mkdir -p "$CCACHE_DIR"
+          CCACHE_URL="https://github.com/ccache/ccache/releases/download/v4.10.2/ccache-4.10.2-darwin.tar.gz"
+          curl -fsSL "$CCACHE_URL" | tar -xz --strip-components=1 -C "$CCACHE_DIR" "ccache-4.10.2-darwin/ccache"
+          chmod +x "${CCACHE_DIR}/ccache"
+          echo "$CCACHE_DIR" >> "$GITHUB_PATH"
+          "${CCACHE_DIR}/ccache" --version
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@5ebbd400eff9e74630f759d94ddd7b6c26299639 # v1.2

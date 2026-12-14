@@ -163,7 +163,8 @@ struct FabColors {
 [[nodiscard]] FabColors ResolveFabColors(
 		ColorStyle style,
 		ItemStyle itemStyle,
-		bool md3Enabled) {
+		bool md3Enabled,
+		bool useGlassPills = false) {
 	FabColors out;
 	if (!md3Enabled) {
 		out.bg = st::windowBgActive->c;
@@ -218,6 +219,16 @@ struct FabColors {
 		out.pillFg = out.fg;
 		out.pillIcon = out.fg;
 		break;
+	}
+	if (md3Enabled && useGlassPills) {
+		const auto glassBackdropEstimate = BlendColor(
+			st::windowBg->c,
+			out.pillBg,
+			0.22);
+		out.pillFg = Exd::Md3::EnsureWcagAaBody(
+			tokens.onSurface,
+			glassBackdropEstimate);
+		out.pillIcon = out.pillFg;
 	}
 	return out;
 }
@@ -470,6 +481,16 @@ void PaintFabButtonSurface(
 		p.setPen(Qt::NoPen);
 		p.setBrush(bg);
 		p.drawPath(path);
+		p.save();
+		p.setClipPath(path, Qt::IntersectClip);
+		auto sep = md3Enabled
+			? Exd::Md3::CurrentSurfaceTokens().surface
+			: st::dialogsBg->c;
+		sep.setAlphaF(0.65);
+		p.setPen(QPen(sep, style::ConvertScaleExact(2.5)));
+		p.setBrush(Qt::NoBrush);
+		p.drawPath(path);
+		p.restore();
 	}
 
 	// Hover (+8%) / Pressed (+12%) tonal state layer
@@ -1532,9 +1553,10 @@ void Widget::paintEvent(QPaintEvent *e) {
 	const auto alignLeft = (CurrentAlignment() == Alignment::Left);
 	const auto btnSize = ButtonPixelSize(CurrentSize());
 
+	const auto useGlassPills = md3Enabled && (glass || itemStyle == ItemStyle::GlassOutline);
 	const auto morphT = SpeedDialEnabled() ? std::clamp(_morphProgress, 0.0, 1.0) : 0.0;
-	const auto idleColors = ResolveFabColors(CurrentColorStyle(), itemStyle, md3Enabled);
-	const auto activeColors = ResolveFabColors(CurrentActiveColorStyle(), itemStyle, md3Enabled);
+	const auto idleColors = ResolveFabColors(CurrentColorStyle(), itemStyle, md3Enabled, useGlassPills);
+	const auto activeColors = ResolveFabColors(CurrentActiveColorStyle(), itemStyle, md3Enabled, useGlassPills);
 
 	auto fabBg = idleColors.bg;
 	auto fabFg = idleColors.fg;
@@ -1545,9 +1567,8 @@ void Widget::paintEvent(QPaintEvent *e) {
 			fabBg);
 	}
 
-	// 1. Speed-Dial Menu Pills (staggered bottom-to-top, zero drop shadow, zero 1px border)
+	// 1. Speed-Dial Menu Pills (staggered bottom-to-top)
 	if (SpeedDialEnabled() && _visibleActionCount > 0) {
-		const auto useGlassPills = md3Enabled && (glass || itemStyle == ItemStyle::GlassOutline);
 		const auto leadPad = style::ConvertScale(18);
 		const auto iconBox = style::ConvertScale(20);
 		const auto iconGap = style::ConvertScale(12);
@@ -1587,6 +1608,13 @@ void Widget::paintEvent(QPaintEvent *e) {
 			pillPath.addRoundedRect(baseRect, radius, radius);
 
 			if (useGlassPills) {
+				const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+				auto backing = tokens.surfaceContainerHigh;
+				backing.setAlphaF(0.45);
+				p.setPen(Qt::NoPen);
+				p.setBrush(backing);
+				p.drawPath(pillPath);
+
 				auto glassStyle = Exd::Md3::CurrentLiquidGlassStyle();
 				glassStyle.tint = idleColors.pillBg;
 				glassStyle.tintAmount = std::max(glassStyle.tintAmount, 30);
@@ -1594,6 +1622,11 @@ void Widget::paintEvent(QPaintEvent *e) {
 				p.save();
 				p.setClipPath(pillPath);
 				Exd::Md3::PaintLiquidGlass(p, baseRect, radius, glassStyle);
+				auto border = tokens.onSurface;
+				border.setAlphaF(0.20);
+				p.setPen(QPen(border, style::ConvertScaleExact(2.0)));
+				p.setBrush(Qt::NoBrush);
+				p.drawPath(pillPath);
 				p.restore();
 			} else {
 				p.setPen(Qt::NoPen);

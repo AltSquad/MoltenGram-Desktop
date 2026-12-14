@@ -1269,6 +1269,81 @@ LiquidGlassStyle CurrentLiquidGlassStyle() {
 	return s;
 }
 
+namespace {
+
+void SeparableBoxBlurPass(QImage &img, int boxRadius) {
+	const auto w = img.width();
+	const auto h = img.height();
+	if (w < 2 || h < 2 || boxRadius < 1) {
+		return;
+	}
+	const auto r = std::clamp(boxRadius, 1, 24);
+	const auto div = 2 * r + 1;
+	const auto half = div >> 1;
+	std::vector<QRgb> buf(std::size_t(w) * std::size_t(h));
+
+	// Horizontal pass into buf.
+	for (auto y = 0; y < h; ++y) {
+		const auto *src = reinterpret_cast<const QRgb*>(img.constScanLine(y));
+		auto *dst = buf.data() + std::size_t(y) * std::size_t(w);
+		auto sumA = 0;
+		auto sumR = 0;
+		auto sumG = 0;
+		auto sumB = 0;
+		for (auto i = -r; i <= r; ++i) {
+			const auto px = src[std::clamp(i, 0, w - 1)];
+			sumA += qAlpha(px);
+			sumR += qRed(px);
+			sumG += qGreen(px);
+			sumB += qBlue(px);
+		}
+		for (auto x = 0; x < w; ++x) {
+			dst[x] = qRgba(
+				(sumR + half) / div,
+				(sumG + half) / div,
+				(sumB + half) / div,
+				(sumA + half) / div);
+			const auto addPx = src[std::min(x + r + 1, w - 1)];
+			const auto subPx = src[std::max(x - r, 0)];
+			sumA += qAlpha(addPx) - qAlpha(subPx);
+			sumR += qRed(addPx) - qRed(subPx);
+			sumG += qGreen(addPx) - qGreen(subPx);
+			sumB += qBlue(addPx) - qBlue(subPx);
+		}
+	}
+
+	// Vertical pass from buf back into img.
+	for (auto x = 0; x < w; ++x) {
+		auto sumA = 0;
+		auto sumR = 0;
+		auto sumG = 0;
+		auto sumB = 0;
+		for (auto i = -r; i <= r; ++i) {
+			const auto px = buf[std::size_t(std::clamp(i, 0, h - 1)) * std::size_t(w) + std::size_t(x)];
+			sumA += qAlpha(px);
+			sumR += qRed(px);
+			sumG += qGreen(px);
+			sumB += qBlue(px);
+		}
+		for (auto y = 0; y < h; ++y) {
+			auto *dstLine = reinterpret_cast<QRgb*>(img.scanLine(y));
+			dstLine[x] = qRgba(
+				(sumR + half) / div,
+				(sumG + half) / div,
+				(sumB + half) / div,
+				(sumA + half) / div);
+			const auto addPx = buf[std::size_t(std::min(y + r + 1, h - 1)) * std::size_t(w) + std::size_t(x)];
+			const auto subPx = buf[std::size_t(std::max(y - r, 0)) * std::size_t(w) + std::size_t(x)];
+			sumA += qAlpha(addPx) - qAlpha(subPx);
+			sumR += qRed(addPx) - qRed(subPx);
+			sumG += qGreen(addPx) - qGreen(subPx);
+			sumB += qBlue(addPx) - qBlue(subPx);
+		}
+	}
+}
+
+} // namespace
+
 QImage BlurBackdrop(
 		const QImage &source,
 		int blurRadius,
@@ -1319,21 +1394,22 @@ QImage BlurBackdrop(
 		return out;
 	}
 
-	// Downscale BEFORE per-pixel HSL adjustment so large (e.g. 1000x1000) covers
-	// never stall the UI thread.
-	const auto factor = std::clamp(1.0 / (1.0 + radius / 5.5), 0.06, 1.0);
-	const auto smallW = std::max(4, int(std::lround(origSize.width() * factor)));
-	const auto smallH = std::max(4, int(std::lround(origSize.height() * factor)));
+	const auto factor = std::clamp(1.0 / (1.0 + radius / 14.0), 0.25, 1.0);
+	const auto smallW = std::max(8, int(std::lround(origSize.width() * factor)));
+	const auto smallH = std::max(8, int(std::lround(origSize.height() * factor)));
 	auto small = source.scaled(
 		smallW,
 		smallH,
 		Qt::IgnoreAspectRatio,
-		Qt::SmoothTransformation);
-	// Second soft pass blends blockiness cleanly.
-	const auto halfW = std::max(4, smallW * 3 / 4);
-	const auto halfH = std::max(4, smallH * 3 / 4);
-	small = small.scaled(halfW, halfH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-		.scaled(smallW, smallH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+		Qt::SmoothTransformation)
+		.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+
+	const auto boxRadius = std::clamp(int(std::lround(radius * factor * 0.5)), 1, 16);
+	const auto passes = (radius >= 8) ? 3 : 2;
+	for (auto pass = 0; pass < passes; ++pass) {
+		SeparableBoxBlurPass(small, boxRadius);
+	}
+
 	small = applyVibrancy(std::move(small));
 	auto out = small.scaled(
 		origSize,
@@ -1462,54 +1538,77 @@ void PaintLiquidGlass(
 	}
 
 	const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
+	const auto opNorm = std::clamp(style.opacity / 100., 0.0, 1.0);
 	auto baseColor = st::windowBg->c;
-	const auto veilScale = hasBackdrop ? (dark ? 0.54 : 0.72) : 0.90;
-	const auto veilMin = hasBackdrop ? (dark ? 0.34 : 0.54) : (dark ? 0.42 : 0.62);
-	baseColor.setAlphaF(std::clamp(
-		(style.opacity / 100.) * veilScale,
-		veilMin,
-		0.96));
-	p.fillPath(path, baseColor);
+	if (hasBackdrop) {
+		const auto veilAlpha = std::clamp(
+			0.10 + opNorm * (dark ? 0.12 : 0.14),
+			0.12,
+			0.22);
+		baseColor.setAlphaF(veilAlpha);
+		p.fillPath(path, baseColor);
+	} else {
+		const auto fillAlpha = dark
+			? std::clamp(0.18 + opNorm * 0.14, 0.18, 0.32)
+			: std::clamp(0.35 + opNorm * 0.20, 0.35, 0.55);
+		baseColor.setAlphaF(fillAlpha);
+		p.fillPath(path, baseColor);
+
+		QLinearGradient innerLum(rect.topLeft(), rect.bottomLeft());
+		auto topLum = QColor(255, 255, 255);
+		topLum.setAlphaF(dark ? 0.10 : 0.28);
+		auto midLum = QColor(255, 255, 255);
+		midLum.setAlphaF(dark ? 0.02 : 0.06);
+		auto botLum = QColor(255, 255, 255);
+		botLum.setAlphaF(dark ? 0.05 : 0.12);
+		innerLum.setColorAt(0.0, topLum);
+		innerLum.setColorAt(0.45, midLum);
+		innerLum.setColorAt(1.0, botLum);
+		p.fillPath(path, innerLum);
+	}
 
 	if (style.tintAmount > 0 && style.tint.isValid()) {
 		auto tintColor = style.tint;
-		tintColor.setAlphaF((style.tintAmount / 100.) * 0.58);
+		tintColor.setAlphaF((style.tintAmount / 100.) * (hasBackdrop ? 0.26 : 0.32));
 		p.fillPath(path, tintColor);
 	}
 
 	if (style.refraction > 0) {
 		const auto refrK = style.refraction / 100.;
-		const auto band = std::max(2.0, std::min(rect.width(), rect.height()) * 0.08);
+		const auto rimWidth = style::ConvertScaleExact(1.25);
+		const auto inset = rimWidth * 0.5;
 		QLinearGradient refrGrad(rect.topLeft(), rect.bottomRight());
-		auto edgeLight = dark ? QColor(255, 255, 255) : QColor(255, 255, 255);
-		edgeLight.setAlphaF(0.24 * refrK);
-		auto edgeClear = edgeLight;
-		edgeClear.setAlphaF(0.0);
-		auto bottomRefr = style.tint.isValid() ? style.tint : QColor(255, 255, 255);
-		bottomRefr.setAlphaF(0.18 * refrK);
+		auto edgeLight = QColor(255, 255, 255);
+		edgeLight.setAlphaF(dark ? (0.38 + 0.17 * refrK) : (0.45 + 0.25 * refrK));
+		auto edgeClear = QColor(255, 255, 255, 0);
+		auto bottomRefr = QColor(255, 255, 255);
+		bottomRefr.setAlphaF(dark ? (0.14 + 0.08 * refrK) : (0.12 + 0.10 * refrK));
 		refrGrad.setColorAt(0.0, edgeLight);
-		refrGrad.setColorAt(0.28, edgeClear);
-		refrGrad.setColorAt(0.75, edgeClear);
+		refrGrad.setColorAt(0.42, edgeClear);
+		refrGrad.setColorAt(0.68, edgeClear);
 		refrGrad.setColorAt(1.0, bottomRefr);
-		p.setPen(QPen(QBrush(refrGrad), band));
+		p.setPen(QPen(QBrush(refrGrad), rimWidth));
 		p.setBrush(Qt::NoBrush);
-		p.drawPath(path);
+		p.drawRoundedRect(
+			rect.adjusted(inset, inset, -inset, -inset),
+			std::max(0.0, clampedRadius - inset),
+			std::max(0.0, clampedRadius - inset));
 	}
 
 	if (style.dispersion > 0) {
 		const auto dispK = style.dispersion / 100.;
-		const auto offset = 0.8 + dispK * 1.4;
+		const auto offset = 0.7 + dispK * 1.1;
 		auto warm = QColor(255, 110, 110);
-		warm.setAlphaF(0.16 * dispK);
-		p.setPen(QPen(warm, 1.4));
+		warm.setAlphaF(0.10 * dispK);
+		p.setPen(QPen(warm, 1.0));
 		p.setBrush(Qt::NoBrush);
 		p.drawRoundedRect(
 			rect.adjusted(offset, offset * 0.6, -offset * 0.4, -offset * 0.4),
 			clampedRadius,
 			clampedRadius);
 		auto cool = QColor(90, 225, 245);
-		cool.setAlphaF(0.16 * dispK);
-		p.setPen(QPen(cool, 1.4));
+		cool.setAlphaF(0.10 * dispK);
+		p.setPen(QPen(cool, 1.0));
 		p.drawRoundedRect(
 			rect.adjusted(-offset * 0.4, -offset * 0.4, -offset, -offset * 0.6),
 			clampedRadius,
@@ -1520,13 +1619,13 @@ void PaintLiquidGlass(
 		const auto hlK = style.highlight / 100.;
 		QLinearGradient sheen(rect.topLeft(), QPointF(rect.left(), rect.bottom()));
 		auto topWhite = QColor(255, 255, 255);
-		topWhite.setAlphaF((dark ? 0.22 : 0.45) * hlK);
+		topWhite.setAlphaF((dark ? 0.16 : 0.34) * hlK);
 		auto midWhite = QColor(255, 255, 255);
-		midWhite.setAlphaF((dark ? 0.04 : 0.10) * hlK);
+		midWhite.setAlphaF((dark ? 0.03 : 0.08) * hlK);
 		auto zero = QColor(255, 255, 255, 0);
 		sheen.setColorAt(0.0, topWhite);
-		sheen.setColorAt(0.35, midWhite);
-		sheen.setColorAt(0.65, zero);
+		sheen.setColorAt(0.32, midWhite);
+		sheen.setColorAt(0.60, zero);
 		p.fillPath(path, sheen);
 	}
 

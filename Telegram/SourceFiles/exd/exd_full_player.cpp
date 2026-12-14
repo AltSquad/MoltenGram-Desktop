@@ -2825,11 +2825,13 @@ void View::paintLyrics(QPainter &p, const ExdColors &colors) {
 		const auto distFade = (synced && !current && blurFade)
 			? std::clamp(1.0 - std::abs(i - _current) * 0.12, 0.25, 0.55)
 			: 1.0;
-		auto color = (current || !synced) ? colors.fg : colors.sub;
-		color.setAlphaF(color.alphaF()
-			* (current ? 1. : passed ? 0.55 : 0.85)
-			* distFade
-			* edgeFade);
+		auto color = (current || !synced || !blurFade) ? colors.fg : colors.sub;
+		const auto lineAlpha = current
+			? 1.
+			: blurFade
+			? (passed ? 0.55 : 0.85)
+			: (passed ? 0.58 : 0.75);
+		color.setAlphaF(color.alphaF() * lineAlpha * distFade * edgeFade);
 		p.setPen(color);
 		p.setFont((current ? _currentFont : _lineFont)->f);
 		p.drawText(
@@ -2956,7 +2958,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			Exd::Md3::AddCardRow(
 				card,
 				label,
-				currentText,
+				QString(),
 				[=] {
 					controller->show(Box([=](not_null<Ui::GenericBox*> choice) {
 						choice->setWidth(Exd::Md3::BoxWidth());

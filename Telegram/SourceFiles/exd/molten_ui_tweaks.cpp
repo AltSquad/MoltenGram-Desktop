@@ -24,7 +24,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/molten_ai_extras.h"
 #include "exd/molten_avatar_shapes.h"
 #include "exd/molten_backup.h"
-#include "exd/molten_badge_3d.h"
 #include "exd/molten_bot_sync.h"
 #include "exd/molten_chat_extras.h"
 #include "exd/molten_custom_commands.h"
@@ -154,8 +153,6 @@ void OpenIndexedSetting(
 		Exd::MoltenCommands::ShowSettingsBox(controller);
 	} else if (id == u"vosk"_q) {
 		Exd::Vosk::ShowSettingsBox(controller);
-	} else if (id == u"badge_3d"_q) {
-		Exd::Badge3D::ShowBadgeSheet(controller, u"MoltenGram"_q, 1);
 	} else if (id == u"hide_elements"_q) {
 		ShowHideElementsBox(controller);
 	} else if (id == u"menus_buttons"_q) {
@@ -206,7 +203,6 @@ std::vector<SettingIndexEntry> SettingsIndex() {
 		{ u"inline_math"_q, u"Inline Math & Converters"_q, u"Инлайн-вычисления"_q, u"math calc currency unit timezone ="_q, true },
 		{ u"custom_commands"_q, u"Custom Commands"_q, u"Кастомные команды"_q, u"commands autocomplete prefix"_q, false },
 		{ u"vosk"_q, u"Offline Speech-to-Text (Vosk)"_q, u"Оффлайн-расшифровка (Vosk)"_q, u"vosk voice stt transcribe offline"_q, true },
-		{ u"badge_3d"_q, u"3D Badge Viewer"_q, u"3D-просмотр бейджа"_q, u"badge 3d engraving supporter"_q, true },
 		{ u"hide_elements"_q, u"Hide UI Elements"_q, u"Скрытие элементов интерфейса"_q, u"hide stories archive reactions share phone status gift fab ai"_q, true },
 		{ u"menus_buttons"_q, u"Delete & Message Defaults"_q, u"Удаление и поведение сообщений"_q, u"delete revoke everyone toast send as"_q, true },
 		{ u"whats_new"_q, u"What's New in MoltenGram"_q, u"Что нового в MoltenGram"_q, u"changelog release notes news"_q, true },

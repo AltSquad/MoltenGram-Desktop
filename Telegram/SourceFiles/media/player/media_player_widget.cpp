@@ -442,16 +442,19 @@ void Widget::updateControlsGeometry() {
 
 	if (style::Md3Enabled() && Exd::Bool(u"md3_mini_player"_q)) {
 		const auto &margins = st::exdMediaPlayerPlaqueMargins;
-		const auto plaqueHeight = st::mediaPlayerHeight
-			- margins.top()
-			- margins.bottom();
-		const auto inset = margins.left() + plaqueHeight / 2;
+		const auto seekLeft = getNameLeft();
+		const auto seekRight = (_over || !_narrow)
+			? _rightControls->x()
+			: (width() - getNameRight());
+		const auto seekWidth = std::max(0, seekRight - seekLeft);
+		const auto bottomMargin = style::ConvertScale(2);
 		_playbackSlider->setGeometry(
-			inset,
+			seekLeft,
 			st::mediaPlayerHeight
 				- margins.bottom()
+				- bottomMargin
 				- st::mediaPlayerPlayback.fullWidth,
-			width() - inset * 2,
+			seekWidth,
 			st::mediaPlayerPlayback.fullWidth);
 	} else {
 		_playbackSlider->setGeometry(
@@ -477,6 +480,23 @@ void Widget::updateControlsWrapVisibility() {
 	_rightControls->toggle(
 		_over || !_narrow,
 		isHidden() ? anim::type::instant : anim::type::normal);
+	if (style::Md3Enabled() && Exd::Bool(u"md3_mini_player"_q)) {
+		const auto &margins = st::exdMediaPlayerPlaqueMargins;
+		const auto seekLeft = getNameLeft();
+		const auto seekRight = (_over || !_narrow)
+			? _rightControls->x()
+			: (width() - getNameRight());
+		const auto seekWidth = std::max(0, seekRight - seekLeft);
+		const auto bottomMargin = style::ConvertScale(2);
+		_playbackSlider->setGeometry(
+			seekLeft,
+			st::mediaPlayerHeight
+				- margins.bottom()
+				- bottomMargin
+				- st::mediaPlayerPlayback.fullWidth,
+			seekWidth,
+			st::mediaPlayerPlayback.fullWidth);
+	}
 }
 
 void Widget::paintEvent(QPaintEvent *e) {
@@ -509,28 +529,35 @@ void Widget::paintEvent(QPaintEvent *e) {
 			p.drawRoundedRect(plaque, radius, radius);
 		}
 		const auto seekStyle = Exd::Md3::EffectiveMiniPlayerSeekbarStyle();
-		if (seekStyle.mode != Exd::Md3::SeekbarMode::Default && _playbackSlider) {
+		if (seekStyle.mode != Exd::Md3::SeekbarMode::Default
+			&& _playbackSlider
+			&& !_playbackSlider->isHidden()) {
 			const auto sg = _playbackSlider->geometry();
 			if (sg.width() > 8) {
 				QPainterPath scratch;
 				const auto val = std::clamp(_playbackProgress->value(), 0., 1.);
 				const auto phase = (crl::now() % 100000) * 0.004 * seekStyle.waveSpeed;
+				const auto miniWaveAmp = std::min(
+					float64(seekStyle.waveAmplitude) * 0.5,
+					float64(style::ConvertScale(2)));
 				Exd::Md3::PaintCustomSeekbar(
 					p,
-					QRectF(sg.x(), sg.y() - style::ConvertScale(2), sg.width(), std::max(sg.height(), style::ConvertScale(8))),
+					QRectF(sg),
 					val,
 					val,
 					_over ? 1. : 0.4,
 					false,
 					false,
-					seekStyle.waveAmplitude * 0.65,
+					miniWaveAmp,
 					phase,
 					seekStyle,
 					st::mediaPlayerActiveFg->c,
 					st::mediaPlayerInactiveFg->c,
 					st::mediaPlayerInactiveFg->c,
 					st::mediaPlayerActiveFg->c,
-					scratch);
+					scratch,
+					nullptr,
+					true);
 			}
 		}
 		return;
@@ -696,12 +723,33 @@ void Widget::updateLabelsGeometry() {
 		- left
 		- getNameRight();
 	_nameLabel->resizeToNaturalWidth(widthForName);
-	_nameLabel->moveToLeft(left, st::mediaPlayerNameTop - st::mediaPlayerName.style.font->ascent);
+	const auto md3Mini = style::Md3Enabled() && Exd::Bool(u"md3_mini_player"_q);
+	const auto nameTopOffset = md3Mini ? style::ConvertScale(4) : 0;
+	_nameLabel->moveToLeft(
+		left,
+		st::mediaPlayerNameTop - nameTopOffset - st::mediaPlayerName.style.font->ascent);
 
 	const auto right = getTimeRight();
 	_timeLabel->moveToRight(right, st::mediaPlayerNameTop - st::mediaPlayerTime.font->ascent);
 
 	updateControlsWrapGeometry();
+
+	if (md3Mini) {
+		const auto &margins = st::exdMediaPlayerPlaqueMargins;
+		const auto seekRight = (_over || !_narrow)
+			? _rightControls->x()
+			: (width() - getNameRight());
+		const auto seekWidth = std::max(0, seekRight - left);
+		const auto bottomMargin = style::ConvertScale(2);
+		_playbackSlider->setGeometry(
+			left,
+			st::mediaPlayerHeight
+				- margins.bottom()
+				- bottomMargin
+				- st::mediaPlayerPlayback.fullWidth,
+			seekWidth,
+			st::mediaPlayerPlayback.fullWidth);
+	}
 }
 
 void Widget::updateRepeatToggleIcon() {

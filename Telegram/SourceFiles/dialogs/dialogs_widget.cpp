@@ -352,6 +352,32 @@ Widget::Widget(
 	_scroll->widthValue() | rpl::on_next([=](int width) {
 		_innerList->resizeToWidth(width);
 	}, _innerList->lifetime());
+	const auto fabSpacer = _innerList->add(object_ptr<Ui::RpWidget>(_innerList));
+	fabSpacer->resize(0, 0);
+	fabSpacer->hide();
+	if (_fab) {
+		const auto syncFabSpacer = [=] {
+			const auto want = (!_fab->isHidden() && Exd::Fab::Enabled())
+				? (Exd::Fab::ButtonPixelSize(Exd::Fab::CurrentSize())
+					+ style::ConvertScale(28))
+				: 0;
+			if (fabSpacer->height() != want) {
+				fabSpacer->resize(fabSpacer->width(), want);
+			}
+			if (fabSpacer->isVisible() != (want > 0)) {
+				fabSpacer->setVisible(want > 0);
+			}
+		};
+		_fab->shownValue() | rpl::on_next([=](bool) {
+			syncFabSpacer();
+			updateScrollUpPosition();
+		}, fabSpacer->lifetime());
+		_fab->heightValue() | rpl::on_next([=](int) {
+			syncFabSpacer();
+			updateScrollUpPosition();
+		}, fabSpacer->lifetime());
+		syncFabSpacer();
+	}
 	if (_layout == Layout::Main) {
 		SetupLoadingSkeleton(
 			_scroll,
@@ -1634,12 +1660,18 @@ void Widget::startScrollUpButtonAnimation(bool shown) {
 
 void Widget::updateScrollUpPosition() {
 	// _scrollToTop is a child widget of _scroll, not me.
-	const auto fabOffset = (_fab
+	const auto fabRightVisible = (_fab
 		&& !_fab->isHidden()
 		&& Exd::Fab::Enabled()
-		&& Exd::Fab::CurrentAlignment() == Exd::Fab::Alignment::Right)
-		? (Exd::Fab::ButtonPixelSize(Exd::Fab::CurrentSize())
-			+ style::ConvertScale(28))
+		&& Exd::Fab::CurrentAlignment() == Exd::Fab::Alignment::Right);
+	const auto collapsedOffset = Exd::Fab::ButtonPixelSize(Exd::Fab::CurrentSize())
+		+ style::ConvertScale(28);
+	const auto fabExpanded = fabRightVisible
+		&& (_fab->isSpeedDialOpen() || _fab->height() > collapsedOffset);
+	const auto fabOffset = fabRightVisible
+		? (fabExpanded
+			? std::max(collapsedOffset, _fab->height() + style::ConvertScale(24))
+			: collapsedOffset)
 		: 0;
 	auto top = anim::interpolate(
 		0,
@@ -1648,8 +1680,11 @@ void Widget::updateScrollUpPosition() {
 	_scrollToTop->moveToRight(
 		st::historyToDownPosition.x(),
 		_scroll->height() - top);
+	const auto clippedAtTop = fabExpanded
+		&& (_scroll->height() - top < style::ConvertScale(8));
 	const auto shouldBeHidden
-		= !_scrollToTopIsShown && !_scrollToTopShown.animating();
+		= (!_scrollToTopIsShown && !_scrollToTopShown.animating())
+		|| clippedAtTop;
 	if (shouldBeHidden != _scrollToTop->isHidden()) {
 		_scrollToTop->setVisible(!shouldBeHidden);
 	}

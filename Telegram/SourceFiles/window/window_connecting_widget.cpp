@@ -412,6 +412,11 @@ void ConnectionState::changeVisibilityWithLayout(const Layout &layout) {
 		setLayout(layout);
 	} else {
 		_currentLayout.visible = layout.visible;
+		if (_widget) {
+			_widget->setLayout(_currentLayout);
+			_widget->update();
+		}
+		refreshProgressVisibility();
 	}
 }
 
@@ -425,8 +430,8 @@ void ConnectionState::setLayout(const Layout &layout) {
 
 void ConnectionState::refreshProgressVisibility() {
 	if (_widget) {
-		_widget->setProgressVisibility(_contentWidth.animating()
-			|| _currentLayout.progressShown);
+		_widget->setProgressVisibility(_currentLayout.visible
+			&& (_contentWidth.animating() || _currentLayout.progressShown));
 	}
 }
 
@@ -541,6 +546,12 @@ rpl::producer<> ConnectionState::Widget::refreshStateRequests() const {
 }
 
 void ConnectionState::Widget::paintEvent(QPaintEvent *e) {
+	if (!_currentLayout.visible
+		|| (_currentLayout.contentWidth == 0
+			&& !_currentLayout.progressShown
+			&& !_currentLayout.proxyEnabled)) {
+		return;
+	}
 	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 

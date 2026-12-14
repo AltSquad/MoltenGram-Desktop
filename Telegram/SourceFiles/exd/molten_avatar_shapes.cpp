@@ -1186,19 +1186,90 @@ namespace {
 	return path;
 }
 
+void BubbleBoxBlurPass(QImage &img, int boxRadius) {
+	const auto w = img.width();
+	const auto h = img.height();
+	if (w < 2 || h < 2 || boxRadius < 1) {
+		return;
+	}
+	const auto r = std::clamp(boxRadius, 1, 16);
+	const auto div = 2 * r + 1;
+	const auto half = div >> 1;
+	std::vector<QRgb> buf(std::size_t(w) * std::size_t(h));
+
+	for (auto y = 0; y < h; ++y) {
+		const auto *src = reinterpret_cast<const QRgb*>(img.constScanLine(y));
+		auto *dst = buf.data() + std::size_t(y) * std::size_t(w);
+		auto sumA = 0;
+		auto sumR = 0;
+		auto sumG = 0;
+		auto sumB = 0;
+		for (auto i = -r; i <= r; ++i) {
+			const auto px = src[std::clamp(i, 0, w - 1)];
+			sumA += qAlpha(px);
+			sumR += qRed(px);
+			sumG += qGreen(px);
+			sumB += qBlue(px);
+		}
+		for (auto x = 0; x < w; ++x) {
+			dst[x] = qRgba(
+				(sumR + half) / div,
+				(sumG + half) / div,
+				(sumB + half) / div,
+				(sumA + half) / div);
+			const auto addPx = src[std::min(x + r + 1, w - 1)];
+			const auto subPx = src[std::max(x - r, 0)];
+			sumA += qAlpha(addPx) - qAlpha(subPx);
+			sumR += qRed(addPx) - qRed(subPx);
+			sumG += qGreen(addPx) - qGreen(subPx);
+			sumB += qBlue(addPx) - qBlue(subPx);
+		}
+	}
+
+	for (auto x = 0; x < w; ++x) {
+		auto sumA = 0;
+		auto sumR = 0;
+		auto sumG = 0;
+		auto sumB = 0;
+		for (auto i = -r; i <= r; ++i) {
+			const auto px = buf[std::size_t(std::clamp(i, 0, h - 1)) * std::size_t(w) + std::size_t(x)];
+			sumA += qAlpha(px);
+			sumR += qRed(px);
+			sumG += qGreen(px);
+			sumB += qBlue(px);
+		}
+		for (auto y = 0; y < h; ++y) {
+			auto *dstLine = reinterpret_cast<QRgb*>(img.scanLine(y));
+			dstLine[x] = qRgba(
+				(sumR + half) / div,
+				(sumG + half) / div,
+				(sumB + half) / div,
+				(sumA + half) / div);
+			const auto addPx = buf[std::size_t(std::min(y + r + 1, h - 1)) * std::size_t(w) + std::size_t(x)];
+			const auto subPx = buf[std::size_t(std::max(y - r, 0)) * std::size_t(w) + std::size_t(x)];
+			sumA += qAlpha(addPx) - qAlpha(subPx);
+			sumR += qRed(addPx) - qRed(subPx);
+			sumG += qGreen(addPx) - qGreen(subPx);
+			sumB += qBlue(addPx) - qBlue(subPx);
+		}
+	}
+}
+
 [[nodiscard]] QImage BlurBackdropPixmap(const QPixmap &source) {
 	if (source.isNull() || source.width() <= 0 || source.height() <= 0) {
 		return {};
 	}
 	const auto img = source.toImage().convertToFormat(
 		QImage::Format_ARGB32_Premultiplied);
-	const auto smallW = std::max(8, img.width() / 8);
-	const auto smallH = std::max(8, img.height() / 8);
-	const auto down = img.scaled(
+	const auto smallW = std::max(12, img.width() / 3);
+	const auto smallH = std::max(12, img.height() / 3);
+	auto down = img.scaled(
 		smallW,
 		smallH,
 		Qt::IgnoreAspectRatio,
 		Qt::SmoothTransformation);
+	BubbleBoxBlurPass(down, 3);
+	BubbleBoxBlurPass(down, 3);
 	return down.scaled(
 		img.size(),
 		Qt::IgnoreAspectRatio,
@@ -1281,56 +1352,56 @@ void PaintGlassBubble(
 		}
 	} else if (backgroundAverage.has_value()) {
 		auto bgTint = *backgroundAverage;
-		bgTint.setAlphaF(isDark ? 0.28 : 0.22);
+		bgTint.setAlphaF(isDark ? 0.14 : 0.10);
 		p.fillPath(path, bgTint);
 	}
 
 	// 2. Translucent frosted bubble fill using theme message tint.
 	auto fillColor = baseColor;
-	const auto minAlpha = isDark ? 0.38 : 0.50;
+	const auto minAlpha = isDark ? 0.18 : 0.26;
 	const auto effectiveAlpha = simple.selected
-		? std::max(0.78, opacityNorm)
-		: std::clamp(opacityNorm * (isDark ? 0.74 : 0.84), minAlpha, 0.90);
+		? std::clamp(opacityNorm * 0.75, 0.48, 0.72)
+		: std::clamp(opacityNorm * (isDark ? 0.44 : 0.50), minAlpha, 0.62);
 	fillColor.setAlphaF(effectiveAlpha);
 	p.fillPath(path, fillColor);
 
 	// 3. Liquid glass specular sheen gradient (top highlight + subtle bottom depth).
 	QLinearGradient sheen(g.topLeft(), g.bottomLeft());
 	if (isDark) {
-		sheen.setColorAt(0.00, QColor(255, 255, 255, 30));
-		sheen.setColorAt(0.35, QColor(255, 255, 255, 8));
-		sheen.setColorAt(0.80, QColor(255, 255, 255, 0));
-		sheen.setColorAt(1.00, QColor(255, 255, 255, 16));
+		sheen.setColorAt(0.00, QColor(255, 255, 255, 38));
+		sheen.setColorAt(0.32, QColor(255, 255, 255, 10));
+		sheen.setColorAt(0.75, QColor(255, 255, 255, 0));
+		sheen.setColorAt(1.00, QColor(255, 255, 255, 14));
 	} else {
-		sheen.setColorAt(0.00, QColor(255, 255, 255, 86));
-		sheen.setColorAt(0.40, QColor(255, 255, 255, 24));
-		sheen.setColorAt(0.85, QColor(255, 255, 255, 0));
-		sheen.setColorAt(1.00, QColor(255, 255, 255, 40));
+		sheen.setColorAt(0.00, QColor(255, 255, 255, 95));
+		sheen.setColorAt(0.35, QColor(255, 255, 255, 28));
+		sheen.setColorAt(0.80, QColor(255, 255, 255, 0));
+		sheen.setColorAt(1.00, QColor(255, 255, 255, 36));
 	}
 	p.fillPath(path, sheen);
 
 	p.restore();
 
-	// 4. Luminous frosted rim stroke.
+	// 4. Crisp diagonal luminous rim stroke.
 	if (StrokeEnabled()) {
 		p.save();
 		auto hqStroke = PainterHighQualityEnabler(p);
 		QLinearGradient rimGrad(g.topLeft(), g.bottomRight());
 		if (isDark) {
-			rimGrad.setColorAt(0.0, QColor(255, 255, 255, 76));
-			rimGrad.setColorAt(0.5, QColor(255, 255, 255, 24));
-			rimGrad.setColorAt(1.0, QColor(255, 255, 255, 48));
+			rimGrad.setColorAt(0.0, QColor(255, 255, 255, 115));
+			rimGrad.setColorAt(0.45, QColor(255, 255, 255, 28));
+			rimGrad.setColorAt(1.0, QColor(255, 255, 255, 56));
 		} else {
 			auto edgeMid = st::windowFg->c;
-			edgeMid.setAlpha(18);
+			edgeMid.setAlpha(22);
 			auto edgeSubtle = st::windowFg->c;
-			edgeSubtle.setAlpha(28);
-			rimGrad.setColorAt(0.0, QColor(255, 255, 255, 175));
-			rimGrad.setColorAt(0.5, edgeMid);
+			edgeSubtle.setAlpha(36);
+			rimGrad.setColorAt(0.0, QColor(255, 255, 255, 195));
+			rimGrad.setColorAt(0.45, edgeMid);
 			rimGrad.setColorAt(1.0, edgeSubtle);
 		}
 		p.setBrush(Qt::NoBrush);
-		p.setPen(QPen(rimGrad, style::ConvertScale(1)));
+		p.setPen(QPen(rimGrad, style::ConvertScaleExact(1.15)));
 		p.drawPath(path);
 		p.restore();
 	}
