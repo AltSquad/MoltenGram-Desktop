@@ -59,7 +59,7 @@ namespace {
 }
 
 [[nodiscard]] QColor QrActiveColor() {
-	return QColor(0x40, 0xA7, 0xE3); // Default windowBgActive.
+	return QColor(0x36, 0x0E, 0x10); // MoltenGram logo maroon.
 }
 
 [[nodiscard]] not_null<Ui::RpWidget*> PrepareQrWidget(
@@ -565,30 +565,13 @@ void QrWidget::cancelled() {
 
 QImage TelegramLogoImage() {
 	const auto size = QSize(st::introQrCenterSize, st::introQrCenterSize);
-	auto result = QImage(
-		size * style::DevicePixelRatio(),
-		QImage::Format_ARGB32_Premultiplied);
-	result.fill(Qt::transparent);
-	result.setDevicePixelRatio(style::DevicePixelRatio());
-	{
-		auto p = QPainter(&result);
-		auto hq = PainterHighQualityEnabler(p);
-		p.setBrush(QrActiveColor());
-		p.setPen(Qt::NoPen);
-		p.drawEllipse(QRect(QPoint(), size));
-		auto glyph = QImage(u":/gui/art/app_icon_glyph.png"_q).scaled(
-			size * style::DevicePixelRatio(),
-			Qt::IgnoreAspectRatio,
-			Qt::SmoothTransformation).convertToFormat(
-				QImage::Format_ARGB32_Premultiplied);
-		{
-			auto q = QPainter(&glyph);
-			q.setCompositionMode(QPainter::CompositionMode_SourceIn);
-			q.fillRect(glyph.rect(), st::activeButtonFg->c);
-		}
-		glyph.setDevicePixelRatio(style::DevicePixelRatio());
-		p.drawImage(QRect(QPoint(), size), glyph);
-	}
+	const auto ratio = style::DevicePixelRatio();
+	auto result = QImage(u":/gui/art/logo_256.png"_q).scaled(
+		size * ratio,
+		Qt::KeepAspectRatio,
+		Qt::SmoothTransformation).convertToFormat(
+			QImage::Format_ARGB32_Premultiplied);
+	result.setDevicePixelRatio(ratio);
 	return result;
 }
 

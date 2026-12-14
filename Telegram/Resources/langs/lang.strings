@@ -408,7 +408,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_edit_caption_attach" = "Sorry, you can't attach new media while editing a message.";
 "lng_edit_caption_voice" = "Sorry, you can't edit messages when you have an unsent voice message.";
 
-"lng_intro_about" = "Unofficial Windows client based on Telegram Desktop.\nMaintained independently.";
+"lng_intro_about" = "Unofficial desktop client based on Telegram Desktop.\nMaintained independently.";
 "lng_start_msgs" = "Start Messaging";
 
 "lng_intro_next" = "Next";
