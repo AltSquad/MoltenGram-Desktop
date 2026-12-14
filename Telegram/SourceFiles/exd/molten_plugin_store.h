@@ -37,7 +37,11 @@ struct CatalogPlugin {
 	QString downloadUrl;
 	QString repoId;
 	QString repoTitle;
+	QString sourceChannel;
 	QString channelPost;
+	QString format = u".plugin"_q;
+	QString size;
+	QString category; // UI, Tweaks, Tools, Media, Chats, Dev
 	QString riskLevel; // SAFE, LOW, MEDIUM, HIGH, CRITICAL
 	int riskScore = 100;
 	QString sha256;
