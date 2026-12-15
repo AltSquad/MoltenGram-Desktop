@@ -1496,6 +1496,10 @@ void PeerListContent::removeRow(not_null<PeerListRow*> row) {
 }
 
 void PeerListContent::clearAllContent() {
+	if (_contextMenu) {
+		_contextMenu->setDestroyedCallback(nullptr);
+		_contextMenu = nullptr;
+	}
 	setSelected(Selected());
 	setPressed(Selected());
 	setContexted(Selected());
@@ -1503,6 +1507,7 @@ void PeerListContent::clearAllContent() {
 	_lastMousePosition = std::nullopt;
 	_rowsById.clear();
 	_rowsByPeer.clear();
+	_hiddenRows.clear();
 	_filterResults.clear();
 	_searchIndex.clear();
 	_rows.clear();

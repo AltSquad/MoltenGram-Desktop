@@ -168,6 +168,9 @@ void ApplyCapture(QWidget *widget) {
 	const auto applied = widget->property("exd_capture").toInt();
 	const auto appliedHandle = widget->property("exd_capture_hwnd")
 		.toULongLong();
+	if (mode == 0 && applied == 0) {
+		return;
+	}
 	if (mode == applied && handle == appliedHandle) {
 		return;
 	}
@@ -593,7 +596,8 @@ bool CaptureFilter::eventFilter(QObject *object, QEvent *event) {
 	}
 	if (event->type() == QEvent::Show || event->type() == QEvent::WinIdChange) {
 		if (const auto widget = qobject_cast<QWidget*>(object)) {
-			if (widget->isWindow()) {
+			const auto isPopup = ((widget->windowFlags() & Qt::WindowType_Mask) == Qt::Popup);
+			if (widget->isWindow() && !(event->type() == QEvent::WinIdChange && isPopup)) {
 				ApplyCapture(widget);
 			}
 		}

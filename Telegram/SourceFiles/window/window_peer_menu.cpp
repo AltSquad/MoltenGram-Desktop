@@ -3445,10 +3445,13 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 				auto menu = base::make_unique_q<Ui::PopupMenu>(
 					parent,
 					st::popupMenuWithIcons);
+				const auto rowId = row->id();
 				menu->addAction(tr::lng_bot_choose_chat(tr::now), [=] {
-					delegate()->peerListSetRowChecked(row, true);
-					_selectionChanges.fire({});
-					refreshSuggestionChecked();
+					if (const auto current = delegate()->peerListFindRow(rowId)) {
+						delegate()->peerListSetRowChecked(current, true);
+						_selectionChanges.fire({});
+						refreshSuggestionChecked();
+					}
 				}, &st::menuIconSelect);
 				return menu;
 			}
