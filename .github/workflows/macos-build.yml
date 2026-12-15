@@ -23,7 +23,7 @@ jobs:
           - runner: macos-15
             arch: arm64
             name: arm64
-            prepare: ''
+            prepare: arm64-only
           - runner: macos-15-intel
             arch: x86_64
             name: x64
@@ -213,9 +213,13 @@ jobs:
         working-directory: tdesktop/out
         env:
           CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
-          CCACHE_BASEDIR: ${{ github.workspace }}/tdesktop
+          CCACHE_BASEDIR: ${{ github.workspace }}
           CCACHE_NOHASHDIR: "1"
-        run: cmake --build . --config Release --target Telegram --parallel 3
+          CCACHE_COMPRESS: "1"
+        run: |
+          ccache -z || true
+          cmake --build . --config Release --target Telegram --parallel 3
+          ccache -s || true
 
       - name: Package
         working-directory: tdesktop/out/Release
