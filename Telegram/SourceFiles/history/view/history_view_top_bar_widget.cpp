@@ -624,12 +624,15 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		p.setClipPath(path);
 	} else {
 		const auto barRect = QRect(0, 0, width(), st::topBarHeight);
-		p.fillRect(barRect, st::topBarBg);
 		if (glassHeader) {
 			auto barGlass = glass;
 			barGlass.blur = 0;
 			barGlass.shadow = 0;
+			barGlass.refraction = 0;
+			barGlass.dispersion = 0;
 			Exd::Md3::PaintLiquidGlass(p, QRectF(barRect), 0., barGlass);
+		} else {
+			p.fillRect(barRect, st::topBarBg);
 		}
 	}
 	if (slidingTop < 0) {

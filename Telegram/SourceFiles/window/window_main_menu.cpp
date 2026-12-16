@@ -509,7 +509,22 @@ MainMenu::MainMenu(
 			snowRaw->paintRequest(
 			) | rpl::on_next([=](const QRect &r) {
 				auto p = QPainter(snowRaw);
-				p.fillRect(r, st::mainMenuBg);
+				const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+				if (glass.enabled && Exd::Bool(u"glass_menus"_q)) {
+					auto coverGlass = glass;
+					coverGlass.blur = 0;
+					coverGlass.shadow = 0;
+					coverGlass.refraction = 0;
+					coverGlass.dispersion = 0;
+					coverGlass.rim = 0;
+					Exd::Md3::PaintLiquidGlass(
+						p,
+						QRectF(snowRaw->rect()),
+						0.,
+						coverGlass);
+				} else {
+					p.fillRect(r, st::mainMenuBg);
+				}
 				drawName(p);
 				snow->paint(p, snowRaw->rect());
 			}, snowRaw->lifetime());
@@ -1232,6 +1247,8 @@ void MainMenu::paintEvent(QPaintEvent *e) {
 	const auto clip = e->rect();
 	const auto cover = QRect(0, 0, width(), st::mainMenuCoverHeight);
 
+	const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+	const auto glassMenu = glass.enabled && Exd::Bool(u"glass_menus"_q);
 	if (const auto radius = Exd::Md3::DrawerCorners()
 				? st::mainMenuRadius
 				: 0;
@@ -1245,8 +1262,27 @@ void MainMenu::paintEvent(QPaintEvent *e) {
 				height()),
 			radius,
 			radius);
-		auto hq = PainterHighQualityEnabler(p);
-		p.fillPath(path, st::mainMenuBg);
+		if (glassMenu) {
+			auto drawerGlass = glass;
+			drawerGlass.blur = 0;
+			drawerGlass.shadow = 0;
+			p.save();
+			p.setClipPath(path);
+			Exd::Md3::PaintLiquidGlass(
+				p,
+				QRectF(rect()),
+				0.,
+				drawerGlass);
+			p.restore();
+		} else {
+			auto hq = PainterHighQualityEnabler(p);
+			p.fillPath(path, st::mainMenuBg);
+		}
+	} else if (glassMenu) {
+		auto drawerGlass = glass;
+		drawerGlass.blur = 0;
+		drawerGlass.shadow = 0;
+		Exd::Md3::PaintLiquidGlass(p, QRectF(rect()), 0., drawerGlass);
 	} else {
 		p.fillRect(clip, st::mainMenuBg);
 	}

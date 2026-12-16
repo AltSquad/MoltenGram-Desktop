@@ -633,8 +633,24 @@ void PaintRow(
 		: 0;
 	const auto highlight = QRectF(
 		geometry.marginsRemoved(st::dialogsRowActiveMargins));
+	const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+	const auto glassDialogs = glass.enabled && Exd::Bool(u"glass_dialogs"_q);
+	const auto paintGlassRowBase = [&] {
+		auto rowGlass = glass;
+		rowGlass.blur = 0;
+		rowGlass.shadow = 0;
+		rowGlass.refraction = 0;
+		rowGlass.dispersion = 0;
+		rowGlass.rim = 0;
+		rowGlass.highlight = 0;
+		Exd::Md3::PaintLiquidGlass(p, QRectF(geometry), 0., rowGlass);
+	};
 	if (activeRadius > 0) {
-		p.fillRect(geometry, context.currentBg);
+		if (glassDialogs) {
+			paintGlassRowBase();
+		} else {
+			p.fillRect(geometry, context.currentBg);
+		}
 		const auto exdOpacity = context.active
 			? 1.
 			: (context.exdHover >= 0.)
@@ -643,10 +659,7 @@ void PaintRow(
 			? 1.
 			: 0.;
 		if (exdOpacity > 0.) {
-			const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
-			const auto glassActive = context.active
-				&& glass.enabled
-				&& Exd::Bool(u"glass_dialogs"_q);
+			const auto glassActive = context.active && glassDialogs;
 			if (glassActive) {
 				auto pillGlass = glass;
 				pillGlass.blur = 0;
@@ -667,6 +680,17 @@ void PaintRow(
 				p.drawRoundedRect(highlight, activeRadius, activeRadius);
 				p.setOpacity(1.);
 			}
+		}
+	} else if (glassDialogs) {
+		paintGlassRowBase();
+		if (context.active) {
+			auto pillGlass = glass;
+			pillGlass.blur = 0;
+			pillGlass.shadow = 0;
+			pillGlass.opacity = std::min(pillGlass.opacity, 42);
+			pillGlass.tint = st::dialogsBgActive->c;
+			pillGlass.tintAmount = 48;
+			Exd::Md3::PaintLiquidGlass(p, QRectF(geometry), 0., pillGlass);
 		}
 	} else {
 		p.fillRect(geometry, bg);

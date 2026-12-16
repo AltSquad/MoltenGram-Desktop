@@ -352,8 +352,7 @@ void NormalizeSlotWidths(
 } // namespace
 
 bool Enabled() {
-	return Exd::Md3::Enabled()
-		&& Config::Instance().boolValue(u"md3_media_carousel"_q);
+	return Config::Instance().boolValue(u"md3_media_carousel"_q);
 }
 
 int OuterPadding() {

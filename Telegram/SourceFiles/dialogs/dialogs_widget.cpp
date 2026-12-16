@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_update_box.h"
 
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 
 #include "api/api_authorizations.h"
 #include "api/api_chat_filters.h"
@@ -1437,7 +1438,23 @@ void Widget::updateCommunityAddChatButton() {
 		object_ptr<Ui::RpWidget>(_innerList)));
 	const auto placeholder = _communityAddChatPlaceholder.get();
 	placeholder->paintOn([placeholder](QPainter &p) {
-		p.fillRect(placeholder->rect(), st::dialogsBg);
+		const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+		if (glass.enabled && Exd::Bool(u"glass_dialogs"_q)) {
+			auto panelGlass = glass;
+			panelGlass.blur = 0;
+			panelGlass.shadow = 0;
+			panelGlass.refraction = 0;
+			panelGlass.dispersion = 0;
+			panelGlass.rim = 0;
+			panelGlass.highlight = 0;
+			Exd::Md3::PaintLiquidGlass(
+				p,
+				QRectF(placeholder->rect()),
+				0.,
+				panelGlass);
+		} else {
+			p.fillRect(placeholder->rect(), st::dialogsBg);
+		}
 	});
 
 	raw->setParent(_scroll);
@@ -5382,9 +5399,30 @@ void Widget::paintEvent(QPaintEvent *e) {
 		st::dialogsBg,
 		st::dialogsBgOver,
 		_childListShown.current());
+	const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+	const auto glassDialogs = glass.enabled && Exd::Bool(u"glass_dialogs"_q);
+	const auto paintBg = [&](const QRect &area) {
+		if (area.isEmpty()) {
+			return;
+		}
+		if (glassDialogs) {
+			auto panelGlass = glass;
+			panelGlass.blur = 0;
+			panelGlass.shadow = 0;
+			panelGlass.refraction = 0;
+			panelGlass.dispersion = 0;
+			panelGlass.rim = 0;
+			p.save();
+			p.setClipRect(area, Qt::IntersectClip);
+			Exd::Md3::PaintLiquidGlass(p, QRectF(rect()), 0., panelGlass);
+			p.restore();
+		} else {
+			p.fillRect(area, bg);
+		}
+	};
 	auto above = QRect(0, 0, width(), _scroll->y());
 	if (above.intersects(r)) {
-		p.fillRect(above.intersected(r), bg);
+		paintBg(above.intersected(r));
 	}
 
 	auto belowTop = _scroll->y() + _scroll->height();
@@ -5401,7 +5439,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 			+ suggestionsSkip;
 		const auto aboveBottom = above.y() + above.height();
 		if (top > aboveBottom) {
-			p.fillRect(0, aboveBottom, width(), top - aboveBottom, bg);
+			paintBg(QRect(0, aboveBottom, width(), top - aboveBottom));
 		}
 		Ui::DrawPixmapLeft(p, 0, top, width(), _widthAnimationCache);
 		belowTop = top
@@ -5410,7 +5448,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 
 	auto below = QRect(0, belowTop, width(), height() - belowTop);
 	if (below.intersects(r)) {
-		p.fillRect(below.intersected(r), bg);
+		paintBg(below.intersected(r));
 	}
 }
 
