@@ -153,6 +153,7 @@ GroupedMedia::GroupedMedia(
 	}
 
 	Ensures(!_parts.empty());
+	subscribeCarouselConfig();
 }
 
 GroupedMedia::GroupedMedia(
@@ -168,9 +169,11 @@ GroupedMedia::GroupedMedia(
 	}
 
 	Ensures(!_parts.empty());
+	subscribeCarouselConfig();
 }
 
 GroupedMedia::~GroupedMedia() {
+	_lifetime.destroy();
 	_carouselSpringAnim.stop();
 	if (_carouselSnapTimer) {
 		_carouselSnapTimer->cancel();
@@ -344,6 +347,32 @@ void GroupedMedia::restoreSavedCarouselIndex() {
 	_carouselState.activeIndex = clamped;
 	_carouselScrollPos = float64(clamped);
 	_carouselLayoutDirty = true;
+}
+
+void GroupedMedia::subscribeCarouselConfig() {
+	if (_mode != Mode::Grid || _parts.size() < 2) {
+		return;
+	}
+	Exd::Config::Instance().changes(
+	) | rpl::filter([](const QString &key) {
+		return (key == u"md3_media_carousel"_q) || (key == u"md3"_q);
+	}) | rpl::on_next([=] {
+		const auto nextMode = computeUseCarousel();
+		if (nextMode == _carouselMode) {
+			return;
+		}
+		_carouselMode = nextMode;
+		_carouselLayoutDirty = true;
+		if (!_carouselMode) {
+			_carouselSpringAnim.stop();
+			_carouselGestureActive = false;
+			if (_carouselSnapTimer) {
+				_carouselSnapTimer->cancel();
+			}
+		}
+		history()->owner().requestItemResize(_parent->data());
+		repaint();
+	}, _lifetime);
 }
 
 void GroupedMedia::stopUnfocusedCarouselAnimations() const {
@@ -1197,26 +1226,6 @@ TextState GroupedMedia::getPartState(
 			}
 		}
 		if (hitIndex >= 0 && hitIndex < count) {
-			// Continuously interruptible hover retargeting (Rec 2 Multi-Browse),
-			// gated on genuine pointer movement to prevent stationary-cursor oscillation.
-			const auto movedEnough = (_carouselLastHoverPoint.x() < -5000)
-				|| ((point - _carouselLastHoverPoint).manhattanLength() >= style::ConvertScale(3));
-			if (!_carouselGestureActive
-				&& movedEnough
-				&& hitIndex != _carouselState.activeIndex) {
-				_carouselLastHoverPoint = point;
-				_carouselLastHoveredCard = hitIndex;
-				setCarouselActiveIndex(hitIndex, true);
-				hitFocused = (hitIndex == _carouselState.activeIndex);
-				for (const auto &updated : _carouselLayout.cards) {
-					if (updated.index == hitIndex) {
-						hitRect = updated.rect;
-						break;
-					}
-				}
-			} else if (movedEnough) {
-				_carouselLastHoverPoint = point;
-			}
 			const auto &part = _parts[hitIndex];
 			if (!hitFocused && hitIndex != _carouselState.activeIndex) {
 				auto result = TextState(part.item);
@@ -1236,8 +1245,6 @@ TextState GroupedMedia::getPartState(
 			result.horizontalScroll = true;
 			return result;
 		}
-		_carouselLastHoveredCard = -1;
-		_carouselLastHoverPoint = QPoint(-10000, -10000);
 		auto result = TextState(_parent->data());
 		result.horizontalScroll = inBounds;
 		return result;
@@ -1286,8 +1293,10 @@ PointState GroupedMedia::pointState(QPoint point) const {
 }
 
 TextState GroupedMedia::textState(QPoint point, StateRequest request) const {
-	const auto groupPadding = groupedPadding();
-	auto result = getPartState(point - QPoint(0, groupPadding.top()), request);
+	const auto partPoint = useCarousel()
+		? point
+		: (point - QPoint(0, groupedPadding().top()));
+	auto result = getPartState(partPoint, request);
 	if (const auto tagged = lookupSpoilerTagMedia()) {
 		if (QRect(0, 0, width(), height()).contains(point)) {
 			if (auto link = tagged->spoilerTagLink()) {
@@ -1704,8 +1713,6 @@ bool GroupedMedia::consumeHorizontalScrollPhase(
 			return false;
 		}
 		_carouselGestureActive = true;
-		_carouselLastHoveredCard = -1;
-		_carouselLastHoverPoint = QPoint(-10000, -10000);
 		_carouselDragStartIndex = _carouselState.activeIndex;
 		_carouselScrollPos = startPos;
 		_carouselSpringAnim.stop();

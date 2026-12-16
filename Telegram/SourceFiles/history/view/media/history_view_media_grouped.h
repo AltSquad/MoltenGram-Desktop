@@ -174,6 +174,7 @@ private:
 	void ensureCarouselLayout() const;
 	void ensureGridInitialLayout();
 	void restoreSavedCarouselIndex();
+	void subscribeCarouselConfig();
 	void stopUnfocusedCarouselAnimations() const;
 	void startCarouselSpring() const;
 	void setCarouselActiveIndex(int targetIndex, bool animate) const;
@@ -194,10 +195,9 @@ private:
 	mutable float64 _carouselScrollPos = 0.;
 	mutable int _carouselDragStartIndex = 0;
 	mutable int _lastFocusedHighlightIndex = -1;
-	mutable int _carouselLastHoveredCard = -1;
-	mutable QPoint _carouselLastHoverPoint = QPoint(-10000, -10000);
 	std::vector<QSize> _carouselItemSizes;
 	std::vector<Part> _parts;
+	rpl::lifetime _lifetime;
 	Mode _mode = Mode::Grid;
 	mutable bool _carouselLayoutDirty : 1 = true;
 	mutable bool _carouselGestureActive : 1 = false;

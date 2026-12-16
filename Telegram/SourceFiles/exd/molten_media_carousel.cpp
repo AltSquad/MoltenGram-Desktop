@@ -778,29 +778,27 @@ void PaintChrome(
 	const auto clampedActive = std::clamp(activeIndex, 0, itemCount - 1);
 	auto hq = PainterHighQualityEnabler(p);
 	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
-	const auto useGlass = Exd::Md3::Enabled()
-		&& Exd::Bool(u"glass_enabled"_q)
-		&& Exd::Bool(u"glass_messages"_q);
+	const auto surfaceBase = tokens.surfaceContainerHighest;
+	const auto frostedColor = [&](int alpha) {
+		return QColor(
+			surfaceBase.red() / 3,
+			surfaceBase.green() / 3,
+			surfaceBase.blue() / 3,
+			alpha);
+	};
 
 	// Counter pill ("1 / 5") at top-right (top-left in RTL) of focused hero card.
-	// Zero 1px borders; high-contrast WCAG AA badge.
+	// Fast frosted tonal pill (zero per-frame CPU blur); high-contrast WCAG AA badge.
 	if (!layout.counterPillRect.isEmpty()) {
 		const auto r = QRectF(layout.counterPillRect);
 		const auto pillRadius = r.height() * 0.5;
-		QColor pillBg = QColor(0, 0, 0, dark ? 172 : 162);
-		QColor pillFg = Qt::white;
-		if (useGlass) {
-			auto glassStyle = Exd::Md3::CurrentLiquidGlassStyle();
-			glassStyle.shadow = 0;
-			glassStyle.tint = QColor(0, 0, 0);
-			glassStyle.tintAmount = 48;
-			Exd::Md3::PaintLiquidGlass(p, r, pillRadius, glassStyle);
-			pillFg = Exd::Md3::EnsureWcagAaBody(Qt::white, QColor(20, 20, 24));
-		} else {
-			p.setPen(Qt::NoPen);
-			p.setBrush(pillBg);
-			p.drawRoundedRect(r, pillRadius, pillRadius);
-		}
+		const auto pillBg = frostedColor(dark ? 196 : 180);
+		const auto pillFg = Exd::Md3::EnsureWcagAaBody(
+			Qt::white,
+			QColor(pillBg.red(), pillBg.green(), pillBg.blue()));
+		p.setPen(Qt::NoPen);
+		p.setBrush(pillBg);
+		p.drawRoundedRect(r, pillRadius, pillRadius);
 
 		p.setPen(pillFg);
 		p.setFont(st::semiboldFont);
@@ -872,24 +870,20 @@ void PaintChrome(
 		return;
 	}
 
-	// Prev / Next chevron pills anchored cleanly at viewport edges (zero 1px border)
+	// Prev / Next chevron pills anchored cleanly at viewport edges (fast frosted tonal fill)
 	const auto drawChevron = [&](const QRect &rect, bool pointLeft, bool active) {
 		if (rect.isEmpty()) {
 			return;
 		}
-		const auto alpha = active ? 216 : (hovered ? 168 : 112);
+		const auto alpha = active ? 224 : (hovered ? 176 : 124);
 		const auto ellipseRect = QRectF(rect);
-		if (useGlass && (hovered || active)) {
-			auto glassStyle = Exd::Md3::CurrentLiquidGlassStyle();
-			glassStyle.shadow = 0;
-			glassStyle.tint = QColor(0, 0, 0);
-			glassStyle.tintAmount = active ? 58 : 42;
-			Exd::Md3::PaintLiquidGlass(p, ellipseRect, ellipseRect.width() * 0.5, glassStyle);
-		} else {
-			p.setPen(Qt::NoPen);
-			p.setBrush(QColor(0, 0, 0, alpha));
-			p.drawEllipse(ellipseRect);
-		}
+		const auto chevronBg = frostedColor(alpha);
+		const auto chevronFg = Exd::Md3::EnsureWcagAaBody(
+			Qt::white,
+			QColor(chevronBg.red(), chevronBg.green(), chevronBg.blue()));
+		p.setPen(Qt::NoPen);
+		p.setBrush(chevronBg);
+		p.drawEllipse(ellipseRect);
 
 		const auto center = ellipseRect.center();
 		const auto cx = center.x() + style::ConvertFloatScale(pointLeft ? -0.4 : 0.4);
@@ -907,7 +901,7 @@ void PaintChrome(
 		}
 		p.setBrush(Qt::NoBrush);
 		p.setPen(QPen(
-			Qt::white,
+			chevronFg,
 			std::max(1.2, style::ConvertFloatScale(1.9)),
 			Qt::SolidLine,
 			Qt::RoundCap,
