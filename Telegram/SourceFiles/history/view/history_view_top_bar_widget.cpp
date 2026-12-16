@@ -611,7 +611,12 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		const auto radius = float64(st::exdTopBarPlaqueRadius);
 		const auto path = Ui::Md3StackPlaque(this, plaque, radius);
 		if (glassHeader) {
-			Exd::Md3::PaintLiquidGlass(p, plaque, radius, glass);
+			auto floatingGlass = glass;
+			floatingGlass.shadow = 0;
+			p.save();
+			p.setClipPath(path);
+			Exd::Md3::PaintLiquidGlass(p, plaque, radius, floatingGlass);
+			p.restore();
 		} else {
 			auto hq = PainterHighQualityEnabler(p);
 			p.fillPath(path, _exdPlaqueBg ? *_exdPlaqueBg : st::topBarBg);
@@ -619,12 +624,12 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		p.setClipPath(path);
 	} else {
 		const auto barRect = QRect(0, 0, width(), st::topBarHeight);
+		p.fillRect(barRect, st::topBarBg);
 		if (glassHeader) {
 			auto barGlass = glass;
+			barGlass.blur = 0;
 			barGlass.shadow = 0;
 			Exd::Md3::PaintLiquidGlass(p, QRectF(barRect), 0., barGlass);
-		} else {
-			p.fillRect(barRect, st::topBarBg);
 		}
 	}
 	if (slidingTop < 0) {

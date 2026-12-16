@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/basic_types.h"
 #include "base/call_delayed.h"
 #include "exd/exd_config.h"
+#include "lang/lang_instance.h"
 #include "spellcheck/platform/platform_language.h"
 #include "ui/text/text_entity.h"
 
@@ -545,6 +546,17 @@ void MoltenTranslateProvider::request(
 		TranslateProviderRequest request,
 		LanguageId to,
 		Fn<void(TranslateProviderResult)> done) {
+	if (Exd::Bool(u"translate_follow_app"_q)) {
+		const auto appLang = Lang::LanguageIdOrDefault(Lang::Id())
+			.left(2)
+			.toLower();
+		if (!appLang.isEmpty()) {
+			const auto appLocale = QLocale(appLang);
+			if (appLocale.language() != QLocale::C) {
+				to = LanguageId{ appLocale.language() };
+			}
+		}
+	}
 	const auto toCode = to.twoLetterCode();
 	if (request.text.text.isEmpty() || toCode.isEmpty()) {
 		done(TranslateProviderResult{

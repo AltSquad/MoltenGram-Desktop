@@ -4169,14 +4169,7 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 			.title = tr::lng_molten_liquid_glass(),
 			.icon = M3Icon(&st::menuIconCustomize, kM3Cyan),
 			.onClick = [=] { Exd::Md3::ShowLiquidGlassBox(controller); },
-			.keywords = { u"glass"_q, u"liquid"_q, u"blur"_q },
-		});
-		builder.addButton({
-			.id = u"exd/molten_glass_bubbles"_q,
-			.title = tr::lng_molten_glass_messages(),
-			.icon = M3Icon(&st::exdIconChats, kM3SkyBlue),
-			.onClick = [=] { Exd::GlassBubbles::ShowSettingsBox(controller); },
-			.keywords = { u"glass"_q, u"bubbles"_q, u"frosted"_q },
+			.keywords = { u"glass"_q, u"liquid"_q, u"blur"_q, u"bubbles"_q, u"frosted"_q },
 		});
 		builder.addButton({
 			.id = u"exd/md3"_q,
@@ -4278,6 +4271,7 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 				Exd::Config::Instance().setBool(
 					u"md3_mini_player"_q,
 					!Exd::Bool(u"md3_mini_player"_q));
+				Exd::Md3::RepaintAll();
 			},
 		});
 		builder.addButton({
@@ -4289,6 +4283,7 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 				Exd::Config::Instance().setBool(
 					u"md3_media_carousel"_q,
 					!Exd::Bool(u"md3_media_carousel"_q));
+				Exd::Md3::RepaintAll();
 			},
 		});
 		builder.addButton({
@@ -4300,6 +4295,7 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 				Exd::Config::Instance().setBool(
 					u"qr_md3_card"_q,
 					!Exd::Bool(u"qr_md3_card"_q));
+				Exd::Md3::RepaintAll();
 			},
 		});
 	});
@@ -4590,15 +4586,6 @@ void PartAyuInner(SectionBuilder &builder) {
 				{ u"ghost_typing"_q, &tr::lng_exd_ayu_ghost_typing },
 				{ u"ghost_offline"_q, &tr::lng_exd_ayu_ghost_offline },
 			});
-		AddToggle(
-			builder,
-			u"ayu_ghost_read_after"_q,
-			tr::lng_exd_ayu_ghost_read_after());
-		AddToggle(
-			builder,
-			u"ayu_keep_deleted"_q,
-			tr::lng_exd_ayu_save_deleted(),
-			{ u"deleted"_q });
 		AddToggle(
 			builder,
 			u"ayu_edit_history"_q,
@@ -5058,19 +5045,6 @@ void PartOtherSync(SectionBuilder &builder) {
 			.keywords = { u"sync"_q, u"cloud"_q },
 		});
 	});
-	builder.addSkip();
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"exd_sync_auto"_q,
-			tr::lng_exd_sync_auto(),
-			{ u"sync"_q, u"cloud"_q });
-		AddToggle(
-			builder,
-			u"exd_sync_keys"_q,
-			tr::lng_exd_sync_keys(),
-			{ u"sync"_q, u"api"_q });
-	});
 	AddAbout(builder, tr::lng_exd_sync_about());
 
 	builder.addSkip();
@@ -5165,12 +5139,6 @@ void BuildMain(SectionBuilder &builder) {
 					.title = tr::lng_molten_liquid_glass(),
 					.icon = M3Icon(&st::menuIconCustomize, kM3Cyan),
 					.onClick = [=] { Exd::Md3::ShowLiquidGlassBox(controller); },
-				});
-				builder.addButton({
-					.id = u"exd/main_glass_bubbles"_q,
-					.title = tr::lng_molten_glass_messages(),
-					.icon = M3Icon(&st::exdIconChats, kM3SkyBlue),
-					.onClick = [=] { Exd::GlassBubbles::ShowSettingsBox(controller); },
 				});
 				builder.addButton({
 					.id = u"exd/main_plugin_store"_q,

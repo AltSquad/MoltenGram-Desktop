@@ -41,6 +41,7 @@
 #include "styles/style_settings.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QElapsedTimer>
 #include <QtGui/QLinearGradient>
 #include <QtGui/QPaintEngine>
 #include <QtGui/QPainterPath>
@@ -1362,27 +1363,35 @@ QImage BlurBackdrop(
 		}
 		auto adjusted = img.convertToFormat(QImage::Format_ARGB32);
 		const auto delta = (vibrancy - 50) / 50.0;
-		const auto scale = 1.0 + delta * 0.55;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-		using HslFloat = float;
-#else
-		using HslFloat = qreal;
-#endif
+		const auto scaleFP = std::clamp(
+			int(std::lround((1.0 + delta * 0.55) * 256.0)),
+			0,
+			512);
 		for (auto y = 0; y < adjusted.height(); ++y) {
 			auto *line = reinterpret_cast<QRgb*>(adjusted.scanLine(y));
 			for (auto x = 0; x < adjusted.width(); ++x) {
-				auto c = QColor::fromRgba(line[x]);
-				HslFloat h = 0, s = 0, l = 0, a = 1;
-				c.getHslF(&h, &s, &l, &a);
-				if (s <= HslFloat(0)) {
+				const auto px = line[x];
+				const auto a = qAlpha(px);
+				if (a == 0) {
 					continue;
 				}
-				const auto newS = std::clamp(
-					HslFloat(s * scale),
-					HslFloat(0),
-					HslFloat(1));
-				c.setHslF(h, newS, l, a);
-				line[x] = c.rgba();
+				const auto r = qRed(px);
+				const auto g = qGreen(px);
+				const auto b = qBlue(px);
+				const auto luma = (77 * r + 150 * g + 29 * b + 128) >> 8;
+				const auto nr = std::clamp(
+					luma + (((r - luma) * scaleFP) >> 8),
+					0,
+					255);
+				const auto ng = std::clamp(
+					luma + (((g - luma) * scaleFP) >> 8),
+					0,
+					255);
+				const auto nb = std::clamp(
+					luma + (((b - luma) * scaleFP) >> 8),
+					0,
+					255);
+				line[x] = qRgba(nr, ng, nb, a);
 			}
 		}
 		return adjusted;
@@ -1420,6 +1429,15 @@ QImage BlurBackdrop(
 }
 
 
+struct GlassBackdropCacheEntry {
+	QRect devRect;
+	int blurRadius = 0;
+	int vibrancyPct = 50;
+	QRgb themeBg = 0;
+	qint64 timestampMs = 0;
+	QImage image;
+};
+
 [[nodiscard]] QImage CaptureLiveBackdrop(
 		QPainter &p,
 		const QRectF &logicalRect,
@@ -1437,8 +1455,12 @@ QImage BlurBackdrop(
 	if (!device) {
 		return QImage();
 	}
+	const auto devType = device->devType();
+	if (devType != QInternal::Image && devType != QInternal::Pixmap) {
+		return QImage();
+	}
 	QImage surface;
-	if (device->devType() == QInternal::Image) {
+	if (devType == QInternal::Image) {
 		const auto img = static_cast<const QImage*>(device);
 		if (img->depth() == 32) {
 			surface = QImage(
@@ -1448,7 +1470,7 @@ QImage BlurBackdrop(
 				img->bytesPerLine(),
 				img->format());
 		}
-	} else if (device->devType() == QInternal::Pixmap) {
+	} else if (devType == QInternal::Pixmap) {
 		surface = static_cast<const QPixmap*>(device)->toImage();
 		surface.setDevicePixelRatio(1.0);
 		if (surface.depth() != 32) {
@@ -1463,9 +1485,68 @@ QImage BlurBackdrop(
 	if (devRect.width() < 2 || devRect.height() < 2) {
 		return QImage();
 	}
+
+	static auto kClock = [] {
+		QElapsedTimer t;
+		t.start();
+		return t;
+	}();
+	static std::vector<GlassBackdropCacheEntry> kCache;
+	constexpr auto kMaxCacheEntries = std::size_t(16);
+	constexpr auto kCacheTtlMs = qint64(33);
+
+	const auto nowMs = kClock.elapsed();
+	const auto themeBg = st::windowBg->c.rgba();
+	for (auto it = kCache.begin(); it != kCache.end(); ++it) {
+		if (it->devRect == devRect
+			&& it->blurRadius == blurRadius
+			&& it->vibrancyPct == vibrancyPct
+			&& it->themeBg == themeBg
+			&& (nowMs - it->timestampMs) < kCacheTtlMs) {
+			return it->image;
+		}
+	}
+
 	auto crop = surface.copy(devRect);
 	crop.setDevicePixelRatio(1.0);
-	return BlurBackdrop(crop, blurRadius, vibrancyPct);
+	auto blurred = BlurBackdrop(crop, blurRadius, vibrancyPct);
+
+	for (auto &entry : kCache) {
+		if (entry.devRect == devRect
+			&& entry.blurRadius == blurRadius
+			&& entry.vibrancyPct == vibrancyPct
+			&& entry.themeBg == themeBg) {
+			entry.timestampMs = nowMs;
+			entry.image = blurred;
+			return blurred;
+		}
+	}
+	if (kCache.size() >= kMaxCacheEntries) {
+		auto oldest = kCache.begin();
+		for (auto it = kCache.begin() + 1; it != kCache.end(); ++it) {
+			if (it->timestampMs < oldest->timestampMs) {
+				oldest = it;
+			}
+		}
+		*oldest = GlassBackdropCacheEntry{
+			devRect,
+			blurRadius,
+			vibrancyPct,
+			themeBg,
+			nowMs,
+			blurred,
+		};
+	} else {
+		kCache.push_back(GlassBackdropCacheEntry{
+			devRect,
+			blurRadius,
+			vibrancyPct,
+			themeBg,
+			nowMs,
+			blurred,
+		});
+	}
+	return blurred;
 }
 
 void PaintLiquidGlass(
@@ -1540,29 +1621,32 @@ void PaintLiquidGlass(
 	const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
 	const auto opNorm = std::clamp(style.opacity / 100., 0.0, 1.0);
 	auto baseColor = st::windowBg->c;
+	auto specularBase = st::activeButtonFg->c;
 	if (hasBackdrop) {
 		const auto veilAlpha = std::clamp(
-			0.10 + opNorm * (dark ? 0.12 : 0.14),
+			0.10 + opNorm * (dark ? 0.14 : 0.16),
 			0.12,
-			0.22);
+			0.26);
 		baseColor.setAlphaF(veilAlpha);
 		p.fillPath(path, baseColor);
 	} else {
+		// Clean frosted-glass fallback for OpenGL / QInternal::Widget surfaces (e.g. macOS)
+		// or non-blurred glass pills: crisp translucent frost with subtle diagonal luminance.
 		const auto fillAlpha = dark
-			? std::clamp(0.18 + opNorm * 0.14, 0.18, 0.32)
-			: std::clamp(0.35 + opNorm * 0.20, 0.35, 0.55);
+			? std::clamp(0.56 + opNorm * 0.22, 0.56, 0.78)
+			: std::clamp(0.66 + opNorm * 0.20, 0.66, 0.86);
 		baseColor.setAlphaF(fillAlpha);
 		p.fillPath(path, baseColor);
 
-		QLinearGradient innerLum(rect.topLeft(), rect.bottomLeft());
-		auto topLum = QColor(255, 255, 255);
-		topLum.setAlphaF(dark ? 0.10 : 0.28);
-		auto midLum = QColor(255, 255, 255);
-		midLum.setAlphaF(dark ? 0.02 : 0.06);
-		auto botLum = QColor(255, 255, 255);
-		botLum.setAlphaF(dark ? 0.05 : 0.12);
+		QLinearGradient innerLum(rect.topLeft(), rect.bottomRight());
+		auto topLum = specularBase;
+		topLum.setAlphaF(dark ? 0.12 : 0.34);
+		auto midLum = specularBase;
+		midLum.setAlphaF(dark ? 0.03 : 0.08);
+		auto botLum = specularBase;
+		botLum.setAlphaF(dark ? 0.06 : 0.14);
 		innerLum.setColorAt(0.0, topLum);
-		innerLum.setColorAt(0.45, midLum);
+		innerLum.setColorAt(0.48, midLum);
 		innerLum.setColorAt(1.0, botLum);
 		p.fillPath(path, innerLum);
 	}
@@ -3329,7 +3413,10 @@ void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
 			masterCard,
 			rpl::single(isRu ? u"Включить Liquid Glass"_q : u"Enable Liquid Glass"_q),
 			u"glass_enabled"_q,
-			[=](bool) { SyncUiStylePresetKey(); });
+			[=](bool) {
+				SyncUiStylePresetKey();
+				RepaintAll();
+			});
 
 		AddSectionLabel(
 			content,
@@ -3376,6 +3463,7 @@ void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
 				if (extraSync) {
 					extraSync(v);
 				}
+				RepaintAll();
 			};
 			slider->setPseudoDiscrete(
 				steps,
@@ -3530,6 +3618,7 @@ void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
 			b->setClickedCallback([=] {
 				*tintVar = sw.hex.toUpper();
 				Config::Instance().setString(u"glass_tint_color"_q, sw.hex);
+				RepaintAll();
 			});
 		}
 
@@ -3537,13 +3626,17 @@ void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
 			content,
 			isRu ? u"Где применять Liquid Glass"_q : u"Where to Apply Liquid Glass"_q);
 		const auto surfacesCard = AddCard(content);
-		AddOption(surfacesCard, rpl::single(isRu ? u"Пузыри сообщений в чатах"_q : u"Chat Message Bubbles"_q), u"glass_messages"_q, [=](bool) { SyncUiStylePresetKey(); });
-		AddOption(surfacesCard, rpl::single(isRu ? u"Полноэкранный плеер и панели"_q : u"Full Music Player & Cards"_q), u"glass_player"_q, [=](bool) { SyncUiStylePresetKey(); });
-		AddOption(surfacesCard, rpl::single(isRu ? u"Шапки чатов и инфо-панели"_q : u"Chat Headers & Info Bars"_q), u"glass_headers"_q, [=](bool) { SyncUiStylePresetKey(); });
-		AddOption(surfacesCard, rpl::single(isRu ? u"Список чатов и панель папок"_q : u"Chat List & Folder Sidebar"_q), u"glass_dialogs"_q, [=](bool) { SyncUiStylePresetKey(); });
-		AddOption(surfacesCard, rpl::single(isRu ? u"Поле ввода и элементы MD3"_q : u"Compose Pill & MD3 Controls"_q), u"glass_controls"_q, [=](bool) { SyncUiStylePresetKey(); });
-		AddOption(surfacesCard, rpl::single(isRu ? u"Контекстные и всплывающие меню"_q : u"Popup & Context Menus"_q), u"glass_menus"_q, [=](bool) { SyncUiStylePresetKey(); });
-		AddOption(surfacesCard, rpl::single(isRu ? u"Плавающая кнопка (FAB)"_q : u"Floating Action Button (FAB)"_q), u"glass_fab"_q, [=](bool) { SyncUiStylePresetKey(); });
+		const auto onSurfaceToggle = [=](bool) {
+			SyncUiStylePresetKey();
+			RepaintAll();
+		};
+		AddOption(surfacesCard, rpl::single(isRu ? u"Пузыри сообщений в чатах"_q : u"Chat Message Bubbles"_q), u"glass_messages"_q, onSurfaceToggle);
+		AddOption(surfacesCard, rpl::single(isRu ? u"Полноэкранный плеер и панели"_q : u"Full Music Player & Cards"_q), u"glass_player"_q, onSurfaceToggle);
+		AddOption(surfacesCard, rpl::single(isRu ? u"Шапки чатов и инфо-панели"_q : u"Chat Headers & Info Bars"_q), u"glass_headers"_q, onSurfaceToggle);
+		AddOption(surfacesCard, rpl::single(isRu ? u"Список чатов и панель папок"_q : u"Chat List & Folder Sidebar"_q), u"glass_dialogs"_q, onSurfaceToggle);
+		AddOption(surfacesCard, rpl::single(isRu ? u"Поле ввода и элементы MD3"_q : u"Compose Pill & MD3 Controls"_q), u"glass_controls"_q, onSurfaceToggle);
+		AddOption(surfacesCard, rpl::single(isRu ? u"Контекстные и всплывающие меню"_q : u"Popup & Context Menus"_q), u"glass_menus"_q, onSurfaceToggle);
+		AddOption(surfacesCard, rpl::single(isRu ? u"Плавающая кнопка (FAB)"_q : u"Floating Action Button (FAB)"_q), u"glass_fab"_q, onSurfaceToggle);
 		Ui::AddSkip(content);
 
 		box->addLeftButton(rpl::single(isRu ? u"Сбросить"_q : u"Reset"_q), [=] {

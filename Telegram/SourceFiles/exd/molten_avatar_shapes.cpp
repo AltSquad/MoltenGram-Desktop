@@ -1543,7 +1543,8 @@ void PaintGlassBubble(
 	// Soft ambient drop shadow beneath glass bubble.
 	if (simple.shadowed) {
 		p.setPen(Qt::NoPen);
-		auto shadowColor = QColor(0, 0, 0, isDark ? 42 : 24);
+		auto shadowColor = st::shadowFg->c;
+		shadowColor.setAlpha(isDark ? 42 : 24);
 		p.setBrush(shadowColor);
 		p.drawPath(path.translated(0., style::ConvertScaleExact(1.5)));
 	}
@@ -1551,42 +1552,49 @@ void PaintGlassBubble(
 	p.setClipPath(path, Qt::IntersectClip);
 
 	// 1. Blurred wallpaper / pattern backdrop when available.
-	if (simple.pattern
+	const auto hasPattern = simple.pattern
 		&& !simple.pattern->pixmap.isNull()
-		&& !simple.patternViewport.isEmpty()) {
+		&& !simple.patternViewport.isEmpty();
+	if (hasPattern) {
 		const auto &blurred = CachedBlurredPattern(simple.pattern->pixmap);
 		if (!blurred.isNull()) {
 			const auto vp = simple.patternViewport;
 			p.drawImage(vp, blurred);
 		}
-	} else if (backgroundAverage.has_value()) {
-		auto bgTint = *backgroundAverage;
-		bgTint.setAlphaF(isDark ? 0.14 : 0.10);
-		p.fillPath(path, bgTint);
 	}
 
-	// 2. Translucent frosted bubble fill using theme message tint.
+	// 2. Single translucent frosted bubble fill using theme message tint (no double fills).
 	auto fillColor = baseColor;
-	const auto minAlpha = isDark ? 0.18 : 0.26;
+	if (!hasPattern && backgroundAverage.has_value()) {
+		const auto &avg = *backgroundAverage;
+		const auto mix = isDark ? 0.16 : 0.12;
+		fillColor = QColor(
+			int(std::lround(baseColor.red() * (1. - mix) + avg.red() * mix)),
+			int(std::lround(baseColor.green() * (1. - mix) + avg.green() * mix)),
+			int(std::lround(baseColor.blue() * (1. - mix) + avg.blue() * mix)));
+	}
+	const auto minAlpha = isDark ? 0.34 : 0.44;
 	const auto effectiveAlpha = simple.selected
-		? std::clamp(opacityNorm * 0.75, 0.48, 0.72)
-		: std::clamp(opacityNorm * (isDark ? 0.44 : 0.50), minAlpha, 0.62);
+		? std::clamp(opacityNorm * 0.80, 0.56, 0.78)
+		: std::clamp(opacityNorm * (isDark ? 0.56 : 0.64), minAlpha, 0.76);
 	fillColor.setAlphaF(effectiveAlpha);
 	p.fillPath(path, fillColor);
 
 	// 3. Liquid glass specular sheen gradient (top highlight + subtle bottom depth).
+	auto specularBase = st::activeButtonFg->c;
+	auto specularTop = specularBase;
+	specularTop.setAlpha(isDark ? 36 : 88);
+	auto specularMid = specularBase;
+	specularMid.setAlpha(isDark ? 10 : 24);
+	auto specularClear = specularBase;
+	specularClear.setAlpha(0);
+	auto specularBot = specularBase;
+	specularBot.setAlpha(isDark ? 14 : 32);
 	QLinearGradient sheen(g.topLeft(), g.bottomLeft());
-	if (isDark) {
-		sheen.setColorAt(0.00, QColor(255, 255, 255, 38));
-		sheen.setColorAt(0.32, QColor(255, 255, 255, 10));
-		sheen.setColorAt(0.75, QColor(255, 255, 255, 0));
-		sheen.setColorAt(1.00, QColor(255, 255, 255, 14));
-	} else {
-		sheen.setColorAt(0.00, QColor(255, 255, 255, 95));
-		sheen.setColorAt(0.35, QColor(255, 255, 255, 28));
-		sheen.setColorAt(0.80, QColor(255, 255, 255, 0));
-		sheen.setColorAt(1.00, QColor(255, 255, 255, 36));
-	}
+	sheen.setColorAt(0.00, specularTop);
+	sheen.setColorAt(0.32, specularMid);
+	sheen.setColorAt(0.78, specularClear);
+	sheen.setColorAt(1.00, specularBot);
 	p.fillPath(path, sheen);
 
 	p.restore();
@@ -1597,15 +1605,23 @@ void PaintGlassBubble(
 		auto hqStroke = PainterHighQualityEnabler(p);
 		QLinearGradient rimGrad(g.topLeft(), g.bottomRight());
 		if (isDark) {
-			rimGrad.setColorAt(0.0, QColor(255, 255, 255, 115));
-			rimGrad.setColorAt(0.45, QColor(255, 255, 255, 28));
-			rimGrad.setColorAt(1.0, QColor(255, 255, 255, 56));
+			auto rimStart = specularBase;
+			rimStart.setAlpha(115);
+			auto rimMid = specularBase;
+			rimMid.setAlpha(28);
+			auto rimEnd = specularBase;
+			rimEnd.setAlpha(56);
+			rimGrad.setColorAt(0.0, rimStart);
+			rimGrad.setColorAt(0.45, rimMid);
+			rimGrad.setColorAt(1.0, rimEnd);
 		} else {
+			auto rimStart = specularBase;
+			rimStart.setAlpha(195);
 			auto edgeMid = st::windowFg->c;
 			edgeMid.setAlpha(22);
 			auto edgeSubtle = st::windowFg->c;
 			edgeSubtle.setAlpha(36);
-			rimGrad.setColorAt(0.0, QColor(255, 255, 255, 195));
+			rimGrad.setColorAt(0.0, rimStart);
 			rimGrad.setColorAt(0.45, edgeMid);
 			rimGrad.setColorAt(1.0, edgeSubtle);
 		}
@@ -1617,89 +1633,7 @@ void PaintGlassBubble(
 }
 
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
-	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		const auto isRu = Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
-		box->setWidth(Exd::Md3::BoxWidth());
-		box->setTitle(rpl::single(isRu
-			? u"\u0421\u0442\u0435\u043A\u043B\u044F\u043D\u043D\u044B\u0435 \u043F\u0443\u0437\u044B\u0440\u0438 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q
-			: u"Glass Message Bubbles"_q));
-		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
-		const auto container = box->verticalLayout();
-
-		Exd::Md3::AddSectionLabel(
-			container,
-			isRu ? u"\u041E\u0441\u043D\u043E\u0432\u043D\u044B\u0435"_q : u"General"_q);
-		const auto toggleCard = Exd::Md3::AddCard(container);
-		Exd::Md3::AddCardToggle(
-			toggleCard,
-			isRu
-				? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0441\u0442\u0435\u043A\u043B\u044F\u043D\u043D\u044B\u0435 \u043F\u0443\u0437\u044B\u0440\u0438"_q
-				: u"Enable Glass Message Bubbles"_q,
-			Enabled(),
-			[](bool value) {
-				if (value) {
-					Config::Instance().setBool(u"glass_enabled"_q, true);
-				}
-				Config::Instance().setBool(u"glass_messages"_q, value);
-				Exd::Md3::RepaintAll();
-			});
-
-		Exd::Md3::AddCardToggle(
-			toggleCard,
-			isRu
-				? u"\u041F\u043E\u0434\u0441\u0432\u0435\u0442\u043A\u0430 \u043A\u0440\u043E\u043C\u043A\u0438 \u0441\u0442\u0435\u043A\u043B\u0430"_q
-				: u"Glass Rim Highlight Stroke"_q,
-			StrokeEnabled(),
-			[](bool value) {
-				Config::Instance().setBool(u"glass_messages_stroke"_q, value);
-				Exd::Md3::RepaintAll();
-			});
-
-		Exd::Md3::AddSectionLabel(
-			container,
-			isRu ? u"\u041D\u0435\u043F\u0440\u043E\u0437\u0440\u0430\u0447\u043D\u043E\u0441\u0442\u044C"_q : u"Opacity"_q);
-		const auto sliderCard = Exd::Md3::AddCard(container, 10);
-		const auto opacityPrefix = isRu
-			? u"\u041D\u0435\u043F\u0440\u043E\u0437\u0440\u0430\u0447\u043D\u043E\u0441\u0442\u044C \u043F\u0443\u0437\u044B\u0440\u0435\u0439: "_q
-			: u"Bubble opacity: "_q;
-		const auto opacityLabel = sliderCard->add(
-			object_ptr<Ui::FlatLabel>(
-				sliderCard,
-				opacityPrefix + QString::number(Opacity()) + u"%"_q,
-				st::defaultSubsectionTitle),
-			style::margins(
-				style::ConvertScale(16),
-				style::ConvertScale(2),
-				style::ConvertScale(16),
-				style::ConvertScale(6)));
-		const auto slider = sliderCard->add(
-			object_ptr<Ui::MediaSlider>(sliderCard, st::settingsScale),
-			style::margins(
-				style::ConvertScale(16),
-				style::ConvertScale(2),
-				style::ConvertScale(16),
-				style::ConvertScale(6)));
-		slider->resize(st::settingsScale.seekSize);
-		slider->setPseudoDiscrete(
-			18, // 10%..95% in 5% steps
-			[](int index) { return 10 + index * 5; },
-			Opacity(),
-			[=](int value) {
-				opacityLabel->setText(
-					opacityPrefix + QString::number(value) + u"%"_q);
-				Config::Instance().setInt(u"glass_messages_opacity"_q, value);
-				Exd::Md3::RepaintAll();
-			});
-
-		Ui::AddSkip(container, style::ConvertScale(8));
-		Ui::AddDividerText(
-			container,
-			rpl::single(isRu
-				? u"\u041E\u0442\u0440\u0438\u0441\u043E\u0432\u044B\u0432\u0430\u0435\u0442 \u043F\u0443\u0437\u044B\u0440\u0438 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 \u043A\u0430\u043A \u043C\u0430\u0442\u043E\u0432\u043E\u0435 \u0441\u0442\u0435\u043A\u043B\u043E \u0441 \u0431\u043B\u0438\u043A\u043E\u043C \u0438 \u043A\u043E\u043D\u0442\u0443\u0440\u043E\u043C."_q
-				: u"Renders chat message bubbles with translucent frosted glass, specular sheen, and luminous rim highlights."_q));
-
-		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
-	}));
+	Exd::Md3::ShowLiquidGlassBox(controller);
 }
 
 } // namespace Exd::GlassBubbles

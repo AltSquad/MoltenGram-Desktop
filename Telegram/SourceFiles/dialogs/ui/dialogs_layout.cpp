@@ -649,10 +649,11 @@ void PaintRow(
 				&& Exd::Bool(u"glass_dialogs"_q);
 			if (glassActive) {
 				auto pillGlass = glass;
+				pillGlass.blur = 0;
 				pillGlass.shadow = 0;
 				pillGlass.opacity = std::min(pillGlass.opacity, 42);
 				pillGlass.tint = st::dialogsBgActive->c;
-				pillGlass.tintAmount = 45;
+				pillGlass.tintAmount = 48;
 				Exd::Md3::PaintLiquidGlass(
 					p,
 					highlight,
