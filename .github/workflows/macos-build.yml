@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: macos-14
             arch: arm64
             name: arm64
             prepare: arm64-only
@@ -300,6 +300,13 @@ jobs:
           test -d "$APP/Contents/Resources/python/site-packages/requests"
           rm -rf MoltenGram-Desktop.app
           mv "$APP" MoltenGram-Desktop.app
+          PLIST="MoltenGram-Desktop.app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName 'MoltenGram Desktop'" "$PLIST" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleName string 'MoltenGram Desktop'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'MoltenGram Desktop'" "$PLIST" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 'MoltenGram Desktop'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleGetInfoString 'MoltenGram Desktop'" "$PLIST" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleGetInfoString string 'MoltenGram Desktop'" "$PLIST"
           codesign --force --deep --sign - MoltenGram-Desktop.app
           codesign --verify --deep --strict MoltenGram-Desktop.app
           ditto -c -k --sequesterRsrc --keepParent MoltenGram-Desktop.app \
