@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/call_delayed.h"
 #include "exd/exd_config.h"
 #include "lang/lang_instance.h"
+#include "lang/lang_keys.h"
 #include "spellcheck/platform/platform_language.h"
 #include "ui/text/text_entity.h"
 
