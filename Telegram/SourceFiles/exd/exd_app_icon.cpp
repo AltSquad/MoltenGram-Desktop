@@ -243,6 +243,15 @@ void UpdateUninstallIcon(const QString &icon) {
 }
 #endif
 
+[[nodiscard]] QString ResolveId(const QString &id) {
+	if (id.isEmpty() || id == u"default"_q || id == u"classic"_q || id == u"molten_classic"_q) {
+		return QString();
+	}
+	const auto variants = Variants();
+	const auto i = ranges::find(variants, id, &Variant::id);
+	return (i != end(variants)) ? i->id : QString();
+}
+
 } // namespace
 
 std::vector<Variant> Variants() {
@@ -250,7 +259,6 @@ std::vector<Variant> Variants() {
 	return {
 		{ QString(), QColor(), QColor(), QColor(), u":/gui/art/molten_icons/default.png"_q },
 		{ u"accent"_q, accent, Lighter(accent, 0.35), Qt::white },
-		{ u"classic"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/classic.png"_q },
 		{ u"light"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/light.png"_q },
 		{ u"altsquad_dark"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/altsquad_dark.png"_q },
 		{ u"altsquad"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/altsquad.png"_q },
@@ -268,129 +276,72 @@ std::vector<Variant> Variants() {
 		{ u"damagedfile"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/damagedfile.png"_q },
 		{ u"damagedfile_light"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/damagedfile_light.png"_q },
 		{ u"aero"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/aero.png"_q },
-		{ u"aerosolid"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/aerosolid.png"_q },
 		{ u"aqua"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/aqua.png"_q },
 		{ u"dreams"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/dreams.png"_q },
 		{ u"childhood"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/childhood.png"_q },
 		{ u"schizophrenia"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/schizophrenia.png"_q },
 		{ u"winter"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/winter.png"_q },
-		{ u"glacier"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/glacier.png"_q },
-		{ u"sunrise"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/sunrise.png"_q },
-		{ u"sunshine"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/sunshine.png"_q },
-		{ u"coral"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/coral.png"_q },
-		{ u"candy"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/candy.png"_q },
-		{ u"burning"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/burning.png"_q },
-		{ u"rage"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/rage.png"_q },
-		{ u"toxic"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/toxic.png"_q },
-		{ u"onyx"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/onyx.png"_q },
-		{ u"stone"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/stone.png"_q },
-		{ u"star"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/star.png"_q },
-		{ u"cinema"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/cinema.png"_q },
-		{ u"pizza"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/pizza.png"_q },
-		{ u"beer"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/beer.png"_q },
-		{ u"sad"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/sad.png"_q },
-		{ u"stilllife"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/stilllife.png"_q },
-		{ u"yinyang"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/yinyang.png"_q },
-		{ u"anotherchance"_q, QColor(), QColor(), QColor(), u":/gui/art/molten_icons/anotherchance.png"_q },
 	};
 }
 
 QString Title(const QString &id) {
-	if (id.isEmpty()) {
+	const auto resolved = ResolveId(id);
+	if (resolved.isEmpty()) {
 		return tr::lng_exd_app_icon_default(tr::now);
-	} else if (id == u"accent"_q) {
+	} else if (resolved == u"accent"_q) {
 		return tr::lng_exd_app_icon_accent(tr::now);
-	} else if (id == u"classic"_q || id == u"molten_classic"_q) {
-		return u"Molten Classic"_q;
-	} else if (id == u"light"_q) {
+	} else if (resolved == u"light"_q) {
 		return u"Molten Light"_q;
-	} else if (id == u"altsquad_dark"_q) {
+	} else if (resolved == u"altsquad_dark"_q) {
 		return u"AltSquad Dark"_q;
-	} else if (id == u"altsquad"_q) {
+	} else if (resolved == u"altsquad"_q) {
 		return u"AltSquad Light"_q;
-	} else if (id == u"magma"_q) {
+	} else if (resolved == u"magma"_q) {
 		return u"Magma"_q;
-	} else if (id == u"blueprint_dark"_q) {
+	} else if (resolved == u"blueprint_dark"_q) {
 		return u"Blueprint Dark"_q;
-	} else if (id == u"blueprint_light"_q) {
+	} else if (resolved == u"blueprint_light"_q) {
 		return u"Blueprint Light"_q;
-	} else if (id == u"mono_dark"_q) {
+	} else if (resolved == u"mono_dark"_q) {
 		return u"Mono Dark"_q;
-	} else if (id == u"mono_light"_q) {
+	} else if (resolved == u"mono_light"_q) {
 		return u"Mono Light"_q;
-	} else if (id == u"nothing"_q || id == u"molten_nothing"_q) {
+	} else if (resolved == u"nothing"_q) {
 		return u"Nothing"_q;
-	} else if (id == u"nothing_light"_q) {
+	} else if (resolved == u"nothing_light"_q) {
 		return u"Nothing Light"_q;
-	} else if (id == u"google"_q || id == u"molten_google"_q) {
+	} else if (resolved == u"google"_q) {
 		return u"Google"_q;
-	} else if (id == u"proton"_q) {
+	} else if (resolved == u"proton"_q) {
 		return u"Proton"_q;
-	} else if (id == u"coffee"_q) {
+	} else if (resolved == u"coffee"_q) {
 		return u"Coffee"_q;
-	} else if (id == u"coffee_light"_q) {
+	} else if (resolved == u"coffee_light"_q) {
 		return u"Coffee Light"_q;
-	} else if (id == u"damagedfile"_q) {
+	} else if (resolved == u"damagedfile"_q) {
 		return u"Damaged File"_q;
-	} else if (id == u"damagedfile_light"_q) {
+	} else if (resolved == u"damagedfile_light"_q) {
 		return u"Damaged File Light"_q;
-	} else if (id == u"aero"_q) {
+	} else if (resolved == u"aero"_q) {
 		return u"Aero"_q;
-	} else if (id == u"aerosolid"_q) {
-		return u"Aero Solid"_q;
-	} else if (id == u"aqua"_q) {
+	} else if (resolved == u"aqua"_q) {
 		return u"Aqua"_q;
-	} else if (id == u"dreams"_q) {
+	} else if (resolved == u"dreams"_q) {
 		return u"Dreams"_q;
-	} else if (id == u"childhood"_q) {
+	} else if (resolved == u"childhood"_q) {
 		return u"Childhood"_q;
-	} else if (id == u"schizophrenia"_q) {
+	} else if (resolved == u"schizophrenia"_q) {
 		return u"Schizophrenia"_q;
-	} else if (id == u"winter"_q) {
+	} else if (resolved == u"winter"_q) {
 		return u"Winter"_q;
-	} else if (id == u"glacier"_q) {
-		return u"Glacier"_q;
-	} else if (id == u"sunrise"_q) {
-		return u"Sunrise"_q;
-	} else if (id == u"sunshine"_q) {
-		return u"Sunshine"_q;
-	} else if (id == u"coral"_q) {
-		return u"Coral"_q;
-	} else if (id == u"candy"_q) {
-		return u"Candy"_q;
-	} else if (id == u"burning"_q) {
-		return u"Burning"_q;
-	} else if (id == u"rage"_q) {
-		return u"Rage"_q;
-	} else if (id == u"toxic"_q) {
-		return u"Toxic"_q;
-	} else if (id == u"onyx"_q) {
-		return u"Onyx"_q;
-	} else if (id == u"stone"_q) {
-		return u"Stone"_q;
-	} else if (id == u"star"_q) {
-		return u"Star"_q;
-	} else if (id == u"cinema"_q) {
-		return u"Cinema"_q;
-	} else if (id == u"pizza"_q) {
-		return u"Pizza"_q;
-	} else if (id == u"beer"_q) {
-		return u"Beer"_q;
-	} else if (id == u"sad"_q) {
-		return u"Sad"_q;
-	} else if (id == u"stilllife"_q) {
-		return u"Still Life"_q;
-	} else if (id == u"yinyang"_q) {
-		return u"Yin-Yang"_q;
-	} else if (id == u"anotherchance"_q) {
-		return u"Another Chance"_q;
 	}
-	return id;
+	return tr::lng_exd_app_icon_default(tr::now);
 }
 
 QImage Render(int size, const QString &id, bool square) {
+	const auto resolved = ResolveId(id);
 	const auto variants = Variants();
-	const auto i = ranges::find(variants, id, &Variant::id);
+	const auto i = ranges::find(variants, resolved, &Variant::id);
 	const auto &variant = (i != end(variants)) ? *i : variants.front();
 
 	auto result = QImage(
@@ -449,13 +400,13 @@ QImage Render(int size, const QString &id, bool square) {
 QImage Current(int size) {
 	return Render(
 		size,
-		Exd::String(u"app_icon"_q),
+		ResolveId(Exd::String(u"app_icon"_q)),
 		Exd::Bool(u"app_icon_square"_q));
 }
 
 void ApplyToShortcuts() {
 #ifdef Q_OS_WIN
-	const auto id = Exd::String(u"app_icon"_q);
+	const auto id = ResolveId(Exd::String(u"app_icon"_q));
 	const auto square = Exd::Bool(u"app_icon_square"_q);
 	auto icon = QCoreApplication::applicationFilePath();
 	if (!id.isEmpty() || square) {
