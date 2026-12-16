@@ -264,6 +264,34 @@ void AddIconToggle(
 		m3Colors);
 }
 
+void AddReactiveToggle(
+		SectionBuilder &builder,
+		const QString &id,
+		const QString &key,
+		rpl::producer<QString> title,
+		IconDescriptor icon,
+		Fn<void(bool)> onChanged = nullptr,
+		QStringList keywords = {}) {
+	const auto button = builder.addButton({
+		.id = id,
+		.title = std::move(title),
+		.icon = std::move(icon),
+		.toggled = Exd::Config::Instance().boolChanges(key),
+		.keywords = std::move(keywords),
+	});
+	if (button) {
+		button->toggledChanges(
+		) | rpl::on_next([=](bool value) {
+			if (Exd::Bool(key) != value) {
+				Exd::Config::Instance().setBool(key, value);
+				if (onChanged) {
+					onChanged(value);
+				}
+			}
+		}, button->lifetime());
+	}
+}
+
 void AddChoice(
 		SectionBuilder &builder,
 		const QString &key,
@@ -1542,16 +1570,26 @@ void AddHeader(SectionBuilder &builder) {
 				}, raw->lifetime());
 			}
 			const auto size = st::exdHeaderLogoSize;
+			const auto haloPad = style::ConvertScale(10);
 			const auto logo = raw->add(
-				object_ptr<Ui::FixedHeightWidget>(raw, size),
+				object_ptr<Ui::FixedHeightWidget>(raw, size + haloPad * 2),
 				st::exdHeaderLogoPadding);
 			logo->paintRequest(
 			) | rpl::on_next([=] {
 				auto p = QPainter(logo);
 				auto hq = PainterHighQualityEnabler(p);
+				const auto outerSize = size + haloPad * 2;
+				const auto outerLeft = (logo->width() - outerSize) / 2;
+				if (Exd::Md3::Enabled()) {
+					auto halo = st::windowBgActive->c;
+					halo.setAlphaF(0.12);
+					p.setPen(Qt::NoPen);
+					p.setBrush(halo);
+					p.drawEllipse(QRectF(outerLeft, 0, outerSize, outerSize));
+				}
 				const auto left = (logo->width() - size) / 2;
 				p.drawImage(
-					QRect(left, 0, size, size),
+					QRect(left, haloPad, size, size),
 					Window::Logo());
 			}, logo->lifetime());
 			logo->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -1563,14 +1601,37 @@ void AddHeader(SectionBuilder &builder) {
 				st::exdHeaderTitlePadding,
 				style::al_top
 			)->setAttribute(Qt::WA_TransparentForMouseEvents);
-			raw->add(
-				object_ptr<Ui::FlatLabel>(
-					raw,
-					rpl::single(Exd::Update::VersionText()),
-					st::exdHeaderVersion),
+			const auto versionWrap = raw->add(
+				object_ptr<Ui::RpWidget>(raw),
 				st::exdHeaderVersionPadding,
-				style::al_top
-			)->setAttribute(Qt::WA_TransparentForMouseEvents);
+				style::al_top);
+			versionWrap->setAttribute(Qt::WA_TransparentForMouseEvents);
+			const auto versionLabel = Ui::CreateChild<Ui::FlatLabel>(
+				versionWrap,
+				rpl::single(Exd::Update::VersionText()),
+				st::exdHeaderVersion);
+			versionLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+			const auto pillH = style::ConvertScale(10);
+			const auto pillV = style::ConvertScale(3);
+			versionLabel->sizeValue(
+			) | rpl::on_next([=](QSize s) {
+				versionWrap->resize(s.width() + pillH * 2, s.height() + pillV * 2);
+				versionLabel->move(pillH, pillV);
+			}, versionWrap->lifetime());
+			versionWrap->paintRequest(
+			) | rpl::on_next([=] {
+				if (!Exd::Md3::Enabled()) {
+					return;
+				}
+				auto p = QPainter(versionWrap);
+				auto hq = PainterHighQualityEnabler(p);
+				auto bg = st::windowBgActive->c;
+				bg.setAlphaF(0.12);
+				p.setPen(Qt::NoPen);
+				p.setBrush(bg);
+				const auto r = versionWrap->height() / 2.0;
+				p.drawRoundedRect(QRectF(versionWrap->rect()), r, r);
+			}, versionWrap->lifetime());
 			return result;
 		},
 	});
@@ -4144,19 +4205,14 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 			.onClick = [=] { Exd::Md3::ShowUiStylePresetBox(controller); },
 			.keywords = { u"preset"_q, u"style"_q, u"md3"_q, u"glass"_q },
 		});
-		builder.addButton({
-			.id = u"exd/molten_monet_dynamic"_q,
-			.title = tr::lng_exd_monet_dynamic(),
-			.icon = M3Icon(&st::exdIconAppearance, kM3Purple),
-			.toggled = Exd::Config::Instance().boolChanges(u"md3_monet_dynamic"_q),
-			.onClick = [=] {
-				Exd::Config::Instance().setBool(
-					u"md3_monet_dynamic"_q,
-					!Exd::Bool(u"md3_monet_dynamic"_q));
-				Exd::Md3::ReapplyMonetTheme();
-			},
-			.keywords = { u"monet"_q, u"material you"_q, u"theme"_q, u"dynamic"_q },
-		});
+		AddReactiveToggle(
+			builder,
+			u"exd/molten_monet_dynamic"_q,
+			u"md3_monet_dynamic"_q,
+			tr::lng_exd_monet_dynamic(),
+			M3Icon(&st::exdIconAppearance, kM3Purple),
+			[](bool) { Exd::Md3::ReapplyMonetTheme(); },
+			{ u"monet"_q, u"material you"_q, u"theme"_q, u"dynamic"_q });
 		builder.addButton({
 			.id = u"exd/molten_monet"_q,
 			.title = tr::lng_molten_search_monet_palette(),
@@ -4242,17 +4298,12 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 			.icon = M3Icon(&st::menuIconStealth, kM3Slate),
 			.onClick = [=] { Exd::UiTweaks::ShowHideElementsBox(controller); },
 		});
-		builder.addButton({
-			.id = u"exd/molten_m3_list_items"_q,
-			.title = tr::lng_molten_m3_list_items(),
-			.icon = M3Icon(&st::menuIconSelect, kM3Crimson),
-			.toggled = Exd::Config::Instance().boolChanges(u"m3_list_items"_q),
-			.onClick = [=] {
-				Exd::Config::Instance().setBool(
-					u"m3_list_items"_q,
-					!Exd::Bool(u"m3_list_items"_q));
-			},
-		});
+		AddReactiveToggle(
+			builder,
+			u"exd/molten_m3_list_items"_q,
+			u"m3_list_items"_q,
+			tr::lng_molten_m3_list_items(),
+			M3Icon(&st::menuIconSelect, kM3Crimson));
 	});
 	builder.addSkip();
 	builder.card([&] {
@@ -4262,42 +4313,27 @@ void PartMoltenAppearance(SectionBuilder &builder) {
 			.icon = M3Icon(&st::menuIconSoundOn, kM3Green),
 			.onClick = [=] { Exd::FullPlayer::ShowSettingsBox(controller); },
 		});
-		builder.addButton({
-			.id = u"exd/molten_md3_mini_player"_q,
-			.title = tr::lng_molten_md3_mini_player(),
-			.icon = M3Icon(&st::menuIconSoundOn, kM3Cyan),
-			.toggled = Exd::Config::Instance().boolChanges(u"md3_mini_player"_q),
-			.onClick = [=] {
-				Exd::Config::Instance().setBool(
-					u"md3_mini_player"_q,
-					!Exd::Bool(u"md3_mini_player"_q));
-				Exd::Md3::RepaintAll();
-			},
-		});
-		builder.addButton({
-			.id = u"exd/molten_media_carousel"_q,
-			.title = tr::lng_molten_media_carousel(),
-			.icon = M3Icon(&st::menuIconPhoto, kM3Orange),
-			.toggled = Exd::Config::Instance().boolChanges(u"md3_media_carousel"_q),
-			.onClick = [=] {
-				Exd::Config::Instance().setBool(
-					u"md3_media_carousel"_q,
-					!Exd::Bool(u"md3_media_carousel"_q));
-				Exd::Md3::RepaintAll();
-			},
-		});
-		builder.addButton({
-			.id = u"exd/molten_qr_md3"_q,
-			.title = tr::lng_molten_qr_md3_card(),
-			.icon = M3Icon(&st::menuIconPhoto, kM3RoyalBlue),
-			.toggled = Exd::Config::Instance().boolChanges(u"qr_md3_card"_q),
-			.onClick = [=] {
-				Exd::Config::Instance().setBool(
-					u"qr_md3_card"_q,
-					!Exd::Bool(u"qr_md3_card"_q));
-				Exd::Md3::RepaintAll();
-			},
-		});
+		AddReactiveToggle(
+			builder,
+			u"exd/molten_md3_mini_player"_q,
+			u"md3_mini_player"_q,
+			tr::lng_molten_md3_mini_player(),
+			M3Icon(&st::menuIconSoundOn, kM3Cyan),
+			[](bool) { Exd::Md3::RepaintAll(); });
+		AddReactiveToggle(
+			builder,
+			u"exd/molten_media_carousel"_q,
+			u"md3_media_carousel"_q,
+			tr::lng_molten_media_carousel(),
+			M3Icon(&st::menuIconPhoto, kM3Orange),
+			[](bool) { Exd::Md3::RepaintAll(); });
+		AddReactiveToggle(
+			builder,
+			u"exd/molten_qr_md3"_q,
+			u"qr_md3_card"_q,
+			tr::lng_molten_qr_md3_card(),
+			M3Icon(&st::menuIconPhoto, kM3RoyalBlue),
+			[](bool) { Exd::Md3::RepaintAll(); });
 	});
 	if (controller->highlightControlId().startsWith(u"exd/md3/"_q)) {
 		crl::on_main(controller, [=] {
@@ -4371,30 +4407,22 @@ void PartMoltenMessages(SectionBuilder &builder) {
 	});
 	builder.addSkip();
 	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/molten_url_cleaner"_q,
-			.title = tr::lng_molten_url_cleaner_toggle(),
-			.icon = M3Icon(&st::menuIconLink, kM3Green),
-			.toggled = Exd::Config::Instance().boolChanges(u"strip_tracking_on_open"_q),
-			.onClick = [=] {
-				Exd::Config::Instance().setBool(
-					u"strip_tracking_on_open"_q,
-					!Exd::Bool(u"strip_tracking_on_open"_q));
-			},
-			.keywords = { u"url"_q, u"utm"_q, u"tracking"_q, u"link"_q },
-		});
-		builder.addButton({
-			.id = u"exd/molten_url_cleaner_paste"_q,
-			.title = tr::lng_molten_url_cleaner_paste(),
-			.icon = M3Icon(&st::menuIconCopy, kM3Cyan),
-			.toggled = Exd::Config::Instance().boolChanges(u"strip_tracking_on_paste"_q),
-			.onClick = [=] {
-				Exd::Config::Instance().setBool(
-					u"strip_tracking_on_paste"_q,
-					!Exd::Bool(u"strip_tracking_on_paste"_q));
-			},
-			.keywords = { u"url"_q, u"paste"_q, u"tracking"_q, u"link"_q },
-		});
+		AddReactiveToggle(
+			builder,
+			u"exd/molten_url_cleaner"_q,
+			u"strip_tracking_on_open"_q,
+			tr::lng_molten_url_cleaner_toggle(),
+			M3Icon(&st::menuIconLink, kM3Green),
+			nullptr,
+			{ u"url"_q, u"utm"_q, u"tracking"_q, u"link"_q });
+		AddReactiveToggle(
+			builder,
+			u"exd/molten_url_cleaner_paste"_q,
+			u"strip_tracking_on_paste"_q,
+			tr::lng_molten_url_cleaner_paste(),
+			M3Icon(&st::menuIconCopy, kM3Cyan),
+			nullptr,
+			{ u"url"_q, u"paste"_q, u"tracking"_q, u"link"_q });
 	});
 	AddAbout(builder, tr::lng_molten_url_cleaner_about());
 }
@@ -5118,36 +5146,6 @@ void BuildMain(SectionBuilder &builder) {
 				.icon = M3Icon(&st::exdIconOther, kM3RoyalBlue),
 			});
 		});
-		if (controller) {
-			builder.addSkip();
-			builder.addSubsectionTitle(tr::lng_molten_design_section());
-			builder.card([&] {
-				builder.addButton({
-					.id = u"exd/main_ui_preset"_q,
-					.title = tr::lng_molten_ui_preset(),
-					.icon = M3Icon(&st::menuIconPalette, kM3Orange),
-					.onClick = [=] { Exd::Md3::ShowUiStylePresetBox(controller); },
-				});
-				builder.addButton({
-					.id = u"exd/main_monet"_q,
-					.title = tr::lng_molten_search_monet_palette(),
-					.icon = M3Icon(&st::exdIconAppearance, kM3Purple),
-					.onClick = [=] { Exd::Md3::ShowMonetColorBox(controller); },
-				});
-				builder.addButton({
-					.id = u"exd/main_liquid_glass"_q,
-					.title = tr::lng_molten_liquid_glass(),
-					.icon = M3Icon(&st::menuIconCustomize, kM3Cyan),
-					.onClick = [=] { Exd::Md3::ShowLiquidGlassBox(controller); },
-				});
-				builder.addButton({
-					.id = u"exd/main_plugin_store"_q,
-					.title = tr::lng_molten_plugin_store(),
-					.icon = M3Icon(&st::exdIconPlugins, kM3Green),
-					.onClick = [=] { Exd::PluginStore::ShowStoreBox(controller); },
-				});
-			});
-		}
 		builder.addSkip();
 		builder.addSubsectionTitle(tr::lng_molten_links_updates_section());
 		builder.card([&] {
