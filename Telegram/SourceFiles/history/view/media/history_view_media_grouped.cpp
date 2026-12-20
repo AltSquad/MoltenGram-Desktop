@@ -42,7 +42,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_chat.h"
 
+#include <QtGui/QImage>
 #include <QtGui/QPainterPath>
+#include <QtGui/QRegion>
 
 #include <algorithm>
 #include <cmath>
@@ -966,19 +968,31 @@ void GroupedMedia::draw(QPainter &p, const PaintContext &context) const {
 			const auto cardRadius = Exd::MediaCarousel::ClampedCornerRadius(
 				card.rect.size(),
 				_carouselLayout.cornerRadius);
+			const auto settledHero = card.focused && !isAnimating;
 			const auto stableW = std::max(
 				card.rect.width(),
 				_carouselLayout.heroWidth);
-			const auto drawRect = (card.focused && !isAnimating)
+			const auto useCardWidth = settledHero
+				&& (std::abs(card.rect.width() - _carouselLayout.heroWidth) <= 1);
+			const auto drawRect = useCardWidth
 				? card.rect
 				: QRect(
 					card.rect.x() + (card.rect.width() - stableW) / 2,
 					card.rect.y(),
 					stableW,
 					card.rect.height());
-			const auto cardSides = (card.focused && !isAnimating)
+			const auto cardSides = settledHero
 				? (RectPart::Left | RectPart::Right)
 				: RectPart::None;
+			const auto minOverlayW = std::max(
+				style::ConvertScale(112),
+				st::historyGroupRadialSize * 2);
+			const auto isNarrowCard = !settledHero
+				&& (card.focusWeight < 0.65 || card.rect.width() < minOverlayW);
+			const auto partMedia = part.item->media();
+			const auto hasSpoilerOrTtl = (partMedia
+				&& (partMedia->hasSpoiler() || partMedia->ttlSeconds() > 0))
+				|| part.item->isMediaSensitive();
 			p.save();
 			{
 				PainterHighQualityEnabler hq(p);
@@ -988,15 +1002,87 @@ void GroupedMedia::draw(QPainter &p, const PaintContext &context) const {
 					cardRadius,
 					cardRadius);
 				p.setClipPath(clipPath, Qt::IntersectClip);
-				part.content->drawGrouped(
-					p,
-					partContext,
-					drawRect,
-					cardSides,
-					flatRounding,
-					highlightOpacity,
-					&part.cacheKey,
-					&part.cache);
+				if (!isNarrowCard) {
+					part.content->drawGrouped(
+						p,
+						partContext,
+						drawRect,
+						cardSides,
+						flatRounding,
+						highlightOpacity,
+						&part.cacheKey,
+						&part.cache);
+				} else if (hasSpoilerOrTtl) {
+					if (part.cache.isNull()
+						&& card.rect.width() < st::historyGroupRadialSize + style::ConvertScale(8)) {
+						const auto bg = part.content->spoilerTagBackground();
+						if (!bg.isNull()) {
+							p.drawImage(drawRect, bg);
+						} else {
+							p.fillRect(card.rect, context.st->msgDateImgBg());
+						}
+					} else {
+						part.content->drawGrouped(
+							p,
+							partContext,
+							card.rect,
+							RectPart::None,
+							flatRounding,
+							highlightOpacity,
+							&part.cacheKey,
+							&part.cache);
+					}
+				} else {
+					// Keep aspect-fill crop cleanly at stableW without letting
+					// wide-rect overlays (play/spinner/duration/TTL) get sliced.
+					QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
+					QPainter sp(&scratch);
+					sp.setClipRegion(QRegion());
+					part.content->drawGrouped(
+						sp,
+						partContext,
+						drawRect,
+						RectPart::None,
+						flatRounding,
+						highlightOpacity,
+						&part.cacheKey,
+						&part.cache);
+					sp.end();
+					if (!part.cache.isNull()) {
+						p.drawPixmap(drawRect, part.cache);
+						const auto doc = part.content->getDocument();
+						if (doc
+							&& doc->isVideoFile()
+							&& card.rect.width() >= style::ConvertScale(40)) {
+							const auto playD = float64(std::clamp(
+								card.rect.width() - style::ConvertScale(18),
+								style::ConvertScale(20),
+								style::ConvertScale(32)));
+							const auto center = QRectF(card.rect).center();
+							p.setPen(Qt::NoPen);
+							p.setBrush(context.st->msgDateImgBg());
+							p.drawEllipse(center, playD * 0.5, playD * 0.5);
+							const auto tri = playD * 0.22;
+							QPainterPath playPath;
+							playPath.moveTo(center.x() - tri * 0.65, center.y() - tri);
+							playPath.lineTo(center.x() + tri * 1.05, center.y());
+							playPath.lineTo(center.x() - tri * 0.65, center.y() + tri);
+							playPath.closeSubpath();
+							p.setBrush(context.st->msgDateImgFg());
+							p.drawPath(playPath);
+						}
+					} else {
+						part.content->drawGrouped(
+							p,
+							partContext,
+							card.rect,
+							RectPart::None,
+							flatRounding,
+							highlightOpacity,
+							&part.cacheKey,
+							&part.cache);
+					}
+				}
 			}
 			p.restore();
 			if (!part.cache.isNull()) {

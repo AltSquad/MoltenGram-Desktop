@@ -185,17 +185,34 @@ void NormalizeSlotWidths(
 
 	// Compute stable steady-state hero width for center-crop aspect-fill (do NOT include
 	// overshooting slotWidths so +1..3px spring overshoot never invalidates pixmap caches).
+	// Apply the exact same integer-sum reconciliation used for intWidths below so the
+	// settled focused card.rect.width() equals result.heroWidth with 0px rounding drift.
+	const auto targetIntAvail = std::max(n, innerW - std::max(0, n - 1) * gap);
 	const auto steady = ComputeTargetDistribution(width, itemCount, active, 0);
 	float64 heroSteadyW = 0.0;
 	float64 secondSteadyW = 0.0;
-	for (const auto w : steady.widths) {
-		result.heroWidth = std::max(result.heroWidth, int(std::lround(w)));
+	const auto steadyCount = int(steady.widths.size());
+	int steadySumInt = 0;
+	int steadyWidestSlot = 0;
+	for (int s = 0; s < steadyCount; ++s) {
+		const auto w = steady.widths[s];
+		steadySumInt += std::max(1, int(std::lround(w)));
 		if (w > heroSteadyW) {
 			secondSteadyW = heroSteadyW;
 			heroSteadyW = w;
+			steadyWidestSlot = s;
 		} else if (w > secondSteadyW) {
 			secondSteadyW = w;
 		}
+	}
+	if (steadyCount > 0) {
+		const auto steadyTargetIntAvail = std::max(
+			steadyCount,
+			innerW - std::max(0, steadyCount - 1) * gap);
+		const auto steadyDiff = steadyTargetIntAvail - steadySumInt;
+		result.heroWidth = std::max(
+			1,
+			int(std::lround(steady.widths[steadyWidestSlot])) + steadyDiff);
 	}
 	const auto heroRatio = heroSteadyW / avail;
 	const auto mediumRatio = secondSteadyW / avail;
@@ -215,7 +232,6 @@ void NormalizeSlotWidths(
 			widestSlot = s;
 		}
 	}
-	const auto targetIntAvail = std::max(n, innerW - std::max(0, n - 1) * gap);
 	const auto diff = targetIntAvail - sumInt;
 	if (diff != 0 && widestSlot >= 0 && widestSlot < n) {
 		intWidths[widestSlot] = std::max(1, intWidths[widestSlot] + diff);
@@ -778,11 +794,24 @@ void PaintChrome(
 	auto hq = PainterHighQualityEnabler(p);
 	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 	const auto surfaceBase = tokens.surfaceContainerHighest;
+	const auto isLightBase = (Exd::Md3::RelativeLuminance(surfaceBase) > 0.35);
+	const auto frostedBase = (dark || !isLightBase)
+		? QColor(
+			int(std::lround(surfaceBase.red() * 0.45 + 16 * 0.55)),
+			int(std::lround(surfaceBase.green() * 0.45 + 16 * 0.55)),
+			int(std::lround(surfaceBase.blue() * 0.45 + 20 * 0.55)))
+		: QColor(
+			int(std::lround(surfaceBase.red() * 0.78 + 255 * 0.22)),
+			int(std::lround(surfaceBase.green() * 0.78 + 255 * 0.22)),
+			int(std::lround(surfaceBase.blue() * 0.78 + 255 * 0.22)));
+	const auto frostedFgBase = (Exd::Md3::RelativeLuminance(frostedBase) > 0.35)
+		? tokens.onSurface
+		: Qt::white;
 	const auto frostedColor = [&](int alpha) {
 		return QColor(
-			surfaceBase.red() / 3,
-			surfaceBase.green() / 3,
-			surfaceBase.blue() / 3,
+			frostedBase.red(),
+			frostedBase.green(),
+			frostedBase.blue(),
 			alpha);
 	};
 
@@ -791,10 +820,10 @@ void PaintChrome(
 	if (!layout.counterPillRect.isEmpty()) {
 		const auto r = QRectF(layout.counterPillRect);
 		const auto pillRadius = r.height() * 0.5;
-		const auto pillBg = frostedColor(dark ? 196 : 180);
+		const auto pillBg = frostedColor(dark ? 204 : 212);
 		const auto pillFg = Exd::Md3::EnsureWcagAaBody(
-			Qt::white,
-			QColor(pillBg.red(), pillBg.green(), pillBg.blue()));
+			frostedFgBase,
+			frostedBase);
 		p.setPen(Qt::NoPen);
 		p.setBrush(pillBg);
 		p.drawRoundedRect(r, pillRadius, pillRadius);
@@ -874,12 +903,12 @@ void PaintChrome(
 		if (rect.isEmpty()) {
 			return;
 		}
-		const auto alpha = active ? 224 : (hovered ? 176 : 124);
+		const auto alpha = active ? 232 : (hovered ? 196 : 160);
 		const auto ellipseRect = QRectF(rect);
 		const auto chevronBg = frostedColor(alpha);
 		const auto chevronFg = Exd::Md3::EnsureWcagAaBody(
-			Qt::white,
-			QColor(chevronBg.red(), chevronBg.green(), chevronBg.blue()));
+			frostedFgBase,
+			frostedBase);
 		p.setPen(Qt::NoPen);
 		p.setBrush(chevronBg);
 		p.drawEllipse(ellipseRect);

@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_md3.h"
 #include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
+#include "styles/style_basic.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
@@ -1052,7 +1053,9 @@ void PaintQr(
 		p.drawEllipse(QPointF(center), cutoutRadius, cutoutRadius);
 
 		// Outer accent ring
-		p.setPen(QPen(QColor(options.accentColor.red(), options.accentColor.green(), options.accentColor.blue(), 75), 1.5));
+		p.setPen(QPen(
+			QColor(options.accentColor.red(), options.accentColor.green(), options.accentColor.blue(), 75),
+			style::ConvertScaleExact(1.5)));
 		p.setBrush(Qt::NoBrush);
 		p.drawEllipse(QPointF(center), cutoutRadius - 1.0, cutoutRadius - 1.0);
 
@@ -1104,9 +1107,13 @@ void PaintCard(
 	// Soft MD3 Elevation Shadows
 	if (options.drawShadow) {
 		p.setPen(Qt::NoPen);
-		p.setBrush(QColor(0, 0, 0, 18));
+		auto shadowNear = st::shadowFg->c;
+		shadowNear.setAlpha(18);
+		p.setBrush(shadowNear);
 		p.drawRoundedRect(cardRect.translated(0, 4).adjusted(-2, -2, 2, 2), options.cardRadius + 2, options.cardRadius + 2);
-		p.setBrush(QColor(0, 0, 0, 8));
+		auto shadowFar = st::shadowFg->c;
+		shadowFar.setAlpha(8);
+		p.setBrush(shadowFar);
 		p.drawRoundedRect(cardRect.translated(0, 8).adjusted(-4, -4, 4, 4), options.cardRadius + 4, options.cardRadius + 4);
 	}
 

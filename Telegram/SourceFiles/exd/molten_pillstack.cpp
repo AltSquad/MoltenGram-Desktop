@@ -48,6 +48,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
 #include <QtCore/QUrlQuery>
+#include <QtGui/QImage>
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
 #include <QtGui/QPen>
@@ -1410,7 +1411,7 @@ void PaintPills(
 	const auto md3Enabled = Exd::Md3::Enabled();
 	const auto useGlass = md3Enabled
 		&& Exd::Bool(u"glass_enabled"_q)
-		&& Exd::Bool(u"glass_headers"_q);
+		&& Exd::Bool(u"glass_dialogs"_q);
 	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 	const auto dark = (Exd::Md3::RelativeLuminance(st::dialogsBg->c) < 0.18);
 	const auto iconSize = PillIconSize();
@@ -1486,12 +1487,6 @@ void PaintPills(
 		}
 
 		if (useGlass) {
-			auto backing = isActivePill ? baseFill : tokens.surfaceContainerHigh;
-			backing.setAlphaF(dark ? 0.38 : 0.50);
-			p.setPen(Qt::NoPen);
-			p.setBrush(backing);
-			p.drawPath(path);
-
 			auto glassStyle = Exd::Md3::CurrentLiquidGlassStyle();
 			glassStyle.shadow = 0;
 			glassStyle.tint = baseFill;
@@ -1499,11 +1494,6 @@ void PaintPills(
 			p.save();
 			p.setClipPath(path, Qt::IntersectClip);
 			Exd::Md3::PaintLiquidGlass(p, rectF, r, glassStyle);
-			auto rimColor = dark ? QColor(255, 255, 255) : tokens.onSurface;
-			rimColor.setAlphaF(hovered ? (dark ? 0.28 : 0.26) : (dark ? 0.18 : 0.16));
-			p.setPen(QPen(rimColor, style::ConvertScaleExact(1.25)));
-			p.setBrush(Qt::NoBrush);
-			p.drawPath(path);
 			p.restore();
 			if (pressed || hovered) {
 				p.setPen(Qt::NoPen);
@@ -1592,7 +1582,7 @@ Widget::Widget(QWidget *parent, Window::SessionController *controller)
 			|| key == u"md3"_q
 			|| key == u"ui_style_preset"_q
 			|| key == u"glass_enabled"_q
-			|| key == u"glass_headers"_q
+			|| key == u"glass_dialogs"_q
 			|| key == u"md3_monet_palette"_q
 			|| key == u"md3_monet_color"_q
 			|| key == u"md3_monet_dynamic"_q
@@ -1921,39 +1911,59 @@ void Widget::paintEvent(QPaintEvent *e) {
 	QPainter p(this);
 	p.setClipRect(rect());
 
-	p.save();
-	p.translate(-_scrollX, 0);
-	const auto visibleRect = rect().translated(_scrollX, 0);
-	PaintPills(p, visibleRect, _pills, _hoveredIndex, _pressedIndex);
-	p.restore();
+	const auto fadeLeft = (_scrollX > 0);
+	const auto fadeRight = (_scrollX < _maxScrollX);
+	if (!fadeLeft && !fadeRight) {
+		p.save();
+		p.translate(-_scrollX, 0);
+		const auto visibleRect = rect().translated(_scrollX, 0);
+		PaintPills(p, visibleRect, _pills, _hoveredIndex, _pressedIndex);
+		p.restore();
+		return;
+	}
 
-	// Smooth 3-stop fade edge gradients matching dialogs sidebar background
-	const auto bg = st::dialogsBg->c;
-	const auto bgMid = QColor(bg.red(), bg.green(), bg.blue(), 165);
-	const auto bgClear = QColor(bg.red(), bg.green(), bg.blue(), 0);
-	if (_scrollX > 0) {
+	// Render pills into a transparent offscreen strip and apply an alpha-mask
+	// fade so no opaque st::dialogsBg rectangle ever cuts across a glass sidebar.
+	const auto dpr = devicePixelRatioF();
+	const auto layerSize = QSize(
+		std::max(1, int(std::ceil(width() * dpr))),
+		std::max(1, int(std::ceil(height() * dpr))));
+	QImage layer(layerSize, QImage::Format_ARGB32_Premultiplied);
+	layer.setDevicePixelRatio(dpr);
+	layer.fill(Qt::transparent);
+	{
+		QPainter lp(&layer);
+		lp.setClipRect(rect());
+		lp.translate(-_scrollX, 0);
+		const auto visibleRect = rect().translated(_scrollX, 0);
+		PaintPills(lp, visibleRect, _pills, _hoveredIndex, _pressedIndex);
+		lp.resetTransform();
+		lp.setCompositionMode(QPainter::CompositionMode_DestinationOut);
 		const auto edgeW = style::ConvertScale(18);
-		QLinearGradient lg(0, 0, edgeW, 0);
-		lg.setColorAt(0.0, bg);
-		lg.setColorAt(0.45, bgMid);
-		lg.setColorAt(1.0, bgClear);
-		p.fillRect(0, 0, edgeW, height(), lg);
+		if (fadeLeft) {
+			QLinearGradient lg(0, 0, edgeW, 0);
+			lg.setColorAt(0.0, QColor(0, 0, 0, 255));
+			lg.setColorAt(0.45, QColor(0, 0, 0, 165));
+			lg.setColorAt(1.0, QColor(0, 0, 0, 0));
+			lp.fillRect(0, 0, edgeW, height(), lg);
+		}
+		if (fadeRight) {
+			QLinearGradient rg(width() - edgeW, 0, width(), 0);
+			rg.setColorAt(0.0, QColor(0, 0, 0, 0));
+			rg.setColorAt(0.55, QColor(0, 0, 0, 165));
+			rg.setColorAt(1.0, QColor(0, 0, 0, 255));
+			lp.fillRect(width() - edgeW, 0, edgeW, height(), rg);
+		}
 	}
-	if (_scrollX < _maxScrollX) {
-		const auto edgeW = style::ConvertScale(18);
-		QLinearGradient rg(width() - edgeW, 0, width(), 0);
-		rg.setColorAt(0.0, bgClear);
-		rg.setColorAt(0.55, bgMid);
-		rg.setColorAt(1.0, bg);
-		p.fillRect(width() - edgeW, 0, edgeW, height(), rg);
-	}
+	p.drawImage(0, 0, layer);
 }
 
 void Widget::wheelEvent(QWheelEvent *e) {
 	const auto delta = e->angleDelta();
 	const auto d = (delta.x() != 0) ? delta.x() : delta.y();
 	if (d != 0) {
-		_scrollX = std::clamp(_scrollX - (d > 0 ? 35 : -35), 0, _maxScrollX);
+		const auto step = style::ConvertScale(35);
+		_scrollX = std::clamp(_scrollX - (d > 0 ? step : -step), 0, _maxScrollX);
 		update();
 		e->accept();
 	}
@@ -1962,7 +1972,7 @@ void Widget::wheelEvent(QWheelEvent *e) {
 void Widget::mouseMoveEvent(QMouseEvent *e) {
 	if (e->buttons() & Qt::LeftButton) {
 		const auto dx = e->pos().x() - _dragStartPos.x();
-		if (std::abs(dx) > 3) {
+		if (std::abs(dx) > style::ConvertScale(3)) {
 			_dragging = true;
 			_scrollX = std::clamp(_dragStartScrollX - dx, 0, _maxScrollX);
 			_pressedIndex = -1;

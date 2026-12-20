@@ -1490,27 +1490,51 @@ void Widget::relayout() {
 
 	const auto contentW = maxContentW;
 	const auto contentH = btnSize + pillsStackH + topSlideAllowance;
-	const auto totalW = contentW + shadowPadX * 2;
-	const auto totalH = contentH + shadowPadTop + shadowPadBottom;
 
-	// Visual edges pinned identically across ALL states; outer padding keeps elevation shadows unclipped
-	const auto x = (alignLeft
+	// Visual edges pinned identically across ALL states; clamp shadow padding
+	// so the widget stays inside _hostBounds without clipping flat at tight widths/margins.
+	const auto maxSidePad = std::min(
+		shadowPadX,
+		std::max(0, (_hostBounds.width() - contentW) / 2));
+	const auto desiredLeft = alignLeft
 		? (_hostBounds.left() + margin)
-		: (_hostBounds.right() + 1 - rightInset - contentW)) - shadowPadX;
-	const auto y = (_hostBounds.bottom() + 1 - margin - contentH) - shadowPadTop;
+		: (_hostBounds.right() + 1 - rightInset - contentW);
+	const auto minContentLeft = _hostBounds.left() + maxSidePad;
+	const auto maxContentLeft = std::max(
+		minContentLeft,
+		_hostBounds.right() + 1 - contentW - maxSidePad);
+	const auto contentLeft = std::clamp(desiredLeft, minContentLeft, maxContentLeft);
+	const auto padLeft = std::min(shadowPadX, std::max(0, contentLeft - _hostBounds.left()));
+	const auto padRight = std::min(
+		shadowPadX,
+		std::max(0, (_hostBounds.right() + 1) - (contentLeft + contentW)));
+	const auto totalW = contentW + padLeft + padRight;
+	const auto x = contentLeft - padLeft;
+
+	const auto maxPadY = std::max(0, _hostBounds.height() - contentH);
+	const auto effPadBottom = std::min(shadowPadBottom, maxPadY);
+	const auto effPadTop = std::min(shadowPadTop, std::max(0, maxPadY - effPadBottom));
+	const auto totalH = contentH + effPadTop + effPadBottom;
+	const auto desiredTop = _hostBounds.bottom() + 1 - margin - contentH;
+	const auto minContentTop = _hostBounds.top() + effPadTop;
+	const auto maxContentTop = std::max(
+		minContentTop,
+		_hostBounds.bottom() + 1 - contentH - effPadBottom);
+	const auto contentTop = std::clamp(desiredTop, minContentTop, maxContentTop);
+	const auto y = contentTop - effPadTop;
 
 	if (geometry() != QRect(x, y, totalW, totalH)) {
 		setGeometry(x, y, totalW, totalH);
 	}
 
-	const auto fabX = alignLeft ? shadowPadX : (shadowPadX + contentW - curFabW);
-	const auto fabY = shadowPadTop + contentH - btnSize;
+	const auto fabX = alignLeft ? padLeft : (padLeft + contentW - curFabW);
+	const auto fabY = effPadTop + contentH - btnSize;
 	_fabRect = QRect(fabX, fabY, curFabW, btnSize);
 
 	for (int i = 0; i < int(_actions.size()); ++i) {
 		if (i < visibleCount) {
 			const auto w = pillWidths[i];
-			const auto px = alignLeft ? shadowPadX : (shadowPadX + contentW - w);
+			const auto px = alignLeft ? padLeft : (padLeft + contentW - w);
 			const auto py = fabY - pillBottomGap - (i + 1) * pillH - i * pillGap;
 			_actions[i].rect = QRect(px, py, w, pillH);
 		} else {
@@ -1654,7 +1678,10 @@ void Widget::paintEvent(QPaintEvent *e) {
 	const auto btnSize = ButtonPixelSize(CurrentSize());
 
 	const auto dark = IsDarkTheme();
-	const auto useGlassPills = md3Enabled && (glass || itemStyle == ItemStyle::GlassOutline);
+	const auto glassMasterEnabled = Exd::Bool(u"glass_enabled"_q);
+	const auto useGlassPills = md3Enabled
+		&& glassMasterEnabled
+		&& (glass || itemStyle == ItemStyle::GlassOutline);
 	const auto morphT = SpeedDialEnabled() ? std::clamp(_morphProgress, 0.0, 1.0) : 0.0;
 	const auto idleColors = ResolveFabColors(CurrentColorStyle(), itemStyle, md3Enabled, useGlassPills, glass);
 	const auto activeColors = ResolveFabColors(CurrentActiveColorStyle(), itemStyle, md3Enabled, useGlassPills, glass);
@@ -1713,25 +1740,13 @@ void Widget::paintEvent(QPaintEvent *e) {
 			pillPath.addRoundedRect(baseRect, radius, radius);
 
 			if (useGlassPills) {
-				const auto tokens = Exd::Md3::CurrentSurfaceTokens();
-				auto backing = tokens.surfaceContainerHigh;
-				backing.setAlphaF(0.45);
-				p.setPen(Qt::NoPen);
-				p.setBrush(backing);
-				p.drawPath(pillPath);
-
 				auto glassStyle = Exd::Md3::CurrentLiquidGlassStyle();
 				glassStyle.tint = idleColors.pillBg;
 				glassStyle.tintAmount = std::max(glassStyle.tintAmount, 30);
 				glassStyle.shadow = 0;
 				p.save();
-				p.setClipPath(pillPath);
+				p.setClipPath(pillPath, Qt::IntersectClip);
 				Exd::Md3::PaintLiquidGlass(p, baseRect, radius, glassStyle);
-				auto border = tokens.onSurface;
-				border.setAlphaF(0.20);
-				p.setPen(QPen(border, style::ConvertScaleExact(2.0)));
-				p.setBrush(Qt::NoBrush);
-				p.drawPath(pillPath);
 				p.restore();
 			} else {
 				const auto pillElev = isPressed ? 0.52 : (isHovered ? 0.90 : 0.70);

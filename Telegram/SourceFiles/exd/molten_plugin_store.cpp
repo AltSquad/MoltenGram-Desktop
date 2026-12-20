@@ -490,24 +490,37 @@ void CategorizePlugin(CatalogPlugin &item) {
 	}
 }
 
+[[nodiscard]] QColor ThemeStatusColor(QColor seed, const QColor &bg) {
+	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+	const auto dark = (Exd::Md3::RelativeLuminance(tokens.surface) < 0.18);
+	const auto mix = dark ? 0.12 : 0.08;
+	auto harmonized = QColor(
+		int(std::lround(seed.red() * (1.0 - mix) + tokens.primary.red() * mix)),
+		int(std::lround(seed.green() * (1.0 - mix) + tokens.primary.green() * mix)),
+		int(std::lround(seed.blue() * (1.0 - mix) + tokens.primary.blue() * mix)));
+	return Exd::Md3::EnsureWcagAaBody(harmonized, bg);
+}
+
 [[nodiscard]] QColor CategoryAccentColor(const QString &category, bool dark) {
+	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+	const auto bg = tokens.surfaceContainerHigh;
 	const auto c = category.toLower();
 	if (c == u"ui"_q) {
-		return dark ? QColor(0xA8, 0xC7, 0xFA) : QColor(0x1A, 0x73, 0xE8);
+		return Exd::Md3::EnsureWcagAaBody(tokens.primary, bg);
 	}
 	if (c == u"tweaks"_q) {
-		return dark ? QColor(0xD0, 0xBC, 0xFF) : QColor(0x7C, 0x4D, 0xFF);
+		return ThemeStatusColor(dark ? QColor(0xD0, 0xBC, 0xFF) : QColor(0x7C, 0x4D, 0xFF), bg);
 	}
 	if (c == u"media"_q) {
-		return dark ? QColor(0xF6, 0xAE, 0xA9) : QColor(0xE5, 0x39, 0x35);
+		return ThemeStatusColor(dark ? QColor(0xF6, 0xAE, 0xA9) : QColor(0xE5, 0x39, 0x35), bg);
 	}
 	if (c == u"chats"_q) {
-		return dark ? QColor(0x81, 0xC9, 0x95) : QColor(0x1E, 0x8E, 0x3E);
+		return ThemeStatusColor(dark ? QColor(0x81, 0xC9, 0x95) : QColor(0x1E, 0x8E, 0x3E), bg);
 	}
 	if (c == u"dev"_q) {
-		return dark ? QColor(0xFD, 0xD6, 0x63) : QColor(0xE3, 0x74, 0x00);
+		return ThemeStatusColor(dark ? QColor(0xFD, 0xD6, 0x63) : QColor(0xE3, 0x74, 0x00), bg);
 	}
-	return dark ? QColor(0x78, 0xD9, 0xEC) : QColor(0x00, 0x89, 0x7B);
+	return ThemeStatusColor(dark ? QColor(0x78, 0xD9, 0xEC) : QColor(0x00, 0x89, 0x7B), bg);
 }
 
 void PaintCategorySquircle(
@@ -543,7 +556,7 @@ void PaintCategorySquircle(
 	// Subtle 1px tonal outline
 	auto rim = accent;
 	rim.setAlpha(dark ? 55 : 42);
-	p.setPen(QPen(rim, 1.0));
+	p.setPen(QPen(rim, style::ConvertScaleExact(1.0)));
 	p.setBrush(Qt::NoBrush);
 	p.drawPath(path);
 
@@ -603,15 +616,22 @@ void PaintCategorySquircle(
 	Q_UNUSED(name);
 
 	// Bottom-right status badge (installed check or update dot)
+	const auto okBadgeBg = ThemeStatusColor(
+		dark ? QColor(0x2E, 0x7D, 0x32) : QColor(0x1E, 0x8E, 0x3E),
+		tokens.surface);
 	if (installed || hasUpdate) {
 		const auto badgeR = std::max(7.0, rect.width() * 0.14);
 		const auto bx = rect.right() - badgeR * 0.75;
 		const auto by = rect.bottom() - badgeR * 0.75;
-		p.setPen(QPen(tokens.surface, 2.0));
-		p.setBrush(hasUpdate ? tokens.primary : QColor(0x1E, 0x8E, 0x3E));
+		const auto badgeBg = hasUpdate ? tokens.primary : okBadgeBg;
+		const auto badgeFg = Exd::Md3::EnsureWcagAaBody(
+			hasUpdate ? tokens.onPrimary : Qt::white,
+			badgeBg);
+		p.setPen(QPen(tokens.surface, style::ConvertScaleExact(2.0)));
+		p.setBrush(badgeBg);
 		p.drawEllipse(QPointF(bx, by), badgeR, badgeR);
 
-		p.setPen(QPen(Qt::white, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		p.setPen(QPen(badgeFg, style::ConvertScaleExact(1.6), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 		if (hasUpdate) {
 			p.drawLine(QPointF(bx, by + badgeR * 0.42), QPointF(bx, by - badgeR * 0.42));
 			p.drawLine(QPointF(bx - badgeR * 0.35, by - badgeR * 0.08), QPointF(bx, by - badgeR * 0.42));
@@ -624,8 +644,8 @@ void PaintCategorySquircle(
 		const auto dotR = std::max(4.5, rect.width() * 0.085);
 		const auto dx = rect.right() - dotR * 1.4;
 		const auto dy = rect.top() + dotR * 1.4;
-		p.setPen(QPen(tokens.surface, 1.5));
-		p.setBrush(QColor(0x1E, 0x8E, 0x3E));
+		p.setPen(QPen(tokens.surface, style::ConvertScaleExact(1.5)));
+		p.setBrush(okBadgeBg);
 		p.drawEllipse(QPointF(dx, dy), dotR, dotR);
 	}
 
@@ -651,25 +671,26 @@ void PaintCategorySquircle(
 
 [[nodiscard]] std::pair<QColor, QColor> RiskPillColors(const CatalogPlugin &pl) {
 	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+	const auto dark = (Exd::Md3::RelativeLuminance(tokens.surfaceContainerLow) < 0.18);
 	const auto l = pl.riskLevel.trimmed().toLower();
-	auto bg = QColor(0x1E, 0x8E, 0x3E, 34);
-	auto fg = QColor(0x1E, 0x8E, 0x3E);
+	auto bg = dark ? QColor(0x81, 0xC9, 0x95, 42) : QColor(0x1E, 0x8E, 0x3E, 34);
+	auto fgSeed = dark ? QColor(0x81, 0xC9, 0x95) : QColor(0x1E, 0x8E, 0x3E);
 	if (!pl.kpmSigned) {
 		if (l == u"critical"_q || l == u"high"_q || pl.riskScore < 55) {
-			bg = QColor(0xB3, 0x26, 0x1E, 38);
-			fg = QColor(0xD9, 0x30, 0x25);
+			bg = dark ? QColor(0xF2, 0x8B, 0x82, 42) : QColor(0xB3, 0x26, 0x1E, 38);
+			fgSeed = dark ? QColor(0xF2, 0x8B, 0x82) : QColor(0xD9, 0x30, 0x25);
 		} else if (l == u"medium"_q || pl.riskScore < 75) {
-			bg = QColor(0xF2, 0x99, 0x00, 38);
-			fg = QColor(0xE3, 0x74, 0x00);
+			bg = dark ? QColor(0xFD, 0xD6, 0x63, 42) : QColor(0xF2, 0x99, 0x00, 38);
+			fgSeed = dark ? QColor(0xFD, 0xD6, 0x63) : QColor(0xE3, 0x74, 0x00);
 		}
 	}
 	const auto a = bg.alphaF();
 	const auto base = tokens.surfaceContainerLow;
 	const auto blended = QColor(
-		int(std::round(bg.red() * a + base.red() * (1.0 - a))),
-		int(std::round(bg.green() * a + base.green() * (1.0 - a))),
-		int(std::round(bg.blue() * a + base.blue() * (1.0 - a))));
-	return { bg, Exd::Md3::EnsureWcagAaBody(fg, blended) };
+		int(std::lround(bg.red() * a + base.red() * (1.0 - a))),
+		int(std::lround(bg.green() * a + base.green() * (1.0 - a))),
+		int(std::lround(bg.blue() * a + base.blue() * (1.0 - a))));
+	return { bg, ThemeStatusColor(fgSeed, blended) };
 }
 
 [[nodiscard]] std::vector<CatalogPlugin> ParseCatalogJson(
@@ -1152,13 +1173,19 @@ protected:
 			subFont.setWeight(QFont::DemiBold);
 		} else if (_installed) {
 			subText = _isRu ? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D"_q : u"Installed"_q;
-			subColor = Exd::Md3::EnsureWcagAaBody(QColor(0x1E, 0x8E, 0x3E), tokens.surface);
+			const auto dark = (Exd::Md3::RelativeLuminance(tokens.surface) < 0.18);
+			subColor = ThemeStatusColor(
+				dark ? QColor(0x81, 0xC9, 0x95) : QColor(0x1E, 0x8E, 0x3E),
+				tokens.surface);
 			subFont.setWeight(QFont::DemiBold);
 		} else if (_plugin.kpmSigned) {
 			subText = _plugin.version.isEmpty()
 				? u"KPM"_q
 				: (u"v"_q + _plugin.version + u" \u00B7 KPM"_q);
-			subColor = Exd::Md3::EnsureWcagAaBody(QColor(0x1E, 0x8E, 0x3E), tokens.surface);
+			const auto dark = (Exd::Md3::RelativeLuminance(tokens.surface) < 0.18);
+			subColor = ThemeStatusColor(
+				dark ? QColor(0x81, 0xC9, 0x95) : QColor(0x1E, 0x8E, 0x3E),
+				tokens.surface);
 		} else if (!_plugin.version.isEmpty()) {
 			subText = u"v"_q + _plugin.version;
 			if (!_plugin.size.isEmpty()) {
@@ -2024,7 +2051,7 @@ void ShowStoreBox(not_null<Window::SessionController*> controller) {
 			p.setRenderHint(QPainter::Antialiasing, true);
 			const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 			const auto r = QRectF(searchHost->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-			p.setPen(QPen(tokens.outlineVariant, 1.0));
+			p.setPen(QPen(tokens.outlineVariant, style::ConvertScaleExact(1.0)));
 			p.setBrush(tokens.surfaceContainerHigh);
 			p.drawRoundedRect(r, r.height() / 2.0, r.height() / 2.0);
 
@@ -2032,7 +2059,7 @@ void ShowStoreBox(not_null<Window::SessionController*> controller) {
 			const auto cx = style::ConvertScale(18);
 			const auto cy = r.center().y();
 			const auto rad = (style::ConvertScale(5) + 0.5);
-			p.setPen(QPen(tokens.onSurfaceVariant, 1.6, Qt::SolidLine, Qt::RoundCap));
+			p.setPen(QPen(tokens.onSurfaceVariant, style::ConvertScaleExact(1.6), Qt::SolidLine, Qt::RoundCap));
 			p.setBrush(Qt::NoBrush);
 			p.drawEllipse(QPointF(cx, cy - 1), rad, rad);
 			p.drawLine(QPointF(cx + rad * 0.72, cy - 1 + rad * 0.72), QPointF(cx + rad * 1.45, cy - 1 + rad * 1.45));

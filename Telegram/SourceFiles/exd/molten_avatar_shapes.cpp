@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
 #include "styles/style_boxes.h"
+#include "styles/style_chat.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
 #include "styles/style_widgets.h"
@@ -1507,11 +1508,22 @@ bool Enabled() {
 }
 
 int Opacity() {
-	const auto val = Config::Instance().valueOf(u"glass_messages_opacity"_q);
-	if (val.isUndefined() || val.isNull()) {
-		return 65;
+	const auto msgVal = Config::Instance().valueOf(u"glass_messages_opacity"_q);
+	const auto baseVal = Config::Instance().valueOf(u"glass_opacity"_q);
+	const auto hasBase = !baseVal.isUndefined() && !baseVal.isNull();
+	const auto baseOpacity = hasBase
+		? std::clamp(baseVal.toInt(65), 10, 95)
+		: 65;
+	if (msgVal.isUndefined() || msgVal.isNull()) {
+		return baseOpacity;
 	}
-	return std::clamp(val.toInt(65), 10, 95);
+	const auto msgOpacity = std::clamp(msgVal.toInt(65), 10, 95);
+	// Link untouched default glass_messages_opacity with glass_opacity so the
+	// main opacity slider always controls glass bubbles without double-scaling.
+	if (hasBase && baseOpacity != 65 && msgOpacity == 65) {
+		return baseOpacity;
+	}
+	return msgOpacity;
 }
 
 bool StrokeEnabled() {
@@ -1540,13 +1552,16 @@ void PaintGlassBubble(
 	p.save();
 	auto hq = PainterHighQualityEnabler(p);
 
-	// Soft ambient drop shadow beneath glass bubble.
+	// Soft ambient drop shadow kept strictly below the bubble and within st::msgShadow
+	// so partial repaints never clip flat and translucent glass never darkens inside.
 	if (simple.shadowed) {
-		p.setPen(Qt::NoPen);
+		const auto maxShadow = std::max(1., float64(st::msgShadow));
+		const auto shadowDy = std::min(style::ConvertScaleExact(1.0), maxShadow);
 		auto shadowColor = st::shadowFg->c;
 		shadowColor.setAlpha(isDark ? 42 : 24);
+		p.setPen(Qt::NoPen);
 		p.setBrush(shadowColor);
-		p.drawPath(path.translated(0., style::ConvertScaleExact(1.5)));
+		p.drawPath(path.translated(0., shadowDy).subtracted(path));
 	}
 
 	p.setClipPath(path, Qt::IntersectClip);
@@ -1564,6 +1579,8 @@ void PaintGlassBubble(
 	}
 
 	// 2. Single translucent frosted bubble fill using theme message tint (no double fills).
+	// Raise minimum opacity when no blurred wallpaper pattern exists so text stays readable
+	// over high-contrast photo wallpapers.
 	auto fillColor = baseColor;
 	if (!hasPattern && backgroundAverage.has_value()) {
 		const auto &avg = *backgroundAverage;
@@ -1573,15 +1590,18 @@ void PaintGlassBubble(
 			int(std::lround(baseColor.green() * (1. - mix) + avg.green() * mix)),
 			int(std::lround(baseColor.blue() * (1. - mix) + avg.blue() * mix)));
 	}
-	const auto minAlpha = isDark ? 0.34 : 0.44;
-	const auto effectiveAlpha = simple.selected
-		? std::clamp(opacityNorm * 0.80, 0.56, 0.78)
-		: std::clamp(opacityNorm * (isDark ? 0.56 : 0.64), minAlpha, 0.76);
+	const auto effectiveAlpha = hasPattern
+		? (simple.selected
+			? std::clamp(opacityNorm * 0.82, 0.56, 0.82)
+			: std::clamp(opacityNorm * (isDark ? 0.62 : 0.70), isDark ? 0.40 : 0.48, 0.80))
+		: (simple.selected
+			? std::clamp(opacityNorm * 0.88, isDark ? 0.72 : 0.80, 0.90)
+			: std::clamp(opacityNorm * (isDark ? 0.78 : 0.84), isDark ? 0.62 : 0.72, 0.88));
 	fillColor.setAlphaF(effectiveAlpha);
 	p.fillPath(path, fillColor);
 
-	// 3. Liquid glass specular sheen gradient (top highlight + subtle bottom depth).
-	auto specularBase = st::activeButtonFg->c;
+	// 3. Liquid glass specular sheen gradient using optical white (never activeButtonFg).
+	const auto specularBase = QColor(255, 255, 255);
 	auto specularTop = specularBase;
 	specularTop.setAlpha(isDark ? 36 : 88);
 	auto specularMid = specularBase;
@@ -1597,39 +1617,31 @@ void PaintGlassBubble(
 	sheen.setColorAt(1.00, specularBot);
 	p.fillPath(path, sheen);
 
-	p.restore();
-
-	// 4. Crisp diagonal luminous rim stroke.
+	// 4. Crisp diagonal luminous rim stroke clipped INSIDE path so grouped bubbles
+	// never bleed strokes across seams. Optical white with calibrated alpha.
 	if (StrokeEnabled()) {
-		p.save();
-		auto hqStroke = PainterHighQualityEnabler(p);
 		QLinearGradient rimGrad(g.topLeft(), g.bottomRight());
+		auto rimStart = specularBase;
+		auto rimMid = specularBase;
+		auto rimEnd = specularBase;
 		if (isDark) {
-			auto rimStart = specularBase;
-			rimStart.setAlpha(115);
-			auto rimMid = specularBase;
-			rimMid.setAlpha(28);
-			auto rimEnd = specularBase;
-			rimEnd.setAlpha(56);
-			rimGrad.setColorAt(0.0, rimStart);
-			rimGrad.setColorAt(0.45, rimMid);
-			rimGrad.setColorAt(1.0, rimEnd);
+			rimStart.setAlphaF(0.22);
+			rimMid.setAlphaF(0.08);
+			rimEnd.setAlphaF(0.14);
 		} else {
-			auto rimStart = specularBase;
-			rimStart.setAlpha(195);
-			auto edgeMid = st::windowFg->c;
-			edgeMid.setAlpha(22);
-			auto edgeSubtle = st::windowFg->c;
-			edgeSubtle.setAlpha(36);
-			rimGrad.setColorAt(0.0, rimStart);
-			rimGrad.setColorAt(0.45, edgeMid);
-			rimGrad.setColorAt(1.0, edgeSubtle);
+			rimStart.setAlphaF(0.68);
+			rimMid.setAlphaF(0.24);
+			rimEnd.setAlphaF(0.50);
 		}
+		rimGrad.setColorAt(0.0, rimStart);
+		rimGrad.setColorAt(0.45, rimMid);
+		rimGrad.setColorAt(1.0, rimEnd);
 		p.setBrush(Qt::NoBrush);
-		p.setPen(QPen(rimGrad, style::ConvertScaleExact(1.15)));
+		p.setPen(QPen(rimGrad, style::ConvertScaleExact(1.5)));
 		p.drawPath(path);
-		p.restore();
 	}
+
+	p.restore();
 }
 
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
