@@ -46,6 +46,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Settings::ExdUi {
 namespace {
 
+using Builder::SectionBuilder;
+using Builder::WidgetContext;
+
 const auto kKeyUseSystemFonts = u"use_system_fonts"_q;
 const auto kKeyNdotHeaders = u"ndot_font_headers"_q;
 const auto kKeyFontLegacy = u"custom_font_path"_q;
@@ -916,7 +919,7 @@ void FillAvatarShapesPage(Builder::SectionBuilder &builder) {
 				raw->setMaximumHeight(h);
 
 				const auto padX = style::ConvertScale(18);
-				const auto slider = Ui::CreateChild<Ui::MediaSlider>(raw, st::settingsSlider);
+				const auto slider = Ui::CreateChild<Ui::MediaSlider>(raw, st::settingsScale);
 				const auto curVal = std::clamp(Config().intValue(kKeyAvatarCornerRadius), 0, 50);
 				slider->setValue(curVal / 50.0);
 

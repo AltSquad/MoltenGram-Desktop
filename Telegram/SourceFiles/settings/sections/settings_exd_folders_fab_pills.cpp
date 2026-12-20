@@ -182,7 +182,7 @@ void AddInlineChoiceRow(
 			}
 			const auto current = std::clamp(ReadIntOr(key, defaultValue), 0, count - 1);
 			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-				Ui::SingleChoiceBox(box, {
+				SingleChoiceBox(box, {
 					.title = Localized(enTitle, ruTitle),
 					.options = localized,
 					.initialSelection = current,
@@ -1634,7 +1634,7 @@ void FillFabPage(Builder::SectionBuilder &builder) {
 						labels.push_back(Exd::Fab::BuiltinActionLabel(builtinKeys[i], IsRuLocale()));
 					}
 					controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-						Ui::SingleChoiceBox(box, {
+						SingleChoiceBox(box, {
 							.title = Localized(
 								QStringLiteral("Sub-FAB Action"),
 								QStringLiteral("\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u0435 Sub-FAB")),
