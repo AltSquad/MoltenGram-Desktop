@@ -5,6 +5,7 @@
 #include "exd/molten_profile_metadata.h"
 
 #include <QtCore/QString>
+#include <QtGui/QColor>
 #include <optional>
 
 class UserData;
@@ -76,6 +77,10 @@ void EnsureBotReady(
 	not_null<Main::Session*> session,
 	bool allowInteractiveBotFather,
 	Fn<void(BotSetupResult)> callback);
+
+// Swatch color palette used by profile accent pickers.
+[[nodiscard]] int AccentSwatchCount();
+[[nodiscard]] QColor AccentSwatchColor(int index);
 
 // Settings dialog for Bot-Based Profile Styling & Free Custom Emoji Status.
 void ShowProfileStylingBox(not_null<Window::SessionController*> controller);

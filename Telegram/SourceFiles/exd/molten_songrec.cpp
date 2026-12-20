@@ -77,6 +77,8 @@ constexpr auto kConfigSongRecEnabled = "songrec_enabled";
 constexpr auto kConfigSongRecProvider = "songrec_provider";
 constexpr auto kConfigSongRecAudDToken = "songrec_audd_token";
 constexpr auto kConfigSongRecOnlineArtwork = "songrec_online_artwork";
+constexpr auto kConfigSongRecBackground = "songrec_background_recognition";
+constexpr auto kConfigSongRecFetchCover = "songrec_fetch_cover";
 
 constexpr auto kDefaultAudDToken = "test";
 constexpr int kSampleRate = 16000;
@@ -687,6 +689,24 @@ void SetOnlineArtworkFallback(bool enabled) {
 	Exd::Config::Instance().setBool(kConfigSongRecOnlineArtwork, enabled);
 }
 
+bool BackgroundRecognition() {
+	const auto val = Exd::Config::Instance().valueOf(kConfigSongRecBackground);
+	return val.isBool() ? val.toBool() : false;
+}
+
+void SetBackgroundRecognition(bool enabled) {
+	Exd::Config::Instance().setBool(kConfigSongRecBackground, enabled);
+}
+
+bool FetchCover() {
+	const auto val = Exd::Config::Instance().valueOf(kConfigSongRecFetchCover);
+	return val.isBool() ? val.toBool() : true;
+}
+
+void SetFetchCover(bool enabled) {
+	Exd::Config::Instance().setBool(kConfigSongRecFetchCover, enabled);
+}
+
 // ------------------------------------------------------------------
 // Service Implementation
 // ------------------------------------------------------------------
@@ -865,7 +885,7 @@ void Service::recognizeAudioBuffer(
 	// Query Shazam SongRec
 	queryShazam(sig, sampleMs, [=](std::optional<TrackResult> shazamRes) {
 		if (shazamRes && !shazamRes->empty()) {
-			if (shazamRes->coverUrl.isEmpty() && OnlineArtworkFallback()) {
+			if (shazamRes->coverUrl.isEmpty() && FetchCover() && OnlineArtworkFallback()) {
 				fetchCoverByMetadata(shazamRes->artist, shazamRes->title, [=](QString cover) {
 					auto updated = *shazamRes;
 					if (!cover.isEmpty()) {
@@ -893,7 +913,7 @@ void Service::recognizeAudioBuffer(
 		if (provider == Provider::Auto) {
 			queryAudD(wavData, [=](std::optional<TrackResult> auddRes) {
 				if (auddRes && !auddRes->empty()) {
-					if (auddRes->coverUrl.isEmpty() && OnlineArtworkFallback()) {
+					if (auddRes->coverUrl.isEmpty() && FetchCover() && OnlineArtworkFallback()) {
 						fetchCoverByMetadata(auddRes->artist, auddRes->title, [=](QString cover) {
 							auto updated = *auddRes;
 							if (!cover.isEmpty()) {

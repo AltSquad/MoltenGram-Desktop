@@ -797,6 +797,8 @@ protected:
 	return PeerTypeName(type);
 }
 
+} // namespace
+
 void PaintShapePreview(
 		QPainter &p,
 		int shapeId,
@@ -815,7 +817,9 @@ void PaintShapePreview(
 	p.drawPath(shape);
 }
 
-} // namespace
+QString LocalizedPeerType(PeerType type, bool isRu) {
+	return LocalizedPeerTypeName(type, isRu);
+}
 
 QString ShapeName(int shapeId) {
 	static const std::array<QString, kShapesCount> kNames = {

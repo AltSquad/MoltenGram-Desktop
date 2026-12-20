@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Ui {
 class InputField;
+class VerticalLayout;
 } // namespace Ui
 
 namespace Window {
@@ -43,6 +44,9 @@ struct Suggestion {
 	bool ignoreSwitches = false);
 
 void AttachToField(not_null<Ui::InputField*> field);
+void SetupSettingsInline(
+	not_null<Ui::VerticalLayout*> container,
+	not_null<Window::SessionController*> controller);
 void ShowSettingsBox(not_null<Window::SessionController*> controller);
 
 } // namespace Exd::InlineMath

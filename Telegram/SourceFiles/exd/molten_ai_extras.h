@@ -12,6 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QString>
 #include <vector>
 
+namespace Ui {
+class VerticalLayout;
+} // namespace Ui
+
 namespace Window {
 class SessionController;
 } // namespace Window
@@ -41,6 +45,9 @@ void RunQuickAction(
 	const QString &instruction,
 	const QString &inputText);
 
+void SetupCatalogInline(
+	not_null<Ui::VerticalLayout*> container,
+	not_null<Window::SessionController*> controller);
 void ShowAiCatalogBox(not_null<Window::SessionController*> controller);
 
 } // namespace Exd::AiExtras

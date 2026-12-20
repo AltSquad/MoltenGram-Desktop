@@ -1,120 +1,67 @@
 #include "settings/sections/settings_exd.h"
-#include "core/deep_links/deep_links_settings.h"
-#include "ui/widgets/shadow.h"
-#include "styles/style_chat_style.h"
+#include "settings/sections/settings_exd_common.h"
 
-#include <QtCore/QRegularExpression>
-
-#include "ui/search_field_controller.h"
-
-#include "core/application.h"
-#include "core/file_utilities.h"
-#include "core/version.h"
-#include "window/notifications_manager.h"
-#include "exd/exd_app_icon.h"
-#include "exd/exd_md3.h"
-#include "exd/exd_full_player.h"
-#include "exd/molten_avatar_shapes.h"
-#include "exd/molten_backup.h"
-#include "exd/molten_bot_sync.h"
-#include "exd/molten_chat_extras.h"
-#include "exd/molten_custom_commands.h"
-#include "exd/molten_inline_math.h"
-#include "exd/molten_device_spoof.h"
-#include "exd/molten_nowplaying.h"
-#include "exd/molten_fab.h"
-#include "exd/molten_pillstack.h"
-#include "exd/molten_playlists.h"
-#include "exd/molten_plugin_store.h"
-#include "exd/molten_ai_extras.h"
-#include "exd/molten_icon_packs.h"
-#include "exd/molten_tor.h"
-#include "exd/molten_ui_tweaks.h"
-#include "exd/molten_vosk.h"
-#include "exd/molten_profile_metadata.h"
-#include "exd/molten_qr.h"
-#include "exd/molten_songrec.h"
-#include "exd/molten_voice_changer.h"
-#include "ui/new_badges.h"
-#include "ui/widgets/popup_menu.h"
-#include "base/event_filter.h"
-#include "exd/exd_ws_proxy.h"
-#include "ui/style/style_core_font.h"
-#include "core/core_settings.h"
-#include "ui/boxes/choose_language_box.h"
-#include "boxes/translate_box.h"
-#include "boxes/download_path_box.h"
-#include "exd/exd_config.h"
-#include "exd/exd_plugin_trust.h"
-#include "exd/exd_badges.h"
-#include "data/data_channel.h"
-#include "data/data_session.h"
-#include "data/data_user.h"
 #include "api/api_common.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
+#include "base/event_filter.h"
+#include "core/application.h"
+#include "core/deep_links/deep_links_settings.h"
+#include "core/file_utilities.h"
+#include "core/version.h"
+#include "data/data_channel.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "exd/exd_badges.h"
+#include "exd/exd_changelog.h"
+#include "exd/exd_navigation.h"
+#include "exd/exd_plugin_trust.h"
+#include "exd/exd_plugins.h"
+#include "exd/exd_plugins_ui.h"
+#include "exd/exd_update.h"
+#include "exd/exd_update_box.h"
 #include "history/history.h"
 #include "info/profile/info_profile_emoji_status_panel.h"
-#include "exd/exd_menu.h"
-#include "history/view/media/history_view_sticker.h"
-#include "ui/filter_icons.h"
-#include "exd/exd_navigation.h"
-#include "exd/exd_streamer.h"
-#include "exd/exd_ai_chat.h"
-#include "exd/exd_welcome.h"
-#include "exd/exd_changelog.h"
-#include "exd/exd_plugins_ui.h"
-#include "boxes/reactions_settings_box.h"
-#include "exd/exd_plugins.h"
-#include "exd/exd_update.h"
-#include "lang/lang_keys.h"
 #include "lang/lang_instance.h"
-#include "exd/exd_settings_sync.h"
-#include "exd/exd_update_box.h"
-#include "base/unixtime.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "main/main_session_settings.h"
 #include "settings/sections/settings_main.h"
-#include "settings/settings_builder.h"
-#include "spellcheck/spellcheck_types.h"
-#include "settings/settings_common.h"
 #include "settings/settings_common_session.h"
 #include "ui/basic_click_handlers.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/single_choice_box.h"
-#include "ui/layers/generic_box.h"
-#include "core/ui_integration.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "ui/userpic_view.h"
-#include "ui/painter.h"
 #include "ui/effects/animations.h"
-#include <QtGui/QClipboard>
-#include <QtGui/QGuiApplication>
-#include <QtSvg/QSvgRenderer>
-#include "ui/widgets/fields/input_field.h"
-#include "ui/wrap/vertical_layout_reorder.h"
+#include "ui/layers/generic_box.h"
+#include "ui/new_badges.h"
 #include "ui/painter.h"
+#include "ui/search_field_controller.h"
+#include "ui/text/text_utilities.h"
+#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/continuous_sliders.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
-#include "ui/wrap/padding_wrap.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/widgets/shadow.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
-#include "ui/text/text_utilities.h"
-#include "ui/vertical_list.h"
 #include "window/main_window.h"
 #include "window/window_session_controller.h"
+#include "styles/style_boxes.h"
+#include "styles/style_chat.h"
+#include "styles/style_chat_style.h"
+#include "styles/style_edit_peer_members.h"
 #include "styles/style_layers.h"
-#include "ui/chat/chat_style_radius.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
+#include <QtCore/QRegularExpression>
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainterPath>
-#include "styles/style_edit_peer_members.h"
-#include "styles/style_boxes.h"
-#include "styles/style_chat.h"
 
 not_null<Ui::RpWidget*> AddInnerToggle(
 	not_null<Ui::VerticalLayout*> container,
@@ -125,306 +72,14 @@ not_null<Ui::RpWidget*> AddInnerToggle(
 	std::optional<QString> locked,
 	Settings::IconDescriptor &&icon);
 
-namespace Settings {
+namespace Settings::ExdUi {
 namespace {
 
 using namespace Builder;
 
-using Phrase = tr::phrase<>;
-
-[[nodiscard]] Exd::Config &Config() {
-	return Exd::Config::Instance();
-}
-
-struct M3Pair {
-	int r1 = 0;
-	int g1 = 0;
-	int b1 = 0;
-	int r2 = 0;
-	int g2 = 0;
-	int b2 = 0;
-};
-
-inline constexpr auto kM3SkyBlue = M3Pair{ 0x1C, 0xA5, 0xED, 0x14, 0x88, 0xE1 };
-inline constexpr auto kM3RoyalBlue = M3Pair{ 0x4F, 0x85, 0xF6, 0x35, 0x68, 0xE8 };
-inline constexpr auto kM3Cyan = M3Pair{ 0x32, 0xC0, 0xCE, 0x1D, 0x9C, 0xC6 };
-inline constexpr auto kM3Green = M3Pair{ 0x55, 0xCA, 0x47, 0x27, 0xB4, 0x34 };
-inline constexpr auto kM3Amber = M3Pair{ 0xF0, 0x9F, 0x1B, 0xE1, 0x8A, 0x11 };
-inline constexpr auto kM3Orange = M3Pair{ 0xF2, 0x8B, 0x31, 0xE2, 0x63, 0x14 };
-inline constexpr auto kM3Coral = M3Pair{ 0xF4, 0x52, 0x55, 0xDF, 0x39, 0x55 };
-inline constexpr auto kM3Crimson = M3Pair{ 0x99, 0x3C, 0x38, 0x99, 0x3C, 0x38 };
-inline constexpr auto kM3Purple = M3Pair{ 0xC4, 0x6E, 0xF4, 0x9F, 0x55, 0xDF };
-inline constexpr auto kM3Slate = M3Pair{ 0x86, 0x99, 0xAA, 0x6E, 0x83, 0x97 };
-
-[[nodiscard]] IconDescriptor M3Icon(
-		const style::icon *icon,
-		const M3Pair &colors) {
-	return IconDescriptor{
-		.icon = icon,
-		.m3ColorTop = QColor(colors.r1, colors.g1, colors.b1),
-		.m3ColorBottom = QColor(colors.r2, colors.g2, colors.b2),
-	};
-}
-
-void AddToggle(
-		SectionBuilder &builder,
-		const QString &key,
-		rpl::producer<QString> title,
-		QStringList keywords = {},
-		rpl::producer<QString> subtitle = nullptr,
-		bool longSubtitle = false,
-		const style::icon *icon = nullptr,
-		std::optional<M3Pair> m3Colors = std::nullopt) {
-	const auto withSubtitle = bool(subtitle);
-	const auto &subtitleSt = icon
-		? st::exdButtonWithSubtitleIcon
-		: st::exdButtonWithSubtitle;
-	auto descriptor = IconDescriptor{ icon };
-	if (icon && m3Colors) {
-		descriptor = M3Icon(icon, *m3Colors);
-	}
-	const auto button = builder.addButton({
-		.id = u"exd/"_q + key,
-		.title = std::move(title),
-		.st = (withSubtitle
-			? &subtitleSt
-			: icon
-			? nullptr
-			: &st::settingsButtonNoIcon),
-		.icon = std::move(descriptor),
-		.toggled = rpl::single(Exd::Bool(key)),
-		.keywords = std::move(keywords),
-	});
-	if (button && withSubtitle) {
-		const auto label = Ui::CreateChild<Ui::FlatLabel>(
-			button,
-			std::move(subtitle),
-			st::exdSubtitle);
-		label->setAttribute(Qt::WA_TransparentForMouseEvents);
-		const auto &st = subtitleSt;
-		button->widthValue(
-		) | rpl::on_next([=, &st](int width) {
-			const auto toggleSpace = st.toggleSkip
-				+ st.toggle.width
-				+ st.toggle.border * 2;
-			label->resizeToWidth(std::max(
-				width - st.padding.left() - st.padding.right() - toggleSpace,
-				st::exdSubtitle.minWidth));
-			label->moveToLeft(
-				st.padding.left(),
-				st.padding.top() + st.height + st::exdSubtitleSkip,
-				width);
-			const auto extra = std::max(
-				label->height() - st::exdSubtitle.style.font->height,
-				0);
-			auto padding = st.padding;
-			padding.setBottom(padding.bottom() + extra);
-			if (button->height() != padding.top() + st.height + padding.bottom()) {
-				button->setPaddingOverride(padding);
-			}
-		}, label->lifetime());
-	}
-	if (button) {
-		const auto controller = builder.controller();
-		button->toggledValue(
-		) | rpl::on_next([=](bool value) {
-			const auto changed = (Exd::Bool(key) != value);
-			Config().setBool(key, value);
-			static const auto restart = QStringList{
-				u"hide_stories"_q,
-				u"sender_mini_avatars"_q,
-				u"local_premium"_q,
-			};
-			if (changed && controller && restart.contains(key)) {
-				controller->show(Ui::MakeConfirmBox({
-					.text = tr::lng_exd_restart_required(),
-					.confirmed = [] { Core::Restart(); },
-					.confirmText = tr::lng_exd_restart(),
-				}));
-			}
-		}, button->lifetime());
-	}
-}
-
-void AddIconToggle(
-		SectionBuilder &builder,
-		const QString &key,
-		rpl::producer<QString> title,
-		const style::icon &icon,
-		QStringList keywords = {},
-		std::optional<M3Pair> m3Colors = std::nullopt) {
-	AddToggle(
-		builder,
-		key,
-		std::move(title),
-		std::move(keywords),
-		nullptr,
-		false,
-		&icon,
-		m3Colors);
-}
-
-void AddReactiveToggle(
-		SectionBuilder &builder,
-		const QString &id,
-		const QString &key,
-		rpl::producer<QString> title,
-		IconDescriptor icon,
-		Fn<void(bool)> onChanged = nullptr,
-		QStringList keywords = {}) {
-	const auto button = builder.addButton({
-		.id = id,
-		.title = std::move(title),
-		.icon = std::move(icon),
-		.toggled = Exd::Config::Instance().boolChanges(key),
-		.keywords = std::move(keywords),
-	});
-	if (button) {
-		button->toggledChanges(
-		) | rpl::on_next([=](bool value) {
-			if (Exd::Bool(key) != value) {
-				Exd::Config::Instance().setBool(key, value);
-				if (onChanged) {
-					onChanged(value);
-				}
-			}
-		}, button->lifetime());
-	}
-}
-
-void AddChoice(
-		SectionBuilder &builder,
-		const QString &key,
-		const Phrase &title,
-		std::vector<const Phrase*> options,
-		QStringList keywords = {},
-		Fn<void(QPainter&, QRect, int)> paintOption = nullptr,
-		const style::icon *icon = nullptr,
-		rpl::producer<bool> shown = nullptr,
-		std::optional<M3Pair> m3Colors = std::nullopt) {
-	const auto controller = builder.controller();
-	const auto optionText = [=](int index) {
-		return (index >= 0 && index < int(options.size()))
-			? (*options[index])(tr::now)
-			: QString();
-	};
-	auto descriptor = IconDescriptor{ icon };
-	if (icon && m3Colors) {
-		descriptor = M3Icon(icon, *m3Colors);
-	}
-	builder.addButton({
-		.id = u"exd/"_q + key,
-		.title = title(),
-		.st = icon ? nullptr : &st::settingsButtonNoIcon,
-		.icon = std::move(descriptor),
-		.label = Config().intChanges(key) | rpl::map(optionText),
-		.onClick = [=] {
-			auto texts = std::vector<QString>();
-			for (auto i = 0; i != int(options.size()); ++i) {
-				texts.push_back(optionText(i));
-			}
-			Exd::Plugins::ShowBoxInPluginsWindow(controller, Box([=](not_null<Ui::GenericBox*> box) {
-				SingleChoiceBox(box, {
-					.title = title(),
-					.options = texts,
-					.initialSelection = Exd::Int(key),
-					.callback = [=](int index) {
-						Config().setInt(key, index);
-					},
-				});
-				if (!paintOption) {
-					return;
-				}
-				const auto layout = box->verticalLayout();
-				auto index = 0;
-				for (auto i = 0; i != layout->count(); ++i) {
-					const auto radio = dynamic_cast<Ui::Radiobutton*>(
-						layout->widgetAt(i).get());
-					if (!radio) {
-						continue;
-					}
-					const auto value = index++;
-					const auto preview = Ui::CreateChild<Ui::RpWidget>(
-						layout.get());
-					preview->setAttribute(Qt::WA_TransparentForMouseEvents);
-					rpl::combine(
-						radio->geometryValue(),
-						layout->widthValue()
-					) | rpl::on_next([=](QRect geometry, int outer) {
-						const auto width = style::ConvertScale(120);
-						preview->setGeometry(
-							outer - st::boxPadding.right() - width,
-							geometry.y(),
-							width,
-							geometry.height());
-						preview->raise();
-					}, preview->lifetime());
-					preview->paintRequest(
-					) | rpl::on_next([=] {
-						auto p = QPainter(preview);
-						paintOption(p, preview->rect(), value);
-					}, preview->lifetime());
-					preview->show();
-				}
-			}));
-		},
-		.keywords = std::move(keywords),
-		.shown = std::move(shown),
-	});
-}
-
-void AddValueChoice(
-		SectionBuilder &builder,
-		const QString &key,
-		const Phrase &title,
-		std::vector<int> values,
-		Fn<QString(int)> text,
-		QStringList keywords = {}) {
-	const auto controller = builder.controller();
-	builder.addButton({
-		.id = u"exd/"_q + key,
-		.title = title(),
-		.st = &st::settingsButtonNoIcon,
-		.label = Config().intChanges(key) | rpl::map(text),
-		.onClick = [=] {
-			auto texts = std::vector<QString>();
-			auto selected = 0;
-			const auto current = Exd::Int(key);
-			for (auto i = 0; i != int(values.size()); ++i) {
-				texts.push_back(text(values[i]));
-				if (values[i] == current) {
-					selected = i;
-				}
-			}
-			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-				SingleChoiceBox(box, {
-					.title = title(),
-					.options = texts,
-					.initialSelection = selected,
-					.callback = [=](int index) {
-						Config().setInt(key, values[index]);
-					},
-				});
-			}));
-		},
-		.keywords = std::move(keywords),
-	});
-}
-
-void AddLink(
-		SectionBuilder &builder,
-		const QString &id,
-		rpl::producer<QString> title,
-		const QString &label,
-		const QString &url,
-		IconDescriptor icon) {
-	builder.addButton({
-		.id = u"exd/"_q + id,
-		.title = std::move(title),
-		.icon = std::move(icon),
-		.label = rpl::single(label),
-		.onClick = [=] { UrlClickHandler::Open(url); },
-	});
+std::vector<SearchEntry> &RegistryStorage() {
+	static auto entries = std::vector<SearchEntry>();
+	return entries;
 }
 
 class SliderPopup final {
@@ -544,6 +199,837 @@ private:
 
 };
 
+[[nodiscard]] style::margins PreviewMargin() {
+	return style::Md3Grouped()
+		? style::margins()
+		: st::exdPreviewPadding;
+}
+
+[[nodiscard]] QRect PaintPreviewCard(
+		QPainter &p,
+		not_null<Ui::RpWidget*> widget) {
+	if (style::Md3Grouped()) {
+		widget->setProperty("md3GroupedRow", true);
+		Ui::PaintGroupedRow(p, widget, st::windowBg->c, false);
+		const auto inset = style::ConvertScale(10);
+		return widget->rect().marginsRemoved({ inset, 0, inset, 0 });
+	}
+	const auto frame = widget->rect();
+	p.setBrush(st::boxDividerBg);
+	const auto radius = st::exdCardRadius;
+	p.drawRoundedRect(frame, radius, radius);
+	return frame;
+}
+
+[[nodiscard]] QString NormalizeQuery(QString text) {
+	text = text.toLower();
+	text.replace(QChar(0x0451), QChar(0x0435));
+	return text;
+}
+
+[[nodiscard]] QStringList QueryWords(const QString &text) {
+	static const auto split = QRegularExpression(u"[^\\p{L}\\p{N}]+"_q);
+	return NormalizeQuery(text).split(split, Qt::SkipEmptyParts);
+}
+
+[[nodiscard]] const std::vector<QStringList> &SynonymGroups() {
+	static const auto result = std::vector<QStringList>{
+		{ u"скры"_q, u"спрят"_q, u"убра"_q, u"hide"_q, u"hidden"_q },
+		{ u"телефон"_q, u"номер"_q, u"phone"_q, u"number"_q },
+		{ u"секунд"_q, u"second"_q, u"время"_q, u"time"_q },
+		{ u"перев"_q, u"translat"_q, u"язык"_q, u"language"_q },
+		{ u"эмодзи"_q, u"emoji"_q, u"смайл"_q },
+		{ u"стикер"_q, u"sticker"_q },
+		{ u"прокси"_q, u"proxy"_q, u"сеть"_q, u"network"_q, u"tor"_q, u"тор"_q },
+		{ u"загруз"_q, u"скач"_q, u"выгруз"_q, u"download"_q, u"upload"_q },
+		{ u"уведом"_q, u"notif"_q, u"звук"_q, u"sound"_q },
+		{ u"тем"_q, u"theme"_q, u"цвет"_q, u"color"_q, u"monet"_q, u"amoled"_q },
+		{ u"стекл"_q, u"glass"_q, u"liquid"_q, u"размыт"_q, u"blur"_q },
+		{ u"иконк"_q, u"значок"_q, u"icon"_q, u"logo"_q },
+		{ u"аватар"_q, u"avatar"_q, u"скругл"_q, u"corner"_q, u"shape"_q },
+		{ u"папк"_q, u"вкладк"_q, u"folder"_q, u"tab"_q, u"chip"_q },
+		{ u"архив"_q, u"archive"_q },
+		{ u"стример"_q, u"streamer"_q, u"stream"_q },
+		{ u"плагин"_q, u"plugin"_q, u"hook"_q, u"moltenhook"_q },
+		{ u"нейросет"_q, u"gpt"_q, u"gemini"_q, u"model"_q, u"ai"_q, u"ии"_q },
+		{ u"речь"_q, u"голос"_q, u"voice"_q, u"stt"_q, u"vosk"_q, u"transcrib"_q },
+		{ u"обнов"_q, u"update"_q, u"ota"_q, u"beta"_q, u"canary"_q },
+		{ u"бейдж"_q, u"галочк"_q, u"badge"_q, u"verif"_q },
+		{ u"сообщен"_q, u"message"_q },
+		{ u"участник"_q, u"member"_q, u"participant"_q },
+		{ u"ответ"_q, u"цитат"_q, u"reply"_q, u"quote"_q },
+		{ u"вычисл"_q, u"калькул"_q, u"формул"_q, u"math"_q, u"calc"_q },
+		{ u"плеер"_q, u"player"_q, u"музык"_q, u"music"_q, u"lyrics"_q, u"seekbar"_q },
+		{ u"приват"_q, u"privacy"_q, u"призрак"_q, u"ghost"_q, u"удален"_q, u"deleted"_q, u"ayu"_q },
+		{ u"облак"_q, u"cloud"_q, u"sync"_q, u"синхр"_q },
+		{ u"резерв"_q, u"экспорт"_q, u"импорт"_q, u"сброс"_q,
+			u"backup"_q, u"export"_q, u"import"_q, u"reset"_q },
+		{ u"жест"_q, u"двойн"_q, u"gesture"_q, u"double"_q, u"swipe"_q },
+		{ u"реакц"_q, u"reaction"_q },
+		{ u"шрифт"_q, u"font"_q, u"ndot"_q },
+		{ u"меню"_q, u"кнопк"_q, u"menu"_q, u"button"_q },
+		{ u"лент"_q, u"feed"_q },
+		{ u"погод"_q, u"weather"_q, u"pill"_q, u"pillstack"_q },
+		{ u"qr"_q, u"кьюар"_q },
+		{ u"гиф"_q, u"gif"_q },
+		{ u"фаб"_q, u"fab"_q },
+	};
+	return result;
+}
+
+[[nodiscard]] QStringList ExpandWord(const QString &word) {
+	auto result = QStringList{ word };
+	for (const auto &group : SynonymGroups()) {
+		const auto hit = ranges::any_of(group, [&](const QString &stem) {
+			return word.startsWith(stem)
+				|| (word.size() >= 3 && stem.startsWith(word));
+		});
+		if (hit) {
+			for (const auto &stem : group) {
+				if (!result.contains(stem)) {
+					result.push_back(stem);
+				}
+			}
+		}
+	}
+	return result;
+}
+
+[[nodiscard]] int EditDistance(const QString &a, const QString &b) {
+	const auto n = int(a.size());
+	const auto m = int(b.size());
+	auto prev2 = std::vector<int>(m + 1);
+	auto prev = std::vector<int>(m + 1);
+	auto cur = std::vector<int>(m + 1);
+	for (auto j = 0; j <= m; ++j) {
+		prev[j] = j;
+	}
+	for (auto i = 1; i <= n; ++i) {
+		cur[0] = i;
+		for (auto j = 1; j <= m; ++j) {
+			const auto cost = (a[i - 1] == b[j - 1]) ? 0 : 1;
+			cur[j] = std::min({
+				prev[j] + 1,
+				cur[j - 1] + 1,
+				prev[j - 1] + cost,
+			});
+			if (i > 1
+				&& j > 1
+				&& a[i - 1] == b[j - 2]
+				&& a[i - 2] == b[j - 1]) {
+				cur[j] = std::min(cur[j], prev2[j - 2] + 1);
+			}
+		}
+		prev2 = prev;
+		prev = cur;
+	}
+	return prev[m];
+}
+
+[[nodiscard]] bool FuzzyPrefix(const QString &word, const QString &term) {
+	if (word.size() < 4) {
+		return false;
+	}
+	const auto allowed = (word.size() >= 7) ? 2 : 1;
+	for (auto delta = -1; delta <= 1; ++delta) {
+		const auto length = int(word.size()) + delta;
+		if (length <= 0 || length > term.size()) {
+			continue;
+		}
+		if (EditDistance(word, term.left(length)) <= allowed) {
+			return true;
+		}
+	}
+	return false;
+}
+
+struct SearchMatch {
+	SearchEntry entry;
+	int score = 0;
+	QStringList matched;
+};
+
+[[nodiscard]] std::optional<SearchMatch> MatchEntry(
+		const SearchEntry &entry,
+		const QStringList &words) {
+	auto terms = QueryWords(entry.title);
+	terms += QueryWords(entry.subtitle);
+	terms += QueryWords(entry.keywords);
+	if (!entry.controlId.isEmpty()) {
+		terms += QueryWords(
+			QString(entry.controlId).replace('_', ' ').replace('/', ' '));
+	}
+	auto result = SearchMatch{ .entry = entry };
+	for (const auto &word : words) {
+		auto best = 0;
+		auto stem = QString();
+		const auto expanded = ExpandWord(word);
+		for (const auto &term : terms) {
+			if (term.startsWith(word)) {
+				best = 3;
+				stem = word;
+				break;
+			}
+			for (const auto &synonym : expanded) {
+				if (synonym != word && term.startsWith(synonym)) {
+					if (best < 2) {
+						best = 2;
+						stem = synonym;
+					}
+				}
+			}
+			if (best < 1 && FuzzyPrefix(word, term)) {
+				best = 1;
+				stem = term.left(word.size());
+			}
+		}
+		if (!best) {
+			return std::nullopt;
+		}
+		result.score += best;
+		result.matched.push_back(stem);
+	}
+	return result;
+}
+
+[[nodiscard]] TextWithEntities HighlightTitle(
+		const QString &title,
+		const QStringList &stems) {
+	auto result = TextWithEntities{ title };
+	const auto normalized = NormalizeQuery(title);
+	for (const auto &stem : stems) {
+		if (stem.isEmpty()) {
+			continue;
+		}
+		auto from = 0;
+		while (true) {
+			const auto index = normalized.indexOf(stem, from);
+			if (index < 0) {
+				break;
+			}
+			const auto boundary = !index
+				|| !normalized[index - 1].isLetterOrNumber();
+			if (boundary) {
+				result.entities.push_back(EntityInText(
+					EntityType::Bold,
+					index,
+					int(stem.size())));
+				break;
+			}
+			from = index + 1;
+		}
+	}
+	return result;
+}
+
+[[nodiscard]] QString EntryPath(Type section) {
+	const auto &registry = Builder::SearchRegistry::Instance();
+	const auto root = tr::lng_exd_title(tr::now);
+	auto parts = registry.sectionPath(section).split(u" > "_q);
+	const auto index = parts.indexOf(root);
+	if (index >= 0) {
+		parts = parts.mid(index + 1);
+	}
+	return parts.join(u" \x203A "_q);
+}
+
+void EnsureBaselineSearchEntries() {
+	static auto initialized = false;
+	if (initialized) {
+		return;
+	}
+	initialized = true;
+	const auto add = [](
+			const QString &title,
+			const QString &subtitle,
+			const QString &keywords,
+			Type sectionId,
+			const QString &controlId = QString()) {
+		RegisterSearchEntry({
+			.title = title,
+			.subtitle = subtitle,
+			.keywords = keywords,
+			.sectionId = sectionId,
+			.controlId = controlId,
+		});
+	};
+	add(u"General / Основные"_q, u"Basics, updates, speed, storage, badges"_q,
+		u"general basics rounding seconds zalgo speed storage badges diagnostics crash"_q, ExdGeneralId());
+	add(u"Appearance / Оформление"_q, u"Themes, Monet, glass, fonts, folders, player"_q,
+		u"appearance monet amoled theme preset icons list items"_q, ExdAppearanceId());
+	add(u"Liquid Glass / Жидкое стекло"_q, u"Optics, tint, blur, surfaces, bubbles"_q,
+		u"glass liquid frosted blur refraction bubbles tint"_q, ExdGlassId());
+	add(u"Fonts / Шрифты"_q, u"Custom fonts, system fonts, Ndot, preview"_q,
+		u"font fonts ttf otf ndot system header body mono snow"_q, ExdFontsId());
+	add(u"QR Studio / QR-код"_q, u"MD3 QR card, dot style, logo, colors"_q,
+		u"qr code md3 logo dots squircle"_q, ExdQrId());
+	add(u"Avatar Shapes / Формы аватаров"_q, u"MD3 expressive avatar shapes"_q,
+		u"avatar shape squircle clover circle"_q, ExdAvatarShapesId());
+	add(u"Chip Folders / Папки-чипы"_q, u"Folder chips, shapes, animation, spacing"_q,
+		u"chip folder tabs shape animation padding"_q, ExdChipFoldersId());
+	add(u"Floating Action Button (FAB)"_q, u"MD3 FAB studio, colors, sub-buttons"_q,
+		u"fab floating action button speed dial"_q, ExdFabId());
+	add(u"PillStack / Пилюли"_q, u"Status badges, telemetry, weather, market"_q,
+		u"pill pillstack status badge telemetry market"_q, ExdPillStackId());
+	add(u"Weather / Погода"_q, u"PillStack weather location and units"_q,
+		u"weather location city coords temperature"_q, ExdWeatherId());
+	add(u"Player & Seekbars / Плеер и прогресс"_q, u"Full player, mini player, wavy seekbar, lyrics, SongRec"_q,
+		u"player mini seekbar wavy lyrics crossfade songrec playlist"_q, ExdPlayerId());
+	add(u"Hide Elements / Скрыть элементы"_q, u"Clean up UI elements across app"_q,
+		u"hide elements button bar tab camera trending"_q, ExdHideElementsId());
+	add(u"Chats / Чаты"_q, u"Stickers, gestures, messages, links, tools"_q,
+		u"chats messages stickers emoji gestures replies radar url cleaner"_q, ExdChatsId());
+	add(u"Menus & Buttons / Меню и кнопки"_q, u"Message, chat, action bar and profile menus"_q,
+		u"menu menus buttons context action bar delete profile"_q, ExdMenusButtonsId());
+	add(u"Channel Feed / Лента каналов"_q, u"Feed menu, unread counter, archive, avatars"_q,
+		u"feed channel unread archived subscriptions avatars"_q, ExdFeedId());
+	add(u"Media & Camera / Медиа и камера"_q, u"HD photos, seek step, voice & playback"_q,
+		u"media photo video hd seek pause original quality"_q, ExdMediaCameraId());
+	add(u"Voice Changer / Изменение голоса"_q, u"Real-time voice effects & presets"_q,
+		u"voice changer audio pitch effect mic"_q, ExdVoiceChangerId());
+	add(u"Inline Math / Вычисления"_q, u"Math formulas and converters in input"_q,
+		u"math calc formula converter inline"_q, ExdInlineMathId());
+	add(u"Privacy & Security / Приватность"_q, u"Ghost mode, deleted/edit history, TTL, protection"_q,
+		u"privacy ghost deleted edits ttl bypass streamer phone capture"_q, ExdPrivacyId());
+	add(u"Tor Proxy / Встроенный Tor"_q, u"Tor routing, bridges, diagnostics"_q,
+		u"tor onion proxy bridge exit country anonymity"_q, ExdTorId());
+	add(u"Device Spoof / Подмена устройства"_q, u"Session and device fingerprint presets"_q,
+		u"device spoof session model system preset"_q, ExdDeviceSpoofId());
+	add(u"AI & Translate / ИИ и перевод"_q, u"AI assistant, translator, speech-to-text"_q,
+		u"ai translate translator speech stt vosk gemini llm catalog"_q, ExdAiHubId());
+	add(u"AI Chat / Чат с ИИ"_q, u"AI assistant providers, model, role, temperature"_q,
+		u"ai chat gemini openai anthropic ollama model temperature"_q, ExdAiChatId());
+	add(u"Translator / Переводчик"_q, u"Translate provider, API keys, target & skip languages"_q,
+		u"translate translator deepl google yandex baidu llm target skip"_q, ExdTranslateId());
+	add(u"Plugins / Плагины"_q, u"Summary, safe mode, guard level, MoltenHook, manager"_q,
+		u"plugins plugin manager safe mode guard moltenhook engine sdk"_q, ExdPluginsId());
+	add(u"Profile Styling / Оформление профиля"_q, u"Custom emoji status and bio display"_q,
+		u"profile styling emoji status bio"_q, ExdProfileStylingId());
+	add(u"Network & Speed / Сеть и скорость"_q, u"Download/upload boost, ws-proxy, DNS"_q,
+		u"network speed boost download upload ws proxy dns ipv6"_q, ExdNetworkId());
+	add(u"Updates / Обновления"_q, u"Check updates, channel, auto-update, changelog"_q,
+		u"updates ota beta canary auto update changelog badges"_q, ExdUpdatesId());
+	add(u"Cloud Sync / Облачная синхронизация"_q, u"Upload, restore, clear cloud settings"_q,
+		u"cloud sync telegram backup upload restore"_q, ExdCloudId());
+	add(u"Other / Другое"_q, u"Cloud sync, backup, experimental, danger zone"_q,
+		u"other backup migration presets premium ads default client reset"_q, ExdOtherId());
+	add(u"Support / Поддержка"_q, u"Badges, developer, channel, source code"_q,
+		u"support badge developer github website channel"_q, ExdSupportId());
+}
+
+void FillSearchResults(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		Fn<void(Type)> showOther,
+		const std::vector<Type> &sections,
+		const QString &query) {
+	container->clear();
+	const auto words = QueryWords(query);
+	if (words.isEmpty()) {
+		container->resizeToWidth(container->width());
+		return;
+	}
+	EnsureBaselineSearchEntries();
+	auto matches = std::vector<SearchMatch>();
+	auto seen = std::vector<QString>();
+	const auto tryAdd = [&](const SearchEntry &entry) {
+		if (!ranges::contains(sections, entry.sectionId)) {
+			return;
+		}
+		const auto dedup = QString::number(quintptr(entry.sectionId.get()))
+			+ '|'
+			+ (entry.controlId.isEmpty() ? entry.title.toLower() : entry.controlId);
+		if (ranges::contains(seen, dedup)) {
+			return;
+		}
+		if (auto match = MatchEntry(entry, words)) {
+			seen.push_back(dedup);
+			matches.push_back(std::move(*match));
+		}
+	};
+	const auto &registry = Builder::SearchRegistry::Instance();
+	for (const auto &entry : registry.collectAll(&controller->session())) {
+		if (entry.id.isEmpty()) {
+			continue;
+		}
+		tryAdd({
+			.title = entry.title,
+			.subtitle = EntryPath(entry.section),
+			.keywords = entry.keywords.join(' '),
+			.sectionId = entry.section,
+			.controlId = entry.id,
+		});
+	}
+	for (const auto &entry : RegisteredSearchEntries()) {
+		tryAdd(entry);
+	}
+	ranges::stable_sort(matches, ranges::greater(), &SearchMatch::score);
+	if (matches.empty()) {
+		container->add(
+			object_ptr<Ui::FlatLabel>(
+				container,
+				tr::lng_search_tab_no_results(),
+				st::settingsSearchNoResults),
+			st::settingsSearchNoResultsPadding);
+	}
+	const auto &st = st::exdButtonWithSubtitle;
+	for (const auto &match : matches | ranges::views::take(40)) {
+		const auto entry = match.entry;
+		const auto key = entry.controlId.startsWith(u"exd/"_q)
+			? entry.controlId.mid(u"exd/"_q.size())
+			: QString();
+		const auto toggle = !key.isEmpty() && Exd::IsBoolKey(key);
+		const auto button = container->add(object_ptr<Ui::SettingsButton>(
+			container,
+			rpl::single(QString()),
+			st));
+		const auto title = Ui::CreateChild<Ui::FlatLabel>(
+			button,
+			st::exdSearchTitle);
+		title->setMarkedText(HighlightTitle(entry.title, match.matched));
+		title->setAttribute(Qt::WA_TransparentForMouseEvents);
+		title->show();
+		const auto subText = entry.subtitle.isEmpty()
+			? EntryPath(entry.sectionId)
+			: entry.subtitle;
+		const auto path = Ui::CreateChild<Ui::FlatLabel>(
+			button,
+			subText,
+			st::exdSubtitle);
+		path->setAttribute(Qt::WA_TransparentForMouseEvents);
+		path->show();
+		button->widthValue(
+		) | rpl::on_next([=, &st](int width) {
+			const auto toggleSpace = toggle
+				? (st.toggleSkip + st.toggle.width + st.toggle.border * 2)
+				: 0;
+			const auto available = std::max(
+				width - st.padding.left() - st.padding.right() - toggleSpace,
+				st::exdSubtitle.minWidth);
+			title->resizeToWidth(available);
+			path->resizeToWidth(available);
+			title->moveToLeft(st.padding.left(), st.padding.top(), width);
+			path->moveToLeft(
+				st.padding.left(),
+				st.padding.top() + title->height() + st::exdSubtitleSkip,
+				width);
+			const auto contentHeight = title->height()
+				+ st::exdSubtitleSkip
+				+ path->height();
+			const auto baseHeight = st.height
+				+ st::exdSubtitleSkip
+				+ st::exdSubtitle.style.font->height;
+			const auto extra = std::max(contentHeight - baseHeight, 0);
+			auto padding = st.padding;
+			padding.setBottom(padding.bottom() + extra);
+			if (button->height() != padding.top() + st.height + padding.bottom()) {
+				button->setPaddingOverride(padding);
+			}
+		}, button->lifetime());
+		if (toggle) {
+			button->toggleOn(rpl::single(Exd::Bool(key)));
+			button->toggledChanges(
+			) | rpl::on_next([=](bool value) {
+				Config().setBool(key, value);
+			}, button->lifetime());
+		} else {
+			button->setClickedCallback([=] {
+				crl::on_main(controller, [=] {
+					if (!entry.controlId.isEmpty()) {
+						controller->setHighlightControlId(entry.controlId);
+					}
+					showOther(entry.sectionId);
+				});
+			});
+		}
+		const auto menu = button->lifetime().make_state<
+			base::unique_qptr<Ui::PopupMenu>>();
+		base::install_event_filter(button, [=](not_null<QEvent*> e) {
+			if (e->type() != QEvent::ContextMenu) {
+				return base::EventFilterResult::Continue;
+			}
+			*menu = base::make_unique_q<Ui::PopupMenu>(
+				button,
+				st::popupMenuWithIcons);
+			(*menu)->addAction(tr::lng_exd_search_go(tr::now), [=] {
+				crl::on_main(controller, [=] {
+					if (!entry.controlId.isEmpty()) {
+						controller->setHighlightControlId(entry.controlId);
+					}
+					showOther(entry.sectionId);
+				});
+			}, &st::menuIconSettings);
+			if (!entry.controlId.isEmpty()) {
+				(*menu)->addAction(tr::lng_context_copy_link(tr::now), [=] {
+					const auto link = Core::DeepLinks::SettingsDeepLink(
+						entry.sectionId,
+						entry.controlId);
+					if (!link.isEmpty()) {
+						QGuiApplication::clipboard()->setText(link);
+						controller->showToast(tr::lng_exd_search_link_copied(
+							tr::now));
+					}
+				}, &st::menuIconLink);
+			}
+			(*menu)->popup(QCursor::pos());
+			return base::EventFilterResult::Cancel;
+		});
+	}
+	container->resizeToWidth(container->width());
+}
+
+} // namespace
+
+bool IsRuLocale() {
+	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
+}
+
+QString LocalizedNow(const QString &en, const QString &ru) {
+	return IsRuLocale() ? ru : en;
+}
+
+rpl::producer<QString> Localized(const QString &en, const QString &ru) {
+	return rpl::single(LocalizedNow(en, ru));
+}
+
+Exd::Config &Config() {
+	return Exd::Config::Instance();
+}
+
+IconDescriptor M3Icon(const style::icon *icon, const M3Pair &colors) {
+	return IconDescriptor{
+		.icon = icon,
+		.m3ColorTop = QColor(colors.r1, colors.g1, colors.b1),
+		.m3ColorBottom = QColor(colors.r2, colors.g2, colors.b2),
+	};
+}
+
+void RegisterSearchEntry(SearchEntry entry) {
+	if (entry.title.isEmpty() || !entry.sectionId) {
+		return;
+	}
+	auto &storage = RegistryStorage();
+	for (auto &existing : storage) {
+		if (existing.sectionId == entry.sectionId
+			&& existing.controlId == entry.controlId
+			&& existing.title == entry.title) {
+			existing = std::move(entry);
+			return;
+		}
+	}
+	storage.push_back(std::move(entry));
+}
+
+void ClearRegisteredSearchEntries() {
+	RegistryStorage().clear();
+}
+
+std::vector<SearchEntry> RegisteredSearchEntries() {
+	return RegistryStorage();
+}
+
+void AddAbout(SectionBuilder &builder, rpl::producer<QString> text) {
+	builder.addAbout(std::move(text));
+}
+
+void AddCardSection(
+		SectionBuilder &builder,
+		rpl::producer<QString> title,
+		FnMut<void()> body,
+		rpl::producer<QString> about) {
+	builder.addSkip();
+	builder.addSubsectionTitle(std::move(title));
+	builder.card(std::move(body));
+	if (about) {
+		AddAbout(builder, std::move(about));
+	}
+}
+
+void AddToggle(
+		SectionBuilder &builder,
+		const QString &key,
+		rpl::producer<QString> title,
+		QStringList keywords,
+		rpl::producer<QString> subtitle,
+		bool longSubtitle,
+		const style::icon *icon,
+		std::optional<M3Pair> m3Colors) {
+	Q_UNUSED(longSubtitle);
+	const auto withSubtitle = bool(subtitle);
+	const auto &subtitleSt = icon
+		? st::exdButtonWithSubtitleIcon
+		: st::exdButtonWithSubtitle;
+	auto descriptor = IconDescriptor{ icon };
+	if (icon && m3Colors) {
+		descriptor = M3Icon(icon, *m3Colors);
+	}
+	const auto button = builder.addButton({
+		.id = u"exd/"_q + key,
+		.title = std::move(title),
+		.st = (withSubtitle
+			? &subtitleSt
+			: icon
+			? nullptr
+			: &st::settingsButtonNoIcon),
+		.icon = std::move(descriptor),
+		.toggled = rpl::single(Exd::Bool(key)),
+		.keywords = std::move(keywords),
+	});
+	if (button && withSubtitle) {
+		const auto label = Ui::CreateChild<Ui::FlatLabel>(
+			button,
+			std::move(subtitle),
+			st::exdSubtitle);
+		label->setAttribute(Qt::WA_TransparentForMouseEvents);
+		const auto &st = subtitleSt;
+		button->widthValue(
+		) | rpl::on_next([=, &st](int width) {
+			const auto toggleSpace = st.toggleSkip
+				+ st.toggle.width
+				+ st.toggle.border * 2;
+			label->resizeToWidth(std::max(
+				width - st.padding.left() - st.padding.right() - toggleSpace,
+				st::exdSubtitle.minWidth));
+			label->moveToLeft(
+				st.padding.left(),
+				st.padding.top() + st.height + st::exdSubtitleSkip,
+				width);
+			const auto extra = std::max(
+				label->height() - st::exdSubtitle.style.font->height,
+				0);
+			auto padding = st.padding;
+			padding.setBottom(padding.bottom() + extra);
+			if (button->height() != padding.top() + st.height + padding.bottom()) {
+				button->setPaddingOverride(padding);
+			}
+		}, label->lifetime());
+	}
+	if (button) {
+		const auto controller = builder.controller();
+		button->toggledValue(
+		) | rpl::on_next([=](bool value) {
+			const auto changed = (Exd::Bool(key) != value);
+			Config().setBool(key, value);
+			static const auto restart = QStringList{
+				u"hide_stories"_q,
+				u"sender_mini_avatars"_q,
+				u"local_premium"_q,
+			};
+			if (changed && controller && restart.contains(key)) {
+				controller->show(Ui::MakeConfirmBox({
+					.text = tr::lng_exd_restart_required(),
+					.confirmed = [] { Core::Restart(); },
+					.confirmText = tr::lng_exd_restart(),
+				}));
+			}
+		}, button->lifetime());
+	}
+}
+
+void AddIconToggle(
+		SectionBuilder &builder,
+		const QString &key,
+		rpl::producer<QString> title,
+		const style::icon &icon,
+		QStringList keywords,
+		std::optional<M3Pair> m3Colors) {
+	AddToggle(
+		builder,
+		key,
+		std::move(title),
+		std::move(keywords),
+		nullptr,
+		false,
+		&icon,
+		m3Colors);
+}
+
+void AddReactiveToggle(
+		SectionBuilder &builder,
+		const QString &id,
+		const QString &key,
+		rpl::producer<QString> title,
+		IconDescriptor icon,
+		Fn<void(bool)> onChanged,
+		QStringList keywords) {
+	const auto button = builder.addButton({
+		.id = id,
+		.title = std::move(title),
+		.icon = std::move(icon),
+		.toggled = Config().boolChanges(key),
+		.keywords = std::move(keywords),
+	});
+	if (button) {
+		button->toggledChanges(
+		) | rpl::on_next([=](bool value) {
+			if (Exd::Bool(key) != value) {
+				Config().setBool(key, value);
+				if (onChanged) {
+					onChanged(value);
+				}
+			}
+		}, button->lifetime());
+	}
+}
+
+void AddCoreToggle(
+		SectionBuilder &builder,
+		const QString &id,
+		rpl::producer<QString> title,
+		Fn<bool()> get,
+		Fn<void(bool)> set) {
+	const auto button = builder.addButton({
+		.id = u"exd/"_q + id,
+		.title = std::move(title),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(get()),
+	});
+	if (button) {
+		button->toggledValue(
+		) | rpl::filter([=](bool value) {
+			return value != get();
+		}) | rpl::on_next([=](bool value) {
+			set(value);
+			Core::App().saveSettingsDelayed();
+		}, button->lifetime());
+	}
+}
+
+void AddChoice(
+		SectionBuilder &builder,
+		const QString &key,
+		const Phrase &title,
+		std::vector<const Phrase*> options,
+		QStringList keywords,
+		Fn<void(QPainter&, QRect, int)> paintOption,
+		const style::icon *icon,
+		rpl::producer<bool> shown,
+		std::optional<M3Pair> m3Colors) {
+	const auto controller = builder.controller();
+	const auto optionText = [=](int index) {
+		return (index >= 0 && index < int(options.size()))
+			? (*options[index])(tr::now)
+			: QString();
+	};
+	auto descriptor = IconDescriptor{ icon };
+	if (icon && m3Colors) {
+		descriptor = M3Icon(icon, *m3Colors);
+	}
+	builder.addButton({
+		.id = u"exd/"_q + key,
+		.title = title(),
+		.st = icon ? nullptr : &st::settingsButtonNoIcon,
+		.icon = std::move(descriptor),
+		.label = Config().intChanges(key) | rpl::map(optionText),
+		.onClick = [=] {
+			auto texts = std::vector<QString>();
+			for (auto i = 0; i != int(options.size()); ++i) {
+				texts.push_back(optionText(i));
+			}
+			Exd::Plugins::ShowBoxInPluginsWindow(controller, Box([=](not_null<Ui::GenericBox*> box) {
+				SingleChoiceBox(box, {
+					.title = title(),
+					.options = texts,
+					.initialSelection = Exd::Int(key),
+					.callback = [=](int index) {
+						Config().setInt(key, index);
+					},
+				});
+				if (!paintOption) {
+					return;
+				}
+				const auto layout = box->verticalLayout();
+				auto index = 0;
+				for (auto i = 0; i != layout->count(); ++i) {
+					const auto radio = dynamic_cast<Ui::Radiobutton*>(
+						layout->widgetAt(i).get());
+					if (!radio) {
+						continue;
+					}
+					const auto value = index++;
+					const auto preview = Ui::CreateChild<Ui::RpWidget>(
+						layout.get());
+					preview->setAttribute(Qt::WA_TransparentForMouseEvents);
+					rpl::combine(
+						radio->geometryValue(),
+						layout->widthValue()
+					) | rpl::on_next([=](QRect geometry, int outer) {
+						const auto width = style::ConvertScale(120);
+						preview->setGeometry(
+							outer - st::boxPadding.right() - width,
+							geometry.y(),
+							width,
+							geometry.height());
+						preview->raise();
+					}, preview->lifetime());
+					preview->paintRequest(
+					) | rpl::on_next([=] {
+						auto p = QPainter(preview);
+						paintOption(p, preview->rect(), value);
+					}, preview->lifetime());
+					preview->show();
+				}
+			}));
+		},
+		.keywords = std::move(keywords),
+		.shown = std::move(shown),
+	});
+}
+
+void AddValueChoice(
+		SectionBuilder &builder,
+		const QString &key,
+		const Phrase &title,
+		std::vector<int> values,
+		Fn<QString(int)> text,
+		QStringList keywords) {
+	const auto controller = builder.controller();
+	builder.addButton({
+		.id = u"exd/"_q + key,
+		.title = title(),
+		.st = &st::settingsButtonNoIcon,
+		.label = Config().intChanges(key) | rpl::map(text),
+		.onClick = [=] {
+			auto texts = std::vector<QString>();
+			auto selected = 0;
+			const auto current = Exd::Int(key);
+			for (auto i = 0; i != int(values.size()); ++i) {
+				texts.push_back(text(values[i]));
+				if (values[i] == current) {
+					selected = i;
+				}
+			}
+			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+				SingleChoiceBox(box, {
+					.title = title(),
+					.options = texts,
+					.initialSelection = selected,
+					.callback = [=](int index) {
+						Config().setInt(key, values[index]);
+					},
+				});
+			}));
+		},
+		.keywords = std::move(keywords),
+	});
+}
+
+void AddLink(
+		SectionBuilder &builder,
+		const QString &id,
+		rpl::producer<QString> title,
+		const QString &label,
+		const QString &url,
+		IconDescriptor icon) {
+	builder.addButton({
+		.id = u"exd/"_q + id,
+		.title = std::move(title),
+		.icon = std::move(icon),
+		.label = rpl::single(label),
+		.onClick = [=] { UrlClickHandler::Open(url); },
+	});
+}
+
 void AddSlider(
 		SectionBuilder &builder,
 		const QString &key,
@@ -551,9 +1037,9 @@ void AddSlider(
 		std::vector<int> values,
 		std::vector<const Phrase*> captions,
 		Fn<QString(int)> text,
-		bool withTitle = true,
-		Fn<QSize(int)> previewSize = nullptr,
-		Fn<void(QPainter&, QRect, int)> previewPaint = nullptr) {
+		bool withTitle,
+		Fn<QSize(int)> previewSize,
+		Fn<void(QPainter&, QRect, int)> previewPaint) {
 	const auto controller = builder.controller();
 	if (withTitle) {
 		builder.add([=](const WidgetContext &ctx) {
@@ -682,11 +1168,6 @@ void AddSlider(
 	});
 }
 
-struct GroupEntry {
-	QString key;
-	const Phrase *title = nullptr;
-};
-
 void AddSwitchGroup(
 		SectionBuilder &builder,
 		const QString &id,
@@ -752,32 +1233,12 @@ void AddSwitchGroup(
 	});
 }
 
-[[nodiscard]] style::margins PreviewMargin() {
-	return style::Md3Grouped()
-		? style::margins()
-		: st::exdPreviewPadding;
-}
-
-QRect PaintPreviewCard(QPainter &p, not_null<Ui::RpWidget*> widget) {
-	if (style::Md3Grouped()) {
-		widget->setProperty("md3GroupedRow", true);
-		Ui::PaintGroupedRow(p, widget, st::windowBg->c, false);
-		const auto inset = style::ConvertScale(10);
-		return widget->rect().marginsRemoved({ inset, 0, inset, 0 });
-	}
-	const auto frame = widget->rect();
-	p.setBrush(st::boxDividerBg);
-	const auto radius = st::exdCardRadius;
-	p.drawRoundedRect(frame, radius, radius);
-	return frame;
-}
-
 void AddPreview(
 		SectionBuilder &builder,
 		const QString &key,
 		int height,
 		Fn<void(QPainter&, QRect, int)> paint,
-		Fn<int()> heightValue = nullptr) {
+		Fn<int()> heightValue) {
 	builder.add([=](const WidgetContext &ctx) {
 		auto result = object_ptr<Ui::FixedHeightWidget>(
 			ctx.container,
@@ -807,29 +1268,6 @@ void AddPreview(
 			.margin = PreviewMargin(),
 		};
 	});
-}
-
-void PaintAvatarPreview(QPainter &p, QRect frame, int corners) {
-	const auto size = st::exdPreviewAvatar;
-	const auto left = frame.x() + st::exdPreviewSkip;
-	const auto top = frame.y() + (frame.height() - size) / 2;
-	const auto radius = size * std::clamp(corners, 0, 28) / 56.;
-	p.setBrush(st::windowSubTextFg);
-	p.setOpacity(0.5);
-	p.drawRoundedRect(QRectF(left, top, size, size), radius, radius);
-	const auto line = st::exdPreviewLine;
-	const auto textLeft = left + size + st::exdPreviewSkip;
-	const auto available = frame.right() - textLeft - st::exdPreviewSkip;
-	p.setOpacity(0.3);
-	p.drawRoundedRect(
-		QRectF(textLeft, top + size / 4. - line / 2., available * 0.45, line),
-		line / 2.,
-		line / 2.);
-	p.drawRoundedRect(
-		QRectF(textLeft, top + size * 3 / 4. - line / 2., available * 0.8, line),
-		line / 2.,
-		line / 2.);
-	p.setOpacity(1.);
 }
 
 void AddLivePreview(
@@ -884,387 +1322,6 @@ void PaintTextBars(
 	}
 }
 
-void PaintBubbleRadiusPreview(QPainter &p, QRect frame, int value) {
-	const auto large = (value >= Ui::kExdBubbleRadiusDefault)
-		? double(st::bubbleRadiusLarge)
-		: double(std::max(1, style::ConvertScale(std::max(value, 0))));
-	const auto small = std::min(double(st::bubbleRadiusSmall), large);
-	const auto skip = st::exdPreviewSkip;
-	const auto gap = st::msgMargin.bottom() / 2.;
-	const auto height = (frame.height() - skip * 2 - gap) / 2.;
-	const auto paint = [&](
-			QRectF rect,
-			double tl,
-			double tr,
-			double br,
-			double bl,
-			const style::color &color,
-			double opacity) {
-		auto path = QPainterPath();
-		path.moveTo(rect.left() + tl, rect.top());
-		path.lineTo(rect.right() - tr, rect.top());
-		path.quadTo(rect.topRight(), { rect.right(), rect.top() + tr });
-		path.lineTo(rect.right(), rect.bottom() - br);
-		path.quadTo(rect.bottomRight(), { rect.right() - br, rect.bottom() });
-		path.lineTo(rect.left() + bl, rect.bottom());
-		path.quadTo(rect.bottomLeft(), { rect.left(), rect.bottom() - bl });
-		path.lineTo(rect.left(), rect.top() + tl);
-		path.quadTo(rect.topLeft(), { rect.left() + tl, rect.top() });
-		path.closeSubpath();
-		p.setPen(Qt::NoPen);
-		p.setBrush(color);
-		p.setOpacity(opacity);
-		p.drawPath(path);
-		p.setOpacity(0.5);
-		PaintTextBars(
-			p,
-			rect.marginsRemoved({ 12., 6., 12., 6. }),
-			st::windowFg,
-			1);
-		p.setOpacity(1.);
-	};
-	const auto top = frame.y() + skip;
-	const auto inLeft = frame.x() + skip;
-	paint(
-		QRectF(inLeft, top, frame.width() * 0.5, height),
-		large,
-		large,
-		large,
-		small,
-		st::windowSubTextFg,
-		0.3);
-	paint(
-		QRectF(inLeft, top + height + gap, frame.width() * 0.36, height),
-		small,
-		large,
-		large,
-		large,
-		st::windowSubTextFg,
-		0.3);
-	const auto outWidth = frame.width() * 0.42;
-	paint(
-		QRectF(
-			frame.x() + frame.width() - skip - outWidth,
-			top + (height + gap) / 2.,
-			outWidth,
-			height),
-		large,
-		large,
-		large,
-		large,
-		st::windowActiveTextFg,
-		0.45);
-}
-
-void PaintLastSeenPreview(QPainter &p, QRect frame) {
-	const auto skip = st::exdPreviewSkip;
-	const auto size = st::exdPreviewAvatar;
-	const auto top = frame.y() + (frame.height() - size) / 2;
-	p.setPen(Qt::NoPen);
-	p.setBrush(st::activeButtonBg);
-	p.drawEllipse(QRect(frame.x() + skip, top, size, size));
-	const auto left = frame.x() + skip * 2 + size;
-	PaintTextBars(
-		p,
-		QRectF(left, top, frame.width() * 0.3, size / 2.),
-		st::windowFg,
-		1);
-	const auto text = Exd::Bool(u"relative_last_seen"_q)
-		? tr::lng_status_lastseen_minutes(tr::now, lt_count, 5)
-		: tr::lng_status_lastseen_today(
-			tr::now,
-			lt_time,
-			QLocale().toString(
-				QTime::currentTime().addSecs(-300),
-				QLocale::ShortFormat));
-	p.setPen(st::windowSubTextFg);
-	p.setFont(st::normalFont);
-	p.drawText(
-		QRect(left, top + size / 2, frame.width() - left, size / 2),
-		Qt::AlignLeft | Qt::AlignVCenter,
-		text);
-}
-
-void PaintFolderTabsPreview(QPainter &p, QRect frame) {
-	const auto style = Exd::Int(u"folder_title_style"_q);
-	struct Tab {
-		Ui::FilterIcon icon;
-		QString title;
-	};
-	const auto tabs = std::vector<Tab>{
-		{ Ui::FilterIcon::All, tr::lng_filters_all(tr::now) },
-		{ Ui::FilterIcon::Groups, tr::lng_filters_type_groups(tr::now) },
-		{ Ui::FilterIcon::Channels, tr::lng_filters_type_channels(tr::now) },
-	};
-	const auto skip = st::exdPreviewSkip;
-	const auto &font = st::semiboldFont;
-	const auto count = int(tabs.size());
-	const auto column = (frame.width() - 2 * skip) / count;
-	const auto center = frame.y() + frame.height() / 2;
-	const auto showIcon = (style != 1);
-	const auto showText = (style != 2);
-	for (auto i = 0; i != count; ++i) {
-		const auto &tab = tabs[i];
-		const auto active = (i == 0);
-		const auto &icons = Ui::LookupFilterIcon(tab.icon);
-		const auto icon = active ? icons.active : icons.normal;
-		const auto iconWidth = showIcon ? icon->width() : 0;
-		const auto gap = (showIcon && showText) ? skip / 2 : 0;
-		const auto room = std::max(column - iconWidth - gap - skip, 0);
-		const auto title = showText
-			? font->elided(tab.title, room)
-			: QString();
-		const auto textWidth = showText ? font->width(title) : 0;
-		const auto width = iconWidth + gap + textWidth;
-		const auto left = frame.x() + skip + column * i + (column - width) / 2;
-		auto x = left;
-		if (showIcon) {
-			icon->paint(
-				p,
-				x,
-				center - icon->height() / 2,
-				frame.width(),
-				active ? st::activeButtonBg->c : st::windowSubTextFg->c);
-			x += iconWidth + gap;
-		}
-		if (showText) {
-			p.setFont(font);
-			p.setPen(active ? st::activeButtonBg : st::windowSubTextFg);
-			p.drawText(
-				QRect(x, frame.y(), textWidth, frame.height()),
-				Qt::AlignVCenter,
-				title);
-		}
-		if (active) {
-			p.setPen(Qt::NoPen);
-			p.setBrush(st::activeButtonBg);
-			const auto line = st::lineWidth * 3;
-			p.drawRoundedRect(
-				QRect(left, frame.bottom() - line - skip / 2, width, line),
-				line / 2.,
-				line / 2.);
-		}
-	}
-}
-
-
-[[nodiscard]] int RoundPreviewSide(int mode) {
-	return (mode == 1)
-		? style::ConvertScale(320)
-		: (mode == 2)
-		? style::ConvertScale(400)
-		: int(st::maxVideoMessageSize);
-}
-
-[[nodiscard]] QSize RoundPopupSize(int mode) {
-	const auto skip = st::exdPreviewSkip;
-	const auto side = RoundPreviewSide(mode);
-	const auto &font = st::msgDateFont;
-	const auto time = QLocale().toString(QTime(12, 30), QLocale::ShortFormat);
-	const auto timeWidth = font->width(time) + style::ConvertScale(7) * 2;
-	return QSize(
-		skip + timeWidth + skip / 2 + side + skip,
-		side + skip * 2);
-}
-
-[[nodiscard]] int StickerPreviewSide(int value) {
-	return std::clamp(
-		int(st::maxStickerSize) * value / 14,
-		style::ConvertScale(50),
-		style::ConvertScale(512));
-}
-
-[[nodiscard]] QSize StickerPopupSize(int value) {
-	const auto skip = st::exdPreviewSkip;
-	const auto side = StickerPreviewSide(value);
-	return QSize(
-		std::max(side * 2 + skip * 3, style::ConvertScale(260)),
-		side + st::exdPreviewBubble + skip * 3);
-}
-
-
-void PaintRoundPreview(QPainter &p, QRect frame, int mode) {
-	static const auto image = QImage(u":/gui/art/exd_round_preview.jpg"_q);
-	const auto skip = st::exdPreviewSkip;
-	const auto side = RoundPreviewSide(mode);
-	const auto circle = QRect(
-		frame.x() + frame.width() - skip - side,
-		frame.y() + skip,
-		side,
-		side);
-	auto hq = PainterHighQualityEnabler(p);
-	{
-		auto path = QPainterPath();
-		path.addEllipse(circle);
-		p.save();
-		p.setClipPath(path);
-		p.drawImage(circle, image);
-		p.restore();
-	}
-	const auto line = std::max(style::ConvertScale(3), 2);
-	auto pen = QPen(QColor(255, 255, 255, 220), line);
-	pen.setCapStyle(Qt::RoundCap);
-	p.setPen(pen);
-	p.setBrush(Qt::NoBrush);
-	const auto arc = QRectF(circle).marginsRemoved(
-		{ line * 1.5, line * 1.5, line * 1.5, line * 1.5 });
-	p.drawArc(arc, 90 * 16, -130 * 16);
-	p.setPen(Qt::NoPen);
-
-	const auto &font = st::msgDateFont;
-	const auto padding = style::ConvertScale(7);
-	const auto gap = style::ConvertScale(4);
-	const auto &mute = st::historyVideoMessageMute;
-	const auto label = u"0:12"_q;
-	const auto dot = style::ConvertScale(4);
-	const auto height = std::max(font->height, mute.height()) + 4;
-	const auto width = padding
-		+ font->width(label)
-		+ gap + dot
-		+ gap + mute.width()
-		+ padding;
-	const auto pill = QRect(
-		circle.x(),
-		circle.y() + circle.height() - height,
-		width,
-		height);
-	p.setBrush(st::msgServiceBg);
-	p.drawRoundedRect(pill, height / 2., height / 2.);
-	p.setPen(st::msgServiceFg);
-	p.setFont(font);
-	auto x = pill.x() + padding;
-	p.drawText(
-		QRect(x, pill.y(), font->width(label), pill.height()),
-		Qt::AlignCenter,
-		label);
-	x += font->width(label) + gap;
-	p.setPen(Qt::NoPen);
-	p.setBrush(st::msgServiceFg);
-	p.drawEllipse(QRect(x, pill.y() + (pill.height() - dot) / 2, dot, dot));
-	x += dot + gap;
-	mute.paint(
-		p,
-		x,
-		pill.y() + (pill.height() - mute.height()) / 2,
-		frame.width(),
-		st::msgServiceFg->c);
-
-	const auto time = QLocale().toString(QTime(12, 30), QLocale::ShortFormat);
-	const auto timeWidth = font->width(time) + padding * 2;
-	const auto timeRect = QRect(
-		circle.x() - timeWidth - skip / 2,
-		circle.y() + circle.height() - height,
-		timeWidth,
-		height);
-	p.setBrush(st::msgServiceBg);
-	p.drawRoundedRect(timeRect, height / 2., height / 2.);
-	p.setPen(st::msgServiceFg);
-	p.drawText(timeRect, Qt::AlignCenter, time);
-	p.setPen(Qt::NoPen);
-}
-
-void PaintStickerPreview(QPainter &p, QRect frame, int value) {
-	static const auto image = QImage(u":/gui/art/molten_icons/default.png"_q);
-	const auto skip = st::exdPreviewSkip;
-	const auto side = StickerPreviewSide(value);
-	const auto bubble = QRectF(
-		frame.x() + skip,
-		frame.y() + skip,
-		frame.width() * 0.5,
-		st::exdPreviewBubble);
-	p.setPen(Qt::NoPen);
-	p.setBrush(st::msgInBg);
-	p.drawRoundedRect(bubble, st::bubbleRadiusLarge, st::bubbleRadiusLarge);
-	PaintTextBars(
-		p,
-		bubble.marginsRemoved({ 12., 6., 12., 6. }),
-		st::msgInDateFg,
-		2);
-	const auto sticker = QRect(
-		frame.x() + frame.width() - skip - side,
-		frame.y() + frame.height() - skip - side,
-		side,
-		side);
-	p.drawImage(sticker, image);
-	const auto timeMode = Exd::Int(u"sticker_time"_q);
-	if (timeMode != 2) {
-		const auto time = QLocale().toString(
-			QTime::currentTime(),
-			QLocale::ShortFormat);
-		const auto &font = st::msgDateFont;
-		const auto width = font->width(time) + skip;
-		const auto height = font->height + 4;
-		const auto rect = (timeMode == 1)
-			? QRect(
-				sticker.x() - width - skip / 2,
-				sticker.bottom() - height,
-				width,
-				height)
-			: QRect(
-				sticker.right() - width - 4,
-				sticker.bottom() - height - 4,
-				width,
-				height);
-		p.setBrush(st::msgServiceBg);
-		p.drawRoundedRect(rect, height / 2., height / 2.);
-		p.setPen(st::msgServiceFg);
-		p.setFont(font);
-		p.drawText(rect, Qt::AlignCenter, time);
-		p.setPen(Qt::NoPen);
-	}
-}
-
-void PaintGesturesPreview(
-		QPainter &p,
-		QRect frame,
-		const std::vector<const Phrase*> &actions) {
-	const auto skip = st::exdPreviewSkip;
-	const auto height = st::exdPreviewBubble;
-	const auto width = frame.width() * 0.5;
-	const auto &font = st::normalFont;
-	const auto paintBubble = [&](bool out, int top, int action) {
-		const auto x = out
-			? (frame.x() + frame.width() - skip - width)
-			: (frame.x() + skip);
-		const auto bubble = QRectF(x, top, width, height);
-		p.setPen(Qt::NoPen);
-		p.setBrush(out ? st::msgOutBg : st::msgInBg);
-		p.drawRoundedRect(
-			bubble,
-			st::bubbleRadiusLarge,
-			st::bubbleRadiusLarge);
-		PaintTextBars(
-			p,
-			bubble.marginsRemoved({ 12., 6., 12., 6. }),
-			out ? st::msgOutDateFg : st::msgInDateFg,
-			2);
-		const auto index = std::clamp(action, 0, int(actions.size()) - 1);
-		const auto label = (*actions[index])(tr::now);
-		const auto labelWidth = font->width(label) + skip;
-		const auto labelHeight = font->height + 6;
-		const auto labelRect = QRect(
-			out
-				? int(bubble.x() - labelWidth - skip / 2)
-				: int(bubble.right() + skip / 2),
-			int(bubble.y() + (height - labelHeight) / 2),
-			labelWidth,
-			labelHeight);
-		p.setBrush(st::activeButtonBg);
-		p.drawRoundedRect(labelRect, labelHeight / 2., labelHeight / 2.);
-		p.setPen(st::activeButtonFg);
-		p.setFont(font);
-		p.drawText(labelRect, Qt::AlignCenter, label);
-	};
-	paintBubble(
-		false,
-		frame.y() + skip,
-		Exd::Int(u"double_click_incoming"_q));
-	paintBubble(
-		true,
-		frame.y() + skip * 2 + height,
-		Exd::Int(u"double_click_outgoing"_q));
-}
-
 void AddBetaBadge(
 		not_null<Ui::RpWidget*> button,
 		rpl::producer<QString> text,
@@ -1290,268 +1347,139 @@ void AddBetaBadge(
 	}, badge->lifetime());
 }
 
-void ShowAppIconBox(not_null<Window::SessionController*> controller) {
-	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(tr::lng_exd_app_icon());
-		box->setWidth(st::exdAppIconBoxWidth);
-		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
-		const auto variants = Exd::AppIcon::Variants();
-		const auto count = int(variants.size());
-		const auto titles = [&] {
-			auto result = std::vector<QString>();
-			for (const auto &variant : variants) {
-				result.push_back(Exd::AppIcon::Title(variant.id));
-			}
-			return result;
-		}();
-		const auto currentId = Exd::String(u"app_icon"_q);
-		const auto currentSquare = Exd::Bool(u"app_icon_square"_q);
-		const auto current = [&] {
-			for (auto i = 0; i != count; ++i) {
-				if (variants[i].id == currentId) {
-					return i;
-				}
-			}
-			return 0;
-		}();
-		struct State {
-			int selected = 0;
-			bool square = false;
-			std::vector<QImage> images;
-		};
-		const auto state = box->lifetime().make_state<State>();
-		state->selected = current;
-		state->square = currentSquare;
-		const auto ratio = style::DevicePixelRatio();
-		const auto size = st::exdAppIconSize;
-		const auto render = [=] {
-			state->images.clear();
-			for (const auto &variant : variants) {
-				auto image = Exd::AppIcon::Render(
-					size * ratio,
-					variant.id,
-					state->square);
-				image.setDevicePixelRatio(ratio);
-				state->images.push_back(std::move(image));
-			}
-		};
-		render();
-
-		const auto columns = 3;
-		const auto cell = st::exdAppIconCellWidth;
-		const auto cellHeight = st::exdAppIconCellHeight;
-		const auto rows = (count + columns - 1) / columns;
-		const auto grid = box->addRow(
-			object_ptr<Ui::FixedHeightWidget>(box, rows * cellHeight),
-			st::exdAppIconGridPadding);
-		const auto skip = [=] {
-			return (grid->width() - columns * cell) / 2;
-		};
-		grid->paintRequest() | rpl::on_next([=] {
-			auto p = QPainter(grid);
-			auto hq = PainterHighQualityEnabler(p);
-			const auto left = skip();
-			for (auto i = 0; i != count; ++i) {
-				const auto x = left + (i % columns) * cell;
-				const auto y = (i / columns) * cellHeight + 4;
-				const auto rect = QRect(x + (cell - size) / 2, y, size, size);
-				p.drawImage(rect, state->images[i]);
-				if (i == state->selected) {
-					p.setBrush(Qt::NoBrush);
-					p.setPen(QPen(st::windowActiveTextFg, st::lineWidth * 2));
-					const auto outer = rect.marginsAdded({ 4, 4, 4, 4 });
-					if (state->square) {
-						const auto radius = outer.width() * 0.25;
-						p.drawRoundedRect(outer, radius, radius);
-					} else {
-						p.drawEllipse(outer);
-					}
-				}
-				p.setPen(st::windowFg);
-				p.setFont(st::exdAppIconCaptionFont);
-				p.drawText(
-					QRect(
-						x,
-						y + size + st::exdAppIconCaptionSkip,
-						cell,
-						st::exdAppIconCaptionFont->height),
-					Qt::AlignHCenter | Qt::AlignTop,
-					st::exdAppIconCaptionFont->elided(
-						titles[i],
-						cell - 4));
-			}
-		}, grid->lifetime());
-		grid->setCursor(style::cur_pointer);
-		grid->events(
-		) | rpl::filter([](not_null<QEvent*> e) {
-			return e->type() == QEvent::MouseButtonRelease;
-		}) | rpl::on_next([=](not_null<QEvent*> e) {
-			const auto point = static_cast<QMouseEvent*>(e.get())->pos();
-			const auto column = (point.x() - skip()) / cell;
-			const auto row = point.y() / cellHeight;
-			const auto index = row * columns + column;
-			if (point.x() < skip()
-				|| column >= columns
-				|| index < 0
-				|| index >= count) {
-				return;
-			}
-			state->selected = index;
-			grid->update();
-		}, grid->lifetime());
-
-		const auto square = box->addRow(
-			object_ptr<Ui::Checkbox>(
-				box,
-				tr::lng_exd_app_icon_square(tr::now),
-				currentSquare,
-				st::defaultBoxCheckbox),
-			st::exdAppIconGridPadding);
-		square->checkedChanges() | rpl::on_next([=](bool checked) {
-			state->square = checked;
-			render();
-			grid->update();
-		}, square->lifetime());
-
-		box->addButton(tr::lng_exd_app_icon_apply(), [=] {
-			const auto index = state->selected;
-			const auto changed = (index != current)
-				|| (state->square != currentSquare);
-			box->closeBox();
-			if (!changed) {
-				return;
-			}
-			Config().setString(u"app_icon"_q, variants[index].id);
-			Config().setBool(u"app_icon_square"_q, state->square);
-			Exd::AppIcon::Apply();
-		});
-		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
-	}));
-}
-
-void ShowGifBotBox(not_null<Window::SessionController*> controller) {
-	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(tr::lng_exd_gif_bot());
+void ShowStringBox(
+		not_null<Window::SessionController*> controller,
+		const QString &key,
+		rpl::producer<QString> title,
+		rpl::producer<QString> placeholder) {
+	Exd::Plugins::ShowBoxInPluginsWindow(controller, Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(std::move(title));
 		const auto field = box->addRow(object_ptr<Ui::InputField>(
 			box,
 			st::defaultInputField,
-			rpl::single(u"@gif"_q),
-			Exd::String(u"gif_bot"_q)));
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_gif_bot_about(),
-				st::boxDividerLabel),
-			st::exdQuickAboutPadding);
+			std::move(placeholder),
+			Exd::String(key)));
+		box->setFocusCallback([=] { field->setFocusFast(); });
 		const auto save = [=] {
-			Config().setString(
-				u"gif_bot"_q,
-				field->getLastText().trimmed().remove('@'));
+			Config().setString(key, field->getLastText().trimmed());
 			box->closeBox();
 		};
 		field->submits() | rpl::on_next(save, field->lifetime());
-		box->setFocusCallback([=] { field->setFocusFast(); });
 		box->addButton(tr::lng_settings_save(), save);
 		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 	}));
 }
 
-void ShowQuickActionsBox(not_null<Window::SessionController*> controller) {
-	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		constexpr auto kLimit = 5;
-		box->setTitle(tr::lng_exd_quick_actions_buttons());
-		box->addButton(tr::lng_box_done(), [=] { box->closeBox(); });
+Exd::Md3::SurfaceTokens SafeM3Surface() {
+	return Exd::Md3::CurrentSurfaceTokens();
+}
 
-		auto chosen = Exd::String(u"menu_quick_items"_q).split(
-			',',
-			Qt::SkipEmptyParts);
-		auto order = chosen;
-		for (const auto &id : Exd::QuickActionIds()) {
-			if (!order.contains(id)) {
-				order.push_back(id);
-			}
-		}
-		const auto state = box->lifetime().make_state<QStringList>(chosen);
-		const auto list = box->addRow(
-			object_ptr<Ui::VerticalLayout>(box),
-			style::margins());
-		const auto dragging = list->lifetime().make_state<bool>(false);
-		const auto save = [=] {
-			auto result = QStringList();
-			for (auto i = 0; i != list->count(); ++i) {
-				const auto id = list->widgetAt(i)->property(
-					"exd_quick_id").toString();
-				if (state->contains(id)) {
-					result.push_back(id);
-				}
-			}
-			*state = result;
-			Config().setString(u"menu_quick_items"_q, result.join(','));
-		};
-		for (const auto &id : order) {
-			const auto button = list->add(Settings::CreateButtonWithIcon(
-				list,
-				rpl::single(Exd::QuickActionTitle(id)),
-				st::settingsButton,
-				{ Exd::QuickActionIcon(id) }));
-			button->setProperty("exd_quick_id", id);
-			const auto forced = button->lifetime().make_state<
-				rpl::event_stream<bool>>();
-			button->toggleOn(rpl::single(
-				chosen.contains(id)
-			) | rpl::then(forced->events()), true);
-			button->setClickedCallback([=] {
-				if (!*dragging) {
-					forced->fire(!button->toggled());
-				}
-			});
-			button->toggledValue(
-			) | rpl::skip(1) | rpl::on_next([=](bool on) {
-				if (on && !state->contains(id)) {
-					if (state->size() >= kLimit) {
-						controller->showToast(
-							tr::lng_exd_quick_actions_limit(tr::now));
-						crl::on_main(button, [=] {
-							forced->fire(false);
-						});
-						return;
-					}
-					state->push_back(id);
-				} else if (!on) {
-					state->removeAll(id);
-				}
-				save();
-			}, button->lifetime());
-		}
-		const auto reorder = list->lifetime().make_state<
-			Ui::VerticalLayoutReorder>(list);
-		reorder->updates(
-		) | rpl::on_next([=](Ui::VerticalLayoutReorder::Single data) {
-			using State = Ui::VerticalLayoutReorder::State;
-			if (data.state == State::Started) {
-				*dragging = true;
-				return;
-			}
-			crl::on_main(list, [=] {
-				*dragging = false;
-			});
-			if (data.state == State::Applied) {
-				save();
-			}
-		}, list->lifetime());
-		reorder->start();
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_quick_actions_about(),
-				st::boxDividerLabel),
-			st::exdQuickAboutPadding);
+not_null<Ui::VerticalLayout*> AddSafeMd3Card(
+		not_null<Ui::VerticalLayout*> container,
+		int verticalPadding) {
+	return Exd::Md3::AddCard(container, verticalPadding);
+}
+
+void AddSafeMd3Hero(
+		not_null<Ui::VerticalLayout*> container,
+		const QString &title,
+		const QString &subtitle,
+		const style::icon *icon,
+		const QString &badge) {
+	Exd::Md3::AddHeroHeader(container, title, subtitle, icon, badge);
+}
+
+void AddSafeMd3SectionLabel(
+		not_null<Ui::VerticalLayout*> container,
+		const QString &title) {
+	Exd::Md3::AddSectionLabel(container, title);
+}
+
+std::vector<Type> AllCategorySections() {
+	return {
+		ExdId(),
+		ExdGeneralId(),
+		ExdAppearanceId(),
+		ExdChatsId(),
+		ExdPrivacyId(),
+		ExdAiHubId(),
+		ExdPluginsId(),
+		ExdOtherId(),
+		ExdPluginsEngineId(),
+		ExdNavigationId(),
+		ExdAiChatId(),
+		ExdNetworkId(),
+		ExdUpdatesId(),
+		ExdSupportId(),
+		ExdGlassId(),
+		ExdFontsId(),
+		ExdQrId(),
+		ExdAvatarShapesId(),
+		ExdChipFoldersId(),
+		ExdFabId(),
+		ExdPillStackId(),
+		ExdWeatherId(),
+		ExdPlayerId(),
+		ExdMenusButtonsId(),
+		ExdHideElementsId(),
+		ExdFeedId(),
+		ExdVoiceChangerId(),
+		ExdMediaCameraId(),
+		ExdInlineMathId(),
+		ExdTorId(),
+		ExdDeviceSpoofId(),
+		ExdCloudId(),
+		ExdTranslateId(),
+		ExdProfileStylingId(),
+	};
+}
+
+void AddCategorySearch(
+		SectionBuilder &builder,
+		std::vector<Type> sections,
+		FnMut<void()> content) {
+	const auto query = std::make_shared<rpl::variable<QString>>();
+	if (const auto controller = builder.controller()) {
+		const auto showOther = builder.showOther();
+		builder.add([=](const WidgetContext &ctx) {
+			auto result = object_ptr<Ui::VerticalLayout>(ctx.container);
+			const auto container = result.data();
+			auto search = CreateSectionSearchRow(container);
+			const auto row = search.row;
+			container->add(
+				object_ptr<Ui::RpWidget>::fromRaw(row.get()),
+				st::exdSearchFieldPadding);
+			const auto results = container->add(
+				object_ptr<Ui::VerticalLayout>(container));
+			const auto searchController = container->lifetime().make_state<
+				std::unique_ptr<Ui::SearchFieldController>>(
+					std::move(search.controller));
+			(*searchController)->queryChanges(
+			) | rpl::on_next([=](const QString &value) {
+				*query = value;
+				FillSearchResults(
+					results,
+					controller,
+					showOther,
+					sections,
+					value);
+			}, row->lifetime());
+			return SectionBuilder::WidgetToAdd{ .widget = std::move(result) };
+		});
+	}
+	builder.scope(std::move(content), query->value(
+	) | rpl::map([](const QString &value) {
+		return value.trimmed().isEmpty();
 	}));
 }
 
-void AddAbout(SectionBuilder &builder, rpl::producer<QString> text) {
-	builder.addAbout(std::move(text));
-}
+} // namespace Settings::ExdUi
+
+namespace Settings {
+namespace {
+
+using namespace Builder;
+using namespace ExdUi;
 
 void AddHeader(SectionBuilder &builder) {
 	const auto controller = builder.controller();
@@ -1608,7 +1536,13 @@ void AddHeader(SectionBuilder &builder) {
 			versionWrap->setAttribute(Qt::WA_TransparentForMouseEvents);
 			const auto versionLabel = Ui::CreateChild<Ui::FlatLabel>(
 				versionWrap,
-				rpl::single(Exd::Update::VersionText()),
+				Exd::Update::AvailableValue() | rpl::map([](bool available) {
+					return available
+						? (Exd::Update::VersionText()
+							+ u" \x2022 "_q
+							+ Exd::Update::AvailableVersion())
+						: Exd::Update::VersionText();
+				}),
 				st::exdHeaderVersion);
 			versionLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
 			const auto pillH = style::ConvertScale(10);
@@ -1637,1318 +1571,167 @@ void AddHeader(SectionBuilder &builder) {
 	});
 }
 
-// General
-
-void AddCoreToggle(
-		SectionBuilder &builder,
-		const QString &id,
-		rpl::producer<QString> title,
-		Fn<bool()> get,
-		Fn<void(bool)> set) {
-	const auto button = builder.addButton({
-		.id = u"exd/"_q + id,
-		.title = std::move(title),
-		.st = &st::settingsButtonNoIcon,
-		.toggled = rpl::single(get()),
-	});
-	if (button) {
-		button->toggledValue(
-		) | rpl::filter([=](bool value) {
-			return value != get();
-		}) | rpl::on_next([=](bool value) {
-			set(value);
-			Core::App().saveSettingsDelayed();
-		}, button->lifetime());
-	}
-}
-
-void AddStreamerRow(SectionBuilder &builder) {
+void AddInlineOtaCard(SectionBuilder &builder) {
 	const auto controller = builder.controller();
-	const auto &st = st::exdButtonWithSubtitle;
-	const auto button = builder.addButton({
-		.id = u"exd/streamer_mode"_q,
-		.title = tr::lng_exd_streamer_mode(),
-		.st = &st,
-		.onClick = [=] {
-			if (controller) {
-				Exd::Streamer::ShowSettings(controller);
-			}
-		},
-		.keywords = { u"streamer"_q, u"privacy"_q },
-	});
-	if (!button) {
+	if (!controller) {
 		return;
 	}
-	const auto label = Ui::CreateChild<Ui::FlatLabel>(
-		button,
-		tr::lng_exd_streamer_mode_about(),
-		st::exdSubtitle);
-	label->setAttribute(Qt::WA_TransparentForMouseEvents);
-	const auto toggle = Ui::CreateChild<Ui::AbstractButton>(button);
-	const auto view = toggle->lifetime().make_state<Ui::ToggleView>(
-		st.toggle,
-		Exd::Streamer::Active(),
-		[=] { toggle->update(); });
-	const auto size = view->getSize();
-	const auto skip = st::exdStreamerToggleSkip;
-	toggle->resize(size.width() + 2 * skip, button->height());
-	toggle->paintRequest() | rpl::on_next([=] {
-		auto p = QPainter(toggle);
-		p.fillRect(
-			QRect(0, (toggle->height() - st::exdStreamerSplit) / 2, st::lineWidth, st::exdStreamerSplit),
-			st::windowBgRipple);
-		view->paint(
-			p,
-			skip,
-			(toggle->height() - size.height()) / 2,
-			toggle->width());
-	}, toggle->lifetime());
-	toggle->setClickedCallback([=] {
-		Config().setBool(
-			u"streamer_mode"_q,
-			!Exd::Streamer::Active());
-	});
-	Config().boolChanges(
-		u"streamer_mode"_q
-	) | rpl::on_next([=](bool value) {
-		view->setChecked(value, anim::type::normal);
-	}, toggle->lifetime());
-	button->sizeValue() | rpl::on_next([=](QSize outer) {
-		toggle->resize(toggle->width(), outer.height());
-		toggle->moveToRight(st.padding.right() - skip, 0, outer.width());
-		label->resizeToWidth(outer.width()
-			- st.padding.left()
-			- st.padding.right()
-			- toggle->width());
-		label->moveToLeft(
-			st.padding.left(),
-			st.padding.top() + st.height + st::exdSubtitleSkip);
-		const auto extra = std::max(
-			label->height() - st::exdSubtitle.style.font->height,
-			0);
-		auto padding = st.padding;
-		padding.setBottom(padding.bottom() + extra);
-		if (button->height() != padding.top() + st.height + padding.bottom()) {
-			button->setPaddingOverride(padding);
-		}
-	}, toggle->lifetime());
-}
-
-void PartGeneral0(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-	[[maybe_unused]] const auto settings = &Core::App().settings();
-
-	builder.addSkip();
-	builder.card([&] {
-		AddStreamerRow(builder);
-	});
-}
-
-void ShowWsProxySettings(not_null<Window::SessionController*> controller) {
-	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(tr::lng_exd_ws_settings());
-		box->setWidth(st::boxWideWidth);
-		const auto field = [&](
-				const QString &key,
-				rpl::producer<QString> placeholder,
-				bool number) {
-			const auto value = number
-				? QString::number(Exd::Int(key))
-				: Exd::String(key);
-			const auto result = box->addRow(object_ptr<Ui::InputField>(
-				box,
-				st::defaultInputField,
-				std::move(placeholder),
-				value));
-			return std::make_pair(key, result);
-		};
-		const auto check = [&](const QString &key, rpl::producer<QString> text) {
-			const auto result = box->addRow(
-				object_ptr<Ui::Checkbox>(
-					box,
-					std::move(text),
-					Exd::Bool(key),
-					st::defaultBoxCheckbox),
-				st::boxRowPadding + QMargins(0, st::boxLittleSkip, 0, 0));
-			return std::make_pair(key, result);
-		};
-		const auto numbers = std::vector{
-			field(u"ws_proxy_port"_q, tr::lng_exd_ws_port(), true),
-			field(u"ws_proxy_pool"_q, tr::lng_exd_ws_pool(), true),
-			field(u"ws_proxy_buf_kb"_q, tr::lng_exd_ws_buffer(), true),
-		};
-		const auto strings = std::vector{
-			field(u"ws_proxy_dc_ip"_q, tr::lng_exd_ws_dc_ip(), false),
-			field(u"ws_proxy_cf_domain"_q, tr::lng_exd_ws_cf_domain(), false),
-			field(u"ws_proxy_cf_worker"_q, tr::lng_exd_ws_cf_worker(), false),
-			field(u"ws_proxy_fake_tls"_q, tr::lng_exd_ws_fake_tls(), false),
-		};
-		const auto checks = std::vector{
-			check(u"ws_proxy_cf"_q, tr::lng_exd_ws_cf()),
-			check(u"ws_proxy_h2"_q, tr::lng_exd_ws_h2()),
-			check(u"ws_proxy_secure"_q, tr::lng_exd_ws_secure()),
-			check(u"ws_proxy_log"_q, tr::lng_exd_ws_log()),
-		};
-		Ui::AddSkip(box->verticalLayout());
-		box->addRow(object_ptr<Ui::FlatLabel>(
-			box,
-			tr::lng_exd_ws_settings_about(),
-			st::boxDividerLabel));
-		box->addButton(tr::lng_settings_save(), [=] {
-			for (const auto &[key, input] : numbers) {
-				auto ok = false;
-				const auto value = input->getLastText().trimmed().toInt(&ok);
-				if (ok && value >= 0) {
-					Config().setInt(key, value);
-				}
-			}
-			for (const auto &[key, input] : strings) {
-				Config().setString(key, input->getLastText().trimmed());
-			}
-			for (const auto &[key, checkbox] : checks) {
-				Config().setBool(key, checkbox->checked());
-			}
-			Exd::WsProxy::Restart();
-			box->closeBox();
-		});
-		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
-	}));
-}
-
-void PartGeneral1(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-	[[maybe_unused]] const auto settings = &Core::App().settings();
-
-	if (Exd::WsProxy::Available()) {
+	builder.scope([&] {
 		builder.addSkip();
 		builder.card([&] {
-			AddCoreToggle(
-				builder,
-				u"ws_proxy"_q,
-				tr::lng_exd_ws_proxy(),
-				[] { return Exd::WsProxy::Enabled(); },
-				[](bool v) { Exd::WsProxy::SetEnabled(v); });
 			builder.addButton({
-				.id = u"exd/ws_proxy_settings"_q,
-				.title = tr::lng_exd_ws_settings(),
-				.st = &st::settingsButtonNoIcon,
-				.onClick = [=] {
-					if (controller) {
-						ShowWsProxySettings(controller);
-					}
-				},
-				.keywords = { u"proxy"_q, u"websocket"_q },
-			});
-		});
-		builder.addAbout(tr::lng_exd_ws_proxy_about());
-	}
-}
-
-void AddTranslateProviderKeys(SectionBuilder &builder) {
-	const auto controller = builder.controller();
-	const auto showEditor = [=](
-			const QString &configKey,
-			Phrase rowTitle,
-			Phrase rowPlaceholder) {
-		if (!controller) {
-			return;
-		}
-		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-			box->setTitle(rpl::single(rowTitle(tr::now)));
-			box->setWidth(st::boxWideWidth);
-			box->addTopButton(st::boxTitleClose, [=] {
-				box->closeBox();
-			});
-			const auto container = box->verticalLayout();
-			Ui::AddSkip(container, 8);
-			const auto field = container->add(object_ptr<Ui::InputField>(
-				container,
-				st::defaultInputField,
-				rpl::single(rowPlaceholder(tr::now)),
-				Exd::String(configKey)));
-			field->setMaxLength(4096);
-			Ui::AddSkip(container, 12);
-			box->addButton(tr::lng_settings_save(), [=] {
-				Exd::Config::Instance().setString(
-					configKey,
-					field->getLastText().trimmed());
-				box->closeBox();
-			});
-			box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
-			box->setFocusCallback([=] { field->setFocusFast(); });
-		}));
-	};
-	const auto addField = [&](
-			const QString &configKey,
-			Phrase rowTitle,
-			Phrase rowPlaceholder,
-			bool secret) {
-		builder.addButton({
-			.id = u"exd/"_q + configKey,
-			.title = rowTitle(),
-			.st = &st::settingsButtonNoIcon,
-			.label = Exd::Config::Instance().stringChanges(configKey)
-				| rpl::map([=](const QString &value) {
-					// Secrets are never rendered in full, only a hint.
-					if (value.isEmpty()) {
-						return tr::lng_exd_translate_none(tr::now);
-					}
-					return secret
-						? (QString(u"\u2022\u2022\u2022\u2022"_q)
-							+ value.right(4))
-						: value;
+				.id = u"exd/ota_inline_open"_q,
+				.title = Exd::Update::AvailableValue() | rpl::map([](bool) {
+					const auto ver = Exd::Update::AvailableVersion();
+					// TODO(settings-integrator): lng_molten_ota_available
+					return LocalizedNow(
+						u"Update available: "_q + ver,
+						u"\u0414\u043E\u0441\u0442\u0443\u043F\u043D\u043E \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435: "_q + ver);
 				}),
-			.onClick = [=] {
-				showEditor(configKey, rowTitle, rowPlaceholder);
-			},
-		});
-	};
-
-	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(QString(u"DeepL"_q)));
-	builder.card([&] {
-		addField(
-			u"ai_translate_deepl_key"_q,
-			tr::lng_exd_translate_deepl_key,
-			tr::lng_exd_translate_deepl_key,
-			true);
-		AddChoice(
-			builder,
-			u"ai_translate_deepl_formality"_q,
-			tr::lng_exd_translate_deepl_formality,
-			{
-				&tr::lng_exd_translate_formality_default,
-				&tr::lng_exd_translate_formality_less,
-				&tr::lng_exd_translate_formality_more,
-			});
-	});
-	AddAbout(builder, tr::lng_exd_translate_deepl_key_about());
-
-	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(QString(u"Yandex"_q)));
-	AddAbout(builder, tr::lng_exd_translate_yandex_about());
-
-	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(QString(u"Baidu"_q)));
-	builder.card([&] {
-		addField(
-			u"ai_translate_baidu_app_id"_q,
-			tr::lng_exd_translate_baidu_app_id,
-			tr::lng_exd_translate_baidu_app_id,
-			false);
-		addField(
-			u"ai_translate_baidu_secret"_q,
-			tr::lng_exd_translate_baidu_secret,
-			tr::lng_exd_translate_baidu_secret,
-			true);
-	});
-
-	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(QString(u"LLM"_q)));
-	builder.card([&] {
-		addField(
-			u"ai_translate_llm_key"_q,
-			tr::lng_exd_translate_llm_key,
-			tr::lng_exd_translate_llm_key,
-			true);
-		addField(
-			u"ai_translate_llm_base_url"_q,
-			tr::lng_exd_translate_llm_base_url,
-			tr::lng_exd_translate_llm_base_url,
-			false);
-		addField(
-			u"ai_translate_llm_model"_q,
-			tr::lng_exd_translate_llm_model,
-			tr::lng_exd_translate_llm_model,
-			false);
-	});
-	AddAbout(builder, tr::lng_exd_translate_llm_key_about());
-	AddAbout(builder, tr::lng_exd_translate_llm_base_url_about());
-	AddAbout(builder, tr::lng_exd_translate_llm_model_about());
-}
-
-void PartGeneral2(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-	[[maybe_unused]] const auto settings = &Core::App().settings();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_translate_messages());
-	builder.card([&] {
-		AddCoreToggle(
-			builder,
-			u"translate_button"_q,
-			tr::lng_exd_translate_button(),
-			[=] { return settings->translateButtonEnabled(); },
-			[=](bool v) { settings->setTranslateButtonEnabled(v); });
-		AddCoreToggle(
-			builder,
-			u"translate_chats"_q,
-			tr::lng_exd_translate_chats(),
-			[=] { return settings->translateChatEnabled(); },
-			[=](bool v) { settings->setTranslateChatEnabled(v); });
-		AddChoice(
-			builder,
-			u"translate_provider"_q,
-			tr::lng_exd_translate_provider,
-			{
-				&tr::lng_exd_provider_telegram,
-				&tr::lng_exd_provider_google,
-				&tr::lng_exd_provider_deepl,
-				&tr::lng_exd_provider_yandex,
-				&tr::lng_exd_provider_llm,
-				&tr::lng_exd_provider_baidu,
-				&tr::lng_exd_provider_microsoft,
-			});
-		builder.addButton({
-			.id = u"exd/translate_target"_q,
-			.title = tr::lng_exd_translate_target(),
-			.st = &st::settingsButtonNoIcon,
-			.label = settings->translateToValue(
-			) | rpl::map([](LanguageId id) {
-				return Exd::Bool(u"translate_follow_app"_q)
-					? tr::lng_exd_translate_follow_app(tr::now)
-					: Ui::LanguageName(id);
-			}),
-			.onClick = [=] {
-				controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-					const auto &core = Core::App().settings();
-					auto selected = std::vector<LanguageId>{
-						core.translateTo(),
-					};
-					for (const auto &id : core.skipTranslationLanguages()) {
-						if (id != selected.front()) {
-							selected.push_back(id);
-						}
+				.icon = M3Icon(&st::menuIconRestore, kM3RoyalBlue),
+				.label = Exd::Update::ProgressValue() | rpl::map([](float64 p) {
+					if (p > 0.0 && p < 1.0) {
+						return QString::number(int(p * 100)) + '%';
 					}
-					Ui::ChooseLanguageBox(
-						box,
-						tr::lng_languages(),
-						[=](const std::vector<LanguageId> &ids) {
-							Config().setBool(
-								u"translate_follow_app"_q,
-								false);
-							settings->setTranslateTo(ids.front());
-							Core::App().saveSettingsDelayed();
-						},
-						selected,
-						false,
-						nullptr);
-					const auto follow = Exd::Bool(u"translate_follow_app"_q);
-					auto text = tr::lng_exd_translate_follow_app(
-						tr::now);
-					const auto button = box->verticalLayout()->insert(
-						0,
-						object_ptr<Ui::SettingsButton>(
-							box->verticalLayout(),
-							rpl::single(follow
-								? Ui::Text::Bold(text)
-								: TextWithEntities{ text }),
-							st::settingsButtonNoIcon));
-					button->setClickedCallback([=] {
-						Config().setBool(u"translate_follow_app"_q, true);
-						settings->setTranslateTo(LanguageId());
-						Core::App().saveSettingsDelayed();
-						box->closeBox();
-					});
-				}));
-			},
-		});
-		builder.addButton({
-			.id = u"exd/translate_skip"_q,
-			.title = tr::lng_exd_translate_skip(),
-			.st = &st::settingsButtonNoIcon,
-			.label = settings->skipTranslationLanguagesValue(
-			) | rpl::map([](const std::vector<LanguageId> &list) {
-				auto names = QStringList();
-				for (const auto &id : list) {
-					names.push_back(Ui::LanguageName(id));
-				}
-				return names.join(u", "_q);
-			}),
-			.onClick = [=] {
-				controller->show(Ui::EditSkipTranslationLanguages());
-			},
-		});
-	});
-	AddTranslateProviderKeys(builder);
-	AddAbout(builder, tr::lng_exd_translate_about());
-	AddAbout(builder, tr::lng_exd_translate_fallback_about());
-}
-
-void PartGeneral3(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-	[[maybe_unused]] const auto settings = &Core::App().settings();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_general());
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"disable_number_rounding"_q,
-			tr::lng_exd_number_rounding(),
-			{},
-			rpl::single(QString::fromUtf8("1.23K \xE2\x86\x92 1,234")));
-		AddToggle(
-			builder,
-			u"time_with_seconds"_q,
-			tr::lng_exd_time_seconds(),
-			{},
-			rpl::single(QString::fromUtf8("12:34 \xE2\x86\x92 12:34:56")));
-		AddToggle(
-			builder,
-			u"filter_zalgo"_q,
-			tr::lng_exd_filter_zalgo());
-	});
-	AddAbout(builder, tr::lng_exd_filter_zalgo_about());
-}
-
-void PartGeneral4(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-	[[maybe_unused]] const auto settings = &Core::App().settings();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_speed_boost());
-	builder.card([&] {
-		const auto speeds = std::vector<const Phrase*>{
-			&tr::lng_exd_speed_off,
-			&tr::lng_exd_speed_fast,
-			&tr::lng_exd_speed_ultra,
-		};
-		AddSlider(
-			builder,
-			u"download_boost"_q,
-			tr::lng_exd_speed_boost,
-			{ 0, 1, 2 },
-			speeds,
-			[=](int value) { return (*speeds[value])(tr::now); },
-			false);
-		AddToggle(
-			builder,
-			u"upload_boost"_q,
-			tr::lng_exd_upload_boost());
-	});
-	AddAbout(builder, tr::lng_exd_speed_about());
-}
-
-void PartGeneral5(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-	[[maybe_unused]] const auto settings = &Core::App().settings();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_storage());
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/save_folder"_q,
-			.title = tr::lng_exd_save_folder(),
-			.st = &st::settingsButtonNoIcon,
-			.onClick = [=] {
-				controller->show(Box<DownloadPathBox>(controller));
-			},
-		});
-	});
-	AddAbout(builder, tr::lng_exd_save_folder_about());
-}
-
-void PartGeneral6(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-	[[maybe_unused]] const auto settings = &Core::App().settings();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_profile());
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"relative_last_seen"_q,
-			tr::lng_exd_relative_last_seen(),
-			{},
-			tr::lng_exd_lastseen_days(lt_count, rpl::single(2.)));
-		AddLivePreview(
-			builder,
-			[] { return st::exdPreviewAvatarHeight; },
-			PaintLastSeenPreview,
-			{ u"relative_last_seen"_q });
-		AddToggle(
-			builder,
-			u"hide_phone"_q,
-			tr::lng_exd_hide_phone());
-		AddChoice(
-			builder,
-			u"hide_phone_mode"_q,
-			tr::lng_exd_hide_phone_mode,
-			{
-				&tr::lng_exd_hide_phone_blur,
-				&tr::lng_exd_hide_phone_unknown,
+					if (p >= 1.0) {
+						// TODO(settings-integrator): lng_molten_ota_ready
+						return LocalizedNow(
+							u"Ready"_q,
+							u"\u0413\u043E\u0442\u043E\u0432\u043E"_q);
+					}
+					// TODO(settings-integrator): lng_molten_ota_install
+					return LocalizedNow(
+						u"View"_q,
+						u"\u041E\u0442\u043A\u0440\u044B\u0442\u044C"_q);
+				}),
+				.onClick = [=] { Exd::ShowUpdateBox(controller); },
+				.keywords = { u"update"_q, u"ota"_q, u"download"_q },
 			});
-		AddChoice(
-			builder,
-			u"show_id_dc"_q,
-			tr::lng_exd_show_id_dc,
-			{
-				&tr::lng_exd_id_hidden,
-				&tr::lng_exd_id_telegram,
-				&tr::lng_exd_id_bot,
+			builder.add([=](const WidgetContext &ctx) {
+				auto bar = object_ptr<Ui::FixedHeightWidget>(
+					ctx.container,
+					style::ConvertScale(18));
+				const auto raw = bar.data();
+				const auto progress = raw->lifetime().make_state<float64>(0.0);
+				Exd::Update::ProgressValue() | rpl::on_next([=](float64 v) {
+					*progress = v;
+					raw->update();
+				}, raw->lifetime());
+				raw->paintRequest() | rpl::on_next([=] {
+					auto p = QPainter(raw);
+					const auto pad = style::ConvertScale(16);
+					const auto rect = QRectF(
+						pad,
+						(raw->height() - style::ConvertScale(8)) / 2.0,
+						std::max(raw->width() - pad * 2, 1),
+						style::ConvertScale(8));
+					Exd::Md3::PaintLinearProgressBar(
+						p,
+						rect,
+						std::clamp(*progress, 0.0, 1.0),
+						Exd::Md3::Expressive(),
+						SafeM3Surface());
+				}, raw->lifetime());
+				return SectionBuilder::WidgetToAdd{ .widget = std::move(bar) };
 			});
-		AddToggle(
-			builder,
-			u"show_reg_date"_q,
-			tr::lng_molten_show_reg_date(),
-			{ u"registration"_q, u"date"_q, u"profile"_q, u"age"_q });
-	});
-	AddAbout(builder, tr::lng_exd_show_id_about());
+			builder.addButton({
+				.id = u"exd/ota_inline_skip"_q,
+				// TODO(settings-integrator): lng_molten_ota_skip
+				.title = Localized(
+					u"Skip this version"_q,
+					u"\u041F\u0440\u043E\u043F\u0443\u0441\u0442\u0438\u0442\u044C \u044D\u0442\u0443 \u0432\u0435\u0440\u0441\u0438\u044E"_q),
+				.st = &st::settingsButtonNoIcon,
+				.onClick = [] { Exd::Update::Skip(); },
+			});
+		});
+	}, Exd::Update::AvailableValue());
 }
 
-void PartGeneral7(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-	[[maybe_unused]] const auto settings = &Core::App().settings();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_archive());
-	builder.card([&] {
-		const auto session = builder.session();
-		const auto hideArchive = builder.addButton({
-			.id = u"exd/hide_archive"_q,
-			.title = tr::lng_exd_hide_archive(),
-			.st = &st::settingsButtonNoIcon,
-			.toggled = rpl::single(session->settings().archiveInMainMenu()),
-			.keywords = { u"archive"_q },
+void PartPluginsEngineMain(SectionBuilder &builder) {
+	const auto controller = builder.controller();
+	AddCardSection(builder, tr::lng_exd_plugins_settings(), [&] {
+		AddIconToggle(
+			builder,
+			u"plugins_developer_mode"_q,
+			tr::lng_exd_plugins_developer(),
+			st::menuIconExperimental,
+			{},
+			kM3Purple);
+		AddIconToggle(
+			builder,
+			u"plugins_compact_view"_q,
+			tr::lng_exd_plugins_compact(),
+			st::menuIconCollapse,
+			{},
+			kM3Cyan);
+		const auto unknownStates = std::make_shared<rpl::event_stream<bool>>();
+		const auto unknown = builder.addButton({
+			.id = u"exd/plugins_unknown_sources"_q,
+			.title = tr::lng_exd_plugins_unknown(),
+			.icon = M3Icon(&st::menuIconDownload, kM3Amber),
+			.toggled = unknownStates->events_starting_with(
+				Exd::Bool(u"plugins_unknown_sources"_q)),
 		});
-		if (hideArchive) {
-			hideArchive->toggledValue(
-			) | rpl::filter([=](bool value) {
-				return (value != session->settings().archiveInMainMenu());
+		if (unknown) {
+			unknown->toggledChanges(
+			) | rpl::filter([](bool value) {
+				return value != Exd::Bool(u"plugins_unknown_sources"_q);
 			}) | rpl::on_next([=](bool value) {
-				session->settings().setArchiveInMainMenu(value);
-				session->saveSettingsDelayed();
-			}, hideArchive->lifetime());
-		}
-		AddToggle(
-			builder,
-			u"capture_protection"_q,
-			tr::lng_exd_capture_protection(),
-			{ u"screenshot"_q, u"capture"_q });
-	});
-	AddAbout(builder, rpl::combine(
-		tr::lng_exd_hide_archive_about(),
-		tr::lng_exd_capture_protection_about()
-	) | rpl::map([](const QString &a, const QString &b) {
-		return a + u"\n\n"_q + b;
-	}));
-}
-
-void PartAppearance0(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-
-	builder.addSkip();
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/app_icon"_q,
-			.title = tr::lng_exd_app_icon(),
-			.icon = M3Icon(&st::exdIconAppearance, kM3Purple),
-			.onClick = [=] { ShowAppIconBox(controller); },
-		});
-	});
-
-	builder.addSkip();
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"smooth_scroll"_q,
-			tr::lng_exd_smooth_scroll(),
-			{ u"scroll"_q, u"smooth"_q });
-	});
-
-	builder.addSkip();
-	builder.card([&] {
-		auto corners = std::vector<int>();
-		for (auto i = 0; i <= 28; ++i) {
-			corners.push_back(i);
-		}
-		AddSlider(
-			builder,
-			u"avatar_corners"_q,
-			tr::lng_exd_avatar_corners,
-			std::move(corners),
-			{ &tr::lng_exd_corners_square, &tr::lng_exd_corners_circle },
-			[](int value) { return QString::number(value); });
-		AddPreview(
-			builder,
-			u"avatar_corners"_q,
-			st::exdPreviewAvatarHeight,
-			PaintAvatarPreview);
-		AddToggle(
-			builder,
-			u"single_corner_radius"_q,
-			tr::lng_exd_single_corner());
-	});
-	AddAbout(builder, tr::lng_exd_single_corner_about());
-
-	builder.addSkip();
-	builder.card([&] {
-		auto radii = std::vector<int>();
-		for (auto i = 0; i <= Ui::kExdBubbleRadiusDefault; ++i) {
-			radii.push_back(i);
-		}
-		AddSlider(
-			builder,
-			u"bubble_radius"_q,
-			tr::lng_exd_bubble_radius,
-			std::move(radii),
-			{ &tr::lng_exd_corners_square, &tr::lng_exd_bubble_rounded },
-			[](int value) { return QString::number(value); });
-		AddPreview(
-			builder,
-			u"bubble_radius"_q,
-			st::exdPreviewBubblesHeight,
-			PaintBubbleRadiusPreview);
-	});
-}
-
-void PartAppearance1(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_chat_list());
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"hide_status"_q,
-			tr::lng_exd_hide_status());
-		AddToggle(
-			builder,
-			u"hide_stories"_q,
-			tr::lng_exd_hide_stories());
-		AddToggle(
-			builder,
-			u"sender_mini_avatars"_q,
-			tr::lng_exd_mini_avatars());
-	});
-	AddAbout(builder, tr::lng_exd_chat_list_about());
-}
-
-void PartAppearance2(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_folders());
-	builder.card([&] {
-		AddChoice(
-			builder,
-			u"folder_title_style"_q,
-			tr::lng_exd_folder_title,
-			{
-				&tr::lng_exd_folder_title_both,
-				&tr::lng_exd_folder_title_text,
-				&tr::lng_exd_folder_title_icons,
-			});
-		AddLivePreview(
-			builder,
-			[] { return st::exdPreviewAvatarHeight; },
-			PaintFolderTabsPreview,
-			{ u"folder_title_style"_q });
-		AddChoice(
-			builder,
-			u"folder_counter"_q,
-			tr::lng_exd_folder_counter,
-			{
-				&tr::lng_exd_counter_all,
-				&tr::lng_exd_counter_unmuted,
-			});
-		AddToggle(
-			builder,
-			u"hide_all_chats"_q,
-			tr::lng_exd_hide_all_chats());
-		AddChoice(
-			builder,
-			u"startup_folder"_q,
-			tr::lng_molten_startup_folder,
-			{
-				&tr::lng_molten_startup_folder_default,
-				&tr::lng_molten_startup_folder_first,
-				&tr::lng_molten_startup_folder_last,
-			});
-	});
-}
-
-void PartAppearance4(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_appearance());
-	builder.card([&] {
-		const auto settings = &Core::App().settings();
-		AddCoreToggle(
-			builder,
-			u"system_fonts"_q,
-			tr::lng_exd_system_fonts(),
-			[=] {
-				return settings->customFontFamily() == style::SystemFontTag();
-			},
-			[=](bool v) {
-				settings->setCustomFontFamily(v
-					? style::SystemFontTag()
-					: QString());
-				Core::App().saveSettings();
-				controller->show(Ui::MakeConfirmBox({
-					.text = tr::lng_exd_restart_required(),
-					.confirmed = [] { Core::Restart(); },
-					.confirmText = tr::lng_exd_restart(),
-				}));
-			});
-		AddToggle(
-			builder,
-			u"system_emoji"_q,
-			tr::lng_exd_system_emoji());
-		AddToggle(
-			builder,
-			u"custom_chat_themes"_q,
-			tr::lng_exd_custom_themes());
-		AddToggle(
-			builder,
-			u"exd_profile_music_card"_q,
-			tr::lng_exd_profile_music_card(),
-			{ u"music"_q, u"profile"_q, u"player"_q });
-	});
-	AddAbout(builder, tr::lng_exd_custom_themes_about());
-}
-
-void PartChats0(SectionBuilder &builder) {
-	[[maybe_unused]] const auto actions = std::vector<const Phrase*>{
-		&tr::lng_exd_action_reply,
-		&tr::lng_exd_action_reaction,
-		&tr::lng_exd_action_edit,
-		&tr::lng_exd_action_copy,
-		&tr::lng_exd_action_forward,
-		&tr::lng_exd_action_none,
-	};
-
-	builder.addSkip();
-	builder.card([&] {
-		const auto rounds = std::vector<const Phrase*>{
-			&tr::lng_exd_round_size_small,
-			&tr::lng_exd_round_size_medium,
-			&tr::lng_exd_round_size_large,
-		};
-		AddSlider(
-			builder,
-			u"exd_round_size"_q,
-			tr::lng_exd_round_size,
-			{ 0, 1, 2 },
-			{ &tr::lng_exd_round_size_small, &tr::lng_exd_round_size_large },
-			[=](int value) { return (*rounds[value])(tr::now); },
-			true,
-			RoundPopupSize,
-			[](QPainter &p, QRect frame, int value) {
-				PaintRoundPreview(p, frame, value);
-			});
-		auto sizes = std::vector<int>();
-		for (auto i = 4; i <= 20; ++i) {
-			sizes.push_back(i);
-		}
-		AddSlider(
-			builder,
-			u"sticker_size"_q,
-			tr::lng_exd_sticker_size,
-			std::move(sizes),
-			{ &tr::lng_exd_sticker_small, &tr::lng_exd_sticker_large },
-			[](int value) { return QString::number(value); },
-			true,
-			StickerPopupSize,
-			[](QPainter &p, QRect frame, int value) {
-				PaintStickerPreview(p, frame, value);
-			});
-		AddChoice(
-			builder,
-			u"sticker_time"_q,
-			tr::lng_exd_sticker_time,
-			{
-				&tr::lng_exd_sticker_time_default,
-				&tr::lng_exd_sticker_time_side,
-				&tr::lng_exd_sticker_time_hidden,
-			});
-	});
-}
-
-void PartChats1(SectionBuilder &builder) {
-	[[maybe_unused]] const auto actions = std::vector<const Phrase*>{
-		&tr::lng_exd_action_reply,
-		&tr::lng_exd_action_reaction,
-		&tr::lng_exd_action_edit,
-		&tr::lng_exd_action_copy,
-		&tr::lng_exd_action_forward,
-		&tr::lng_exd_action_none,
-	};
-
-	builder.addSkip();
-	builder.card([&] {
-		const auto aiController = builder.controller();
-		const auto aiShowOther = builder.showOther();
-		const auto aiButton = builder.addButton({
-			.id = u"exd/ai_chat_open"_q,
-			.title = tr::lng_exd_ai_chat(),
-			.icon = M3Icon(&st::exdMenuIconAi, kM3Purple),
-			.onClick = [=] {
-				if (aiController) {
-					Exd::ShowAiChat(aiController);
+				if (!value) {
+					Config().setBool(u"plugins_unknown_sources"_q, false);
+					return;
 				}
-			},
-			.keywords = { u"ai"_q, u"chat"_q },
-		});
-		if (aiButton) {
-			AddBetaBadge(aiButton, tr::lng_exd_ai_chat(), st::settingsButton);
-			const auto controller = builder.controller();
-			const auto menu = aiButton->lifetime().make_state<
-				base::unique_qptr<Ui::PopupMenu>>();
-			base::install_event_filter(aiButton, [=](not_null<QEvent*> e) {
-				if (e->type() != QEvent::ContextMenu) {
-					return base::EventFilterResult::Continue;
-				}
-				*menu = base::make_unique_q<Ui::PopupMenu>(
-					aiButton,
-					st::popupMenuWithIcons);
-				(*menu)->addAction(tr::lng_exd_ai_settings(tr::now), [=] {
-					if (aiShowOther) {
-						aiShowOther(ExdAiChatId());
-					}
-				}, &st::menuIconSettings);
-				(*menu)->addAction(tr::lng_exd_ai_show_main(tr::now), [=] {
-					Config().setBool(u"ai_chat_main"_q, true);
-					aiButton->hide();
-					if (controller) {
-						controller->showToast(
-							tr::lng_exd_ai_returned(tr::now));
-					}
-				}, &st::menuIconUnarchive);
-				(*menu)->popup(QCursor::pos());
-				return base::EventFilterResult::Cancel;
-			});
+				Exd::Plugins::ShowUnknownSourcesWarning(
+					controller,
+					[=](bool allowed) {
+						if (allowed) {
+							Config().setBool(
+								u"plugins_unknown_sources"_q,
+								true);
+						} else {
+							unknownStates->fire(false);
+						}
+					});
+			}, unknown->lifetime());
 		}
-	});
-	AddAbout(builder, tr::lng_exd_ai_settings_about());
-}
-
-void PartChats2(SectionBuilder &builder) {
-	[[maybe_unused]] const auto actions = std::vector<const Phrase*>{
-		&tr::lng_exd_action_reply,
-		&tr::lng_exd_action_reaction,
-		&tr::lng_exd_action_edit,
-		&tr::lng_exd_action_copy,
-		&tr::lng_exd_action_forward,
-		&tr::lng_exd_action_none,
-	};
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_stickers());
-	builder.card([&] {
-		const auto gifController = builder.controller();
-		builder.addButton({
-			.id = u"exd/gif_bot"_q,
-			.title = tr::lng_exd_gif_bot(),
-			.st = &st::settingsButtonNoIcon,
-			.label = Config().stringChanges(
-				u"gif_bot"_q
-			) | rpl::map([](const QString &bot) {
-				return bot.trimmed().isEmpty()
-					? u"@gif"_q
-					: (u"@"_q + bot.trimmed());
-			}),
-			.onClick = [=] { ShowGifBotBox(gifController); },
-			.keywords = { u"gif"_q },
-		});
-		AddToggle(
+		AddIconToggle(
 			builder,
-			u"unlimited_recent_stickers"_q,
-			tr::lng_exd_unlimited_stickers());
-		const auto reactionsController = builder.controller();
-		builder.addButton({
-			.id = u"exd/pinned_reactions"_q,
-			.title = tr::lng_exd_pinned_reactions(),
-			.st = &st::settingsButtonNoIcon,
-			.onClick = [=] {
-				if (reactionsController) {
-					reactionsController->show(Box(
-						ReactionsSettingsBox,
-						reactionsController));
-				}
-			},
-			.keywords = { u"reactions"_q, u"pin"_q, u"favorite"_q },
-		});
-		AddSwitchGroup(
-			builder,
-			u"hide_reactions"_q,
-			tr::lng_exd_hide_reactions,
-			{
-				{ u"hide_reactions_channels"_q, &tr::lng_exd_hide_reactions_channels },
-				{ u"hide_reactions_groups"_q, &tr::lng_exd_hide_reactions_groups },
-				{ u"hide_reactions_private"_q, &tr::lng_exd_hide_reactions_private },
-			});
-	});
-	AddAbout(builder, tr::lng_exd_hide_reactions_about());
-}
-
-void PartChats3(SectionBuilder &builder) {
-	[[maybe_unused]] const auto actions = std::vector<const Phrase*>{
-		&tr::lng_exd_action_reply,
-		&tr::lng_exd_action_reaction,
-		&tr::lng_exd_action_edit,
-		&tr::lng_exd_action_copy,
-		&tr::lng_exd_action_forward,
-		&tr::lng_exd_action_none,
-	};
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_gestures());
-	builder.card([&] {
-		AddChoice(
-			builder,
-			u"double_click_incoming"_q,
-			tr::lng_exd_double_click_incoming,
-			actions);
-		AddChoice(
-			builder,
-			u"double_click_outgoing"_q,
-			tr::lng_exd_double_click_outgoing,
-			actions);
-		AddChoice(
-			builder,
-			u"right_click_incoming"_q,
-			tr::lng_exd_right_click_incoming,
-			actions);
-		AddChoice(
-			builder,
-			u"right_click_outgoing"_q,
-			tr::lng_exd_right_click_outgoing,
-			actions);
-		AddLivePreview(
-			builder,
-			[] {
-				return st::exdPreviewBubble * 2
-					+ st::exdPreviewSkip * 3;
-			},
-			[=](QPainter &p, QRect frame) {
-				PaintGesturesPreview(p, frame, actions);
-			},
-			{ u"double_click_incoming"_q, u"double_click_outgoing"_q });
-	});
-	AddAbout(builder, tr::lng_exd_double_tap_about());
-}
-
-void PartChats4(SectionBuilder &builder) {
-	[[maybe_unused]] const auto actions = std::vector<const Phrase*>{
-		&tr::lng_exd_action_reply,
-		&tr::lng_exd_action_reaction,
-		&tr::lng_exd_action_edit,
-		&tr::lng_exd_action_copy,
-		&tr::lng_exd_action_forward,
-		&tr::lng_exd_action_none,
-	};
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_chats_section());
-	builder.card([&] {
-		AddChoice(
-			builder,
-			u"bottom_button"_q,
-			tr::lng_exd_bottom_button,
-			{
-				&tr::lng_exd_bottom_mute,
-				&tr::lng_exd_bottom_discuss,
-				&tr::lng_exd_bottom_hidden,
-			});
-		AddSwitchGroup(
-			builder,
-			u"wide_posts_group"_q,
-			tr::lng_exd_wide_posts,
-			{
-				{ u"feed_wide_posts"_q, &tr::lng_exd_wide_feed },
-				{ u"wide_posts"_q, &tr::lng_exd_wide_channels },
-			});
-		AddToggle(
-			builder,
-			u"disable_telegram_ai"_q,
-			tr::lng_exd_disable_ai());
-		AddToggle(
-			builder,
-			u"disable_greeting_sticker"_q,
-			tr::lng_exd_disable_greeting());
-		AddToggle(
-			builder,
-			u"exd_text_preview"_q,
-			tr::lng_exd_text_preview());
-		AddToggle(
-			builder,
-			u"comma_after_mention"_q,
-			tr::lng_exd_comma_mention());
-		AddToggle(
-			builder,
-			u"select_service"_q,
-			tr::lng_exd_select_service(),
-			{ u"select"_q, u"service"_q },
-			tr::lng_exd_select_service_about(),
-			true);
-		AddToggle(
-			builder,
-			u"full_members"_q,
-			tr::lng_exd_full_members(),
-			{ u"members"_q, u"participants"_q },
-			tr::lng_exd_full_members_about(),
-			true);
-	});
-	builder.addSkip();
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"quote_reply"_q,
-			tr::lng_exd_quote_reply(),
-			{ u"quote"_q, u"reply"_q },
-			tr::lng_exd_quote_reply_about(),
-			true);
-		AddToggle(
-			builder,
-			u"hide_copy_toast"_q,
-			tr::lng_exd_hide_copy_toast());
-		AddToggle(
-			builder,
-			u"chars_counter"_q,
-			tr::lng_exd_chars_counter());
-		AddToggle(
-			builder,
-			u"name_accent"_q,
-			tr::lng_exd_name_accent(),
-			{ u"color"_q, u"name"_q },
-			tr::lng_exd_name_accent_about(),
-			true);
-		AddToggle(
-			builder,
-			u"inline_math"_q,
-			tr::lng_exd_inline_math(),
+			u"plugins_safe_mode"_q,
+			tr::lng_exd_plugins_safe(),
+			st::menuIconExdDisable,
 			{},
-			tr::lng_exd_inline_math_about(),
-			true);
-		AddToggle(
+			kM3Coral);
+		AddIconToggle(
 			builder,
-			u"hide_send_as"_q,
-			tr::lng_exd_hide_send_as());
-		AddToggle(
-			builder,
-			u"hide_gift_button"_q,
-			tr::lng_molten_hide_gift_button());
-	});
-	AddAbout(builder, tr::lng_exd_hide_send_as_about());
-}
-
-void PartChats5(SectionBuilder &builder) {
-	[[maybe_unused]] const auto actions = std::vector<const Phrase*>{
-		&tr::lng_exd_action_reply,
-		&tr::lng_exd_action_reaction,
-		&tr::lng_exd_action_edit,
-		&tr::lng_exd_action_copy,
-		&tr::lng_exd_action_forward,
-		&tr::lng_exd_action_none,
-	};
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_messages());
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"remove_message_tail"_q,
-			tr::lng_exd_remove_tail());
-		AddToggle(
-			builder,
-			u"edited_icon"_q,
-			tr::lng_exd_edited_icon());
-		AddToggle(
-			builder,
-			u"disable_colorful_replies"_q,
-			tr::lng_exd_disable_colorful_replies());
-	});
-	builder.addSkip();
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"online_indicator"_q,
-			tr::lng_exd_online_indicator());
-		AddToggle(
-			builder,
-			u"forward_count"_q,
-			tr::lng_exd_forward_count());
-		AddToggle(
-			builder,
-			u"hide_share_button"_q,
-			tr::lng_exd_hide_share());
-		AddToggle(
-			builder,
-			u"exd_noise_collapse"_q,
-			tr::lng_exd_noise_collapse(),
-			{ u"flood"_q, u"collapse"_q, u"stickers"_q });
-		AddToggle(
-			builder,
-			u"poll_results_before_voting"_q,
-			tr::lng_exd_poll_results(),
-			{ u"poll"_q },
-			tr::lng_exd_poll_results_about(),
-			true);
-	});
-	builder.addSkip();
-	builder.card([&] {
-		AddSwitchGroup(
-			builder,
-			u"message_menu"_q,
-			tr::lng_exd_message_menu,
-			{
-				{ u"menu_copy_photo"_q, &tr::lng_exd_menu_copy_photo },
-				{ u"menu_save"_q, &tr::lng_exd_menu_save },
-				{ u"menu_repeat"_q, &tr::lng_exd_menu_repeat },
-				{ u"menu_history"_q, &tr::lng_exd_menu_history },
-				{ u"menu_details"_q, &tr::lng_exd_menu_details },
-			});
-		AddToggle(
-			builder,
-			u"menu_quick_row"_q,
-			tr::lng_exd_quick_actions(),
-			{ u"menu"_q },
-			tr::lng_exd_quick_actions_about_toggle(),
-			true);
-		const auto controller = builder.controller();
+			u"plugins_no_auto_safe"_q,
+			tr::lng_exd_no_auto_safe(),
+			st::menuIconRestore,
+			{},
+			kM3RoyalBlue);
 		builder.addButton({
-			.id = u"exd/menu_quick_items"_q,
-			.title = tr::lng_exd_quick_actions_buttons(),
-			.st = &st::settingsButtonNoIcon,
-			.onClick = [=] { ShowQuickActionsBox(controller); },
-			.keywords = { u"menu"_q },
-		});
-	});
-}
-
-void ShowStringBox(
-	not_null<Window::SessionController*> controller,
-	const QString &key,
-	rpl::producer<QString> title,
-	rpl::producer<QString> placeholder);
-
-void PartChats8(SectionBuilder &builder) {
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_safety_title());
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"exd_paste_guard"_q,
-			tr::lng_exd_paste_guard(),
-			{ u"paste"_q, u"token"_q, u"secret"_q });
-		AddToggle(
-			builder,
-			u"exd_link_hint"_q,
-			tr::lng_exd_link_hint(),
-			{ u"link"_q, u"referral"_q, u"phishing"_q });
-	});
-	AddAbout(builder, tr::lng_exd_safety_about());
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_radar_title());
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"exd_keyword_radar"_q,
-			tr::lng_exd_radar(),
-			{ u"keyword"_q, u"radar"_q, u"mention"_q });
-		AddToggle(
-			builder,
-			u"exd_radar_name"_q,
-			tr::lng_exd_radar_name(),
-			{ u"keyword"_q, u"name"_q });
-		const auto controller = builder.controller();
-		builder.addButton({
-			.id = u"exd/exd_radar_words"_q,
-			.title = tr::lng_exd_radar_words(),
-			.icon = M3Icon(&st::menuIconSearch, kM3Amber),
-			.label = Config().stringChanges(
-				u"exd_radar_words"_q
-			) | rpl::map([](const QString &words) {
-				return words.trimmed().isEmpty()
-					? tr::lng_exd_streamer_hotkey_none(tr::now)
-					: words.trimmed();
-			}),
+			.id = u"exd/plugins_export"_q,
+			.title = tr::lng_exd_plugins_export(),
+			.icon = M3Icon(&st::menuIconExport, kM3Green),
 			.onClick = [=] {
-				if (controller) {
-					ShowStringBox(
-						controller,
-						u"exd_radar_words"_q,
-						tr::lng_exd_radar_words(),
-						tr::lng_exd_radar_words_placeholder());
-				}
+				FileDialog::GetFolder(
+					Core::App().getFileDialogParent(),
+					tr::lng_exd_plugins_export(tr::now),
+					QString(),
+					[=](QString &&folder) {
+						const auto count = Exd::Plugins::ExportAll(folder);
+						controller->showToast(tr::lng_exd_plugins_exported(
+							tr::now,
+							lt_count,
+							count));
+					});
 			},
 		});
-	});
-	AddAbout(builder, tr::lng_exd_radar_about());
-}
-
-void PartChats7(SectionBuilder &builder) {
-	[[maybe_unused]] const auto actions = std::vector<const Phrase*>{
-		&tr::lng_exd_action_reply,
-		&tr::lng_exd_action_reaction,
-		&tr::lng_exd_action_edit,
-		&tr::lng_exd_action_copy,
-		&tr::lng_exd_action_forward,
-		&tr::lng_exd_action_none,
-	};
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_photos_videos());
-	builder.card([&] {
-		AddToggle(builder, u"always_send_hd"_q, tr::lng_exd_send_hd());
-		AddValueChoice(
-			builder,
-			u"video_seek_step"_q,
-			tr::lng_exd_seek_step,
-			{ 5, 10, 15, 30 },
-			[](int value) {
-				return tr::lng_exd_seconds(tr::now, lt_count, value);
-			});
-		AddToggle(
-			builder,
-			u"prefer_original_quality"_q,
-			tr::lng_exd_original_quality());
-		AddSwitchGroup(
-			builder,
-			u"auto_pause"_q,
-			tr::lng_exd_auto_pause,
-			{
-				{ u"pause_on_minimize_video"_q, &tr::lng_exd_pause_video },
-				{ u"pause_on_minimize_voice"_q, &tr::lng_exd_pause_voice },
-				{ u"pause_on_minimize_round"_q, &tr::lng_exd_pause_round },
-			});
-	});
-	AddAbout(builder, tr::lng_exd_auto_pause_about());
-}
-
-void ShowStringBox(
-		not_null<Window::SessionController*> controller,
-		const QString &key,
-		rpl::producer<QString> title,
-		rpl::producer<QString> placeholder) {
-	Exd::Plugins::ShowBoxInPluginsWindow(controller, Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(std::move(title));
-		const auto field = box->addRow(object_ptr<Ui::InputField>(
-			box,
-			st::defaultInputField,
-			std::move(placeholder),
-			Exd::String(key)));
-		box->setFocusCallback([=] { field->setFocusFast(); });
-		const auto save = [=] {
-			Config().setString(key, field->getLastText().trimmed());
-			box->closeBox();
-		};
-		field->submits() | rpl::on_next(save, field->lifetime());
-		box->addButton(tr::lng_settings_save(), save);
-		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
-	}));
+	}, tr::lng_exd_plugins_safe_about());
 }
 
 void PartPluginsSecurity(SectionBuilder &builder) {
 	const auto controller = builder.controller();
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_plugins_security());
-	builder.card([&] {
+	AddCardSection(builder, tr::lng_exd_plugins_security(), [&] {
 		builder.addButton({
 			.id = u"exd/plugins_guard_level"_q,
 			.title = tr::lng_exd_guard_level_title(),
@@ -2976,14 +1759,11 @@ void PartPluginsSecurity(SectionBuilder &builder) {
 			st::menuIconPermissions,
 			{ u"token"_q, u"sandbox"_q },
 			kM3Amber);
-	});
-	AddAbout(builder, tr::lng_exd_guard_level_about());
+	}, tr::lng_exd_guard_level_about());
 }
 
 void PartPluginsSdk(SectionBuilder &builder) {
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_plugins_sdk());
-	builder.card([&] {
+	AddCardSection(builder, tr::lng_exd_plugins_sdk(), [&] {
 		builder.addButton({
 			.id = u"exd/plugins_sdk"_q,
 			.title = tr::lng_exd_plugins_sdk_version(),
@@ -2998,15 +1778,12 @@ void PartPluginsSdk(SectionBuilder &builder) {
 				? tr::lng_exd_plugins_runtime_running(tr::now)
 				: tr::lng_exd_plugins_runtime_stopped(tr::now)),
 		});
-	});
-	AddAbout(builder, tr::lng_exd_plugins_runtime_about());
+	}, tr::lng_exd_plugins_runtime_about());
 }
 
 void PartPluginsGuard(SectionBuilder &builder) {
 	const auto controller = builder.controller();
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_guard_title());
-	builder.card([&] {
+	AddCardSection(builder, tr::lng_exd_guard_title(), [&] {
 		AddChoice(
 			builder,
 			u"plugins_guard"_q,
@@ -3080,15 +1857,12 @@ void PartPluginsGuard(SectionBuilder &builder) {
 				}
 			},
 		});
-	});
-	AddAbout(builder, tr::lng_exd_guard_about());
+	}, tr::lng_exd_guard_about());
 }
 
 void PartPluginsPort(SectionBuilder &builder) {
 	const auto controller = builder.controller();
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_port_section());
-	builder.card([&] {
+	AddCardSection(builder, tr::lng_exd_port_section(), [&] {
 		AddChoice(
 			builder,
 			u"port_llm_provider"_q,
@@ -3186,709 +1960,12 @@ void PartPluginsPort(SectionBuilder &builder) {
 			&st::menuIconSelect,
 			nullptr,
 			kM3RoyalBlue);
-	});
-	AddAbout(builder, tr::lng_exd_port_about());
-}
-
-void PartOther0(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_badge_title());
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/badge_buy"_q,
-			.title = tr::lng_exd_badge_get(),
-			.icon = M3Icon(&st::menuIconPremium, kM3Purple),
-			.onClick = [=] {
-				if (controller) {
-					controller->showToast(tr::lng_exd_badge_about(tr::now));
-				}
-			},
-			.keywords = { u"badge"_q, u"verified"_q },
-		});
-	});
-	AddAbout(builder, tr::lng_exd_badge_about());
-}
-
-void PartOtherClient(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-
-	builder.addSkip();
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/default_client"_q,
-			.title = tr::lng_exd_default_client(),
-			.icon = M3Icon(&st::menuIconLink, kM3SkyBlue),
-			.onClick = [=] {
-				Exd::AppIcon::MakeDefaultClient();
-				if (controller) {
-					controller->showToast(tr::lng_exd_default_client_done(
-						tr::now));
-				}
-			},
-			.keywords = { u"default"_q, u"tg"_q, u"links"_q },
-		});
-	});
-	AddAbout(builder, tr::lng_exd_default_client_about());
-}
-
-void PartOther2(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_updates());
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/check_updates"_q,
-			.title = tr::lng_exd_check_updates(),
-			.icon = M3Icon(&st::menuIconRestore, kM3RoyalBlue),
-			.onClick = [=] {
-				Exd::ShowUpdateBox(controller);
-			},
-			.keywords = { u"update"_q, u"version"_q },
-		});
-		builder.addButton({
-			.id = u"exd/refresh_badges"_q,
-			.title = tr::lng_exd_refresh_badges(),
-			.icon = M3Icon(&st::menuIconRestore, kM3Cyan),
-			.onClick = [=] {
-				Exd::RefreshBadges(crl::guard(controller, [=](bool ok) {
-					controller->showToast(ok
-						? tr::lng_exd_refresh_badges_done(tr::now)
-						: tr::lng_exd_refresh_badges_failed(tr::now));
-				}));
-			},
-			.keywords = { u"badges"_q, u"refresh"_q },
-		});
-		builder.addButton({
-			.id = u"exd/changelog"_q,
-			.title = tr::lng_exd_changelog_title(),
-			.icon = M3Icon(&st::menuIconInfo, kM3Amber),
-			.onClick = [=] {
-				if (controller) {
-					Exd::Changelog::Show(controller);
-				}
-			},
-			.keywords = { u"changelog"_q, u"release"_q, u"what's new"_q },
-		});
-		AddChoice(
-			builder,
-			u"auto_update"_q,
-			tr::lng_exd_auto_update,
-			{
-				&tr::lng_exd_auto_update_install,
-				&tr::lng_exd_auto_update_download,
-				&tr::lng_exd_auto_update_off,
-			});
-	});
-}
-
-void PartOther3(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_backup());
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/export"_q,
-			.title = tr::lng_exd_export(),
-			.icon = M3Icon(&st::exdIconExport, kM3Green),
-			.onClick = [=] {
-				FileDialog::GetWritePath(
-					Core::App().getFileDialogParent(),
-					tr::lng_exd_export(tr::now),
-					u"JSON (*.json)"_q,
-					u"moltengram-settings.json"_q,
-					[=](QString &&path) {
-						auto file = QFile(path);
-						if (file.open(QIODevice::WriteOnly)) {
-							file.write(Config().exportJson());
-							controller->showToast(
-								tr::lng_exd_exported(tr::now));
-						}
-					});
-			},
-		});
-		builder.addButton({
-			.id = u"exd/import"_q,
-			.title = tr::lng_exd_import(),
-			.icon = M3Icon(&st::exdIconImport, kM3SkyBlue),
-			.onClick = [=] {
-				FileDialog::GetOpenPath(
-					Core::App().getFileDialogParent(),
-					tr::lng_exd_import(tr::now),
-					u"JSON (*.json)"_q,
-					[=](FileDialog::OpenResult &&result) {
-						auto data = result.remoteContent;
-						if (data.isEmpty() && !result.paths.isEmpty()) {
-							auto file = QFile(result.paths.front());
-							if (file.open(QIODevice::ReadOnly)) {
-								data = file.readAll();
-							}
-						}
-						controller->showToast(Config().importJson(data)
-							? tr::lng_exd_imported(tr::now)
-							: tr::lng_exd_import_failed(tr::now));
-					});
-			},
-		});
-		builder.addButton({
-			.id = u"exd/reset"_q,
-			.title = tr::lng_exd_reset(),
-			.icon = M3Icon(&st::exdIconReset, kM3Coral),
-			.onClick = [=] {
-				controller->show(Ui::MakeConfirmBox({
-					.text = tr::lng_exd_reset_sure(),
-					.confirmed = [=](Fn<void()> close) {
-						Config().reset();
-						close();
-					},
-					.confirmText = tr::lng_exd_reset(),
-					.confirmStyle = &st::attentionBoxButton,
-				}));
-			},
-		});
-	});
-}
-
-void PartMain2(SectionBuilder &builder) {
-	[[maybe_unused]] const auto showOther = builder.showOther();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_port());
-	builder.card([&] {
-		AddLink(
-			builder,
-			u"developer"_q,
-			tr::lng_exd_port_developer(),
-			u"@moltenst4r"_q,
-			u"https://t.me/moltenst4r"_q,
-			M3Icon(&st::exdIconDeveloper, kM3Purple));
-		AddLink(
-			builder,
-			u"channel"_q,
-			tr::lng_exd_channel(),
-			u"@MoltenGram"_q,
-			u"https://t.me/MoltenGram"_q,
-			M3Icon(&st::exdIconChannel, kM3Crimson));
-		AddLink(
-			builder,
-			u"github"_q,
-			tr::lng_molten_source_code(),
-			u"AltSquad/MoltenGram-Desktop"_q,
-			u"https://github.com/AltSquad/MoltenGram-Desktop"_q,
-			M3Icon(&st::exdIconForum, kM3Slate));
-		AddLink(
-			builder,
-			u"website"_q,
-			tr::lng_exd_website(),
-			u"moltenstar.space"_q,
-			u"https://moltenstar.space"_q,
-			M3Icon(&st::exdIconWebsite, kM3SkyBlue));
-	});
-}
-
-// Search
-
-[[nodiscard]] QString NormalizeQuery(QString text) {
-	text = text.toLower();
-	text.replace(QChar(0x0451), QChar(0x0435));
-	return text;
-}
-
-[[nodiscard]] QStringList QueryWords(const QString &text) {
-	static const auto split = QRegularExpression(u"[^\\p{L}\\p{N}]+"_q);
-	return NormalizeQuery(text).split(split, Qt::SkipEmptyParts);
-}
-
-[[nodiscard]] const std::vector<QStringList> &SynonymGroups() {
-	static const auto result = std::vector<QStringList>{
-		{ u"скры"_q, u"спрят"_q, u"убра"_q, u"hide"_q, u"hidden"_q },
-		{ u"телефон"_q, u"номер"_q, u"phone"_q, u"number"_q },
-		{ u"секунд"_q, u"second"_q, u"время"_q, u"time"_q },
-		{ u"перев"_q, u"translat"_q, u"язык"_q, u"language"_q },
-		{ u"эмодзи"_q, u"emoji"_q, u"смайл"_q },
-		{ u"стикер"_q, u"sticker"_q },
-		{ u"прокси"_q, u"proxy"_q, u"сеть"_q, u"network"_q, u"соедин"_q },
-		{ u"загруз"_q, u"скач"_q, u"выгруз"_q, u"download"_q, u"upload"_q },
-		{ u"уведом"_q, u"notif"_q, u"звук"_q, u"sound"_q },
-		{ u"тем"_q, u"theme"_q, u"цвет"_q, u"color"_q, u"оформл"_q },
-		{ u"иконк"_q, u"значок"_q, u"icon"_q, u"logo"_q },
-		{ u"аватар"_q, u"avatar"_q, u"скругл"_q, u"corner"_q, u"round"_q },
-		{ u"папк"_q, u"вкладк"_q, u"folder"_q, u"tab"_q },
-		{ u"архив"_q, u"archive"_q },
-		{ u"стример"_q, u"streamer"_q, u"stream"_q },
-		{ u"плагин"_q, u"plugin"_q },
-		{ u"нейросет"_q, u"gpt"_q, u"модел"_q, u"model"_q, u"ai"_q, u"ии"_q },
-		{ u"обнов"_q, u"update"_q },
-		{ u"бейдж"_q, u"галочк"_q, u"badge"_q, u"verif"_q },
-		{ u"сообщен"_q, u"message"_q },
-		{ u"участник"_q, u"member"_q, u"participant"_q },
-		{ u"ответ"_q, u"цитат"_q, u"reply"_q, u"quote"_q },
-		{ u"вычисл"_q, u"калькул"_q, u"формул"_q, u"math"_q, u"calc"_q },
-		{ u"счетчик"_q, u"символ"_q, u"counter"_q, u"char"_q },
-		{ u"фото"_q, u"изображ"_q, u"photo"_q, u"image"_q },
-		{ u"видео"_q, u"video"_q, u"кружок"_q, u"round"_q },
-		{ u"качеств"_q, u"quality"_q, u"hd"_q },
-		{ u"резерв"_q, u"экспорт"_q, u"импорт"_q, u"сброс"_q,
-			u"backup"_q, u"export"_q, u"import"_q, u"reset"_q },
-		{ u"жест"_q, u"двойн"_q, u"gesture"_q, u"double"_q },
-		{ u"реакц"_q, u"reaction"_q },
-		{ u"шрифт"_q, u"font"_q },
-		{ u"гиф"_q, u"gif"_q },
-	};
-	return result;
-}
-
-[[nodiscard]] QStringList ExpandWord(const QString &word) {
-	auto result = QStringList{ word };
-	for (const auto &group : SynonymGroups()) {
-		const auto hit = ranges::any_of(group, [&](const QString &stem) {
-			return word.startsWith(stem)
-				|| (word.size() >= 3 && stem.startsWith(word));
-		});
-		if (hit) {
-			for (const auto &stem : group) {
-				if (!result.contains(stem)) {
-					result.push_back(stem);
-				}
-			}
-		}
-	}
-	return result;
-}
-
-[[nodiscard]] int EditDistance(const QString &a, const QString &b) {
-	const auto n = int(a.size());
-	const auto m = int(b.size());
-	auto prev2 = std::vector<int>(m + 1);
-	auto prev = std::vector<int>(m + 1);
-	auto cur = std::vector<int>(m + 1);
-	for (auto j = 0; j <= m; ++j) {
-		prev[j] = j;
-	}
-	for (auto i = 1; i <= n; ++i) {
-		cur[0] = i;
-		for (auto j = 1; j <= m; ++j) {
-			const auto cost = (a[i - 1] == b[j - 1]) ? 0 : 1;
-			cur[j] = std::min({
-				prev[j] + 1,
-				cur[j - 1] + 1,
-				prev[j - 1] + cost,
-			});
-			if (i > 1
-				&& j > 1
-				&& a[i - 1] == b[j - 2]
-				&& a[i - 2] == b[j - 1]) {
-				cur[j] = std::min(cur[j], prev2[j - 2] + 1);
-			}
-		}
-		prev2 = prev;
-		prev = cur;
-	}
-	return prev[m];
-}
-
-[[nodiscard]] bool FuzzyPrefix(const QString &word, const QString &term) {
-	if (word.size() < 4) {
-		return false;
-	}
-	const auto allowed = (word.size() >= 7) ? 2 : 1;
-	for (auto delta = -1; delta <= 1; ++delta) {
-		const auto length = int(word.size()) + delta;
-		if (length <= 0 || length > term.size()) {
-			continue;
-		}
-		if (EditDistance(word, term.left(length)) <= allowed) {
-			return true;
-		}
-	}
-	return false;
-}
-
-struct SearchMatch {
-	Builder::SearchEntry entry;
-	int score = 0;
-	QStringList matched;
-};
-
-[[nodiscard]] std::optional<SearchMatch> MatchEntry(
-		const Builder::SearchEntry &entry,
-		const QStringList &words) {
-	auto terms = QueryWords(entry.title);
-	for (const auto &keyword : entry.keywords) {
-		terms += QueryWords(keyword);
-	}
-	terms += QueryWords(QString(entry.id).replace('_', ' ').replace('/', ' '));
-	auto result = SearchMatch{ .entry = entry };
-	for (const auto &word : words) {
-		auto best = 0;
-		auto stem = QString();
-		const auto expanded = ExpandWord(word);
-		for (const auto &term : terms) {
-			if (term.startsWith(word)) {
-				best = 3;
-				stem = word;
-				break;
-			}
-			for (const auto &synonym : expanded) {
-				if (synonym != word && term.startsWith(synonym)) {
-					if (best < 2) {
-						best = 2;
-						stem = synonym;
-					}
-				}
-			}
-			if (best < 1 && FuzzyPrefix(word, term)) {
-				best = 1;
-				stem = term.left(word.size());
-			}
-		}
-		if (!best) {
-			return std::nullopt;
-		}
-		result.score += best;
-		result.matched.push_back(stem);
-	}
-	return result;
-}
-
-[[nodiscard]] TextWithEntities HighlightTitle(
-		const QString &title,
-		const QStringList &stems) {
-	auto result = TextWithEntities{ title };
-	const auto normalized = NormalizeQuery(title);
-	for (const auto &stem : stems) {
-		if (stem.isEmpty()) {
-			continue;
-		}
-		auto from = 0;
-		while (true) {
-			const auto index = normalized.indexOf(stem, from);
-			if (index < 0) {
-				break;
-			}
-			const auto boundary = !index
-				|| !normalized[index - 1].isLetterOrNumber();
-			if (boundary) {
-				result.entities.push_back(EntityInText(
-					EntityType::Bold,
-					index,
-					int(stem.size())));
-				break;
-			}
-			from = index + 1;
-		}
-	}
-	return result;
-}
-
-[[nodiscard]] QString EntryPath(Type section) {
-	const auto &registry = Builder::SearchRegistry::Instance();
-	const auto root = tr::lng_exd_title(tr::now);
-	auto parts = registry.sectionPath(section).split(u" > "_q);
-	const auto index = parts.indexOf(root);
-	if (index >= 0) {
-		parts = parts.mid(index + 1);
-	}
-	return parts.join(u" › "_q);
-}
-
-void FillSearchResults(
-		not_null<Ui::VerticalLayout*> container,
-		not_null<Window::SessionController*> controller,
-		Fn<void(Type)> showOther,
-		const std::vector<Type> &sections,
-		const QString &query) {
-	container->clear();
-	const auto words = QueryWords(query);
-	if (words.isEmpty()) {
-		container->resizeToWidth(container->width());
-		return;
-	}
-	auto matches = std::vector<SearchMatch>();
-	const auto &registry = Builder::SearchRegistry::Instance();
-	for (const auto &entry : registry.collectAll(&controller->session())) {
-		if (entry.id.isEmpty() || !ranges::contains(sections, entry.section)) {
-			continue;
-		}
-		if (auto match = MatchEntry(entry, words)) {
-			matches.push_back(std::move(*match));
-		}
-	}
-	ranges::stable_sort(matches, ranges::greater(), &SearchMatch::score);
-	if (matches.empty()) {
-		container->add(
-			object_ptr<Ui::FlatLabel>(
-				container,
-				tr::lng_search_tab_no_results(),
-				st::settingsSearchNoResults),
-			st::settingsSearchNoResultsPadding);
-	}
-	const auto &st = st::exdButtonWithSubtitle;
-	for (const auto &match : matches | ranges::views::take(40)) {
-		const auto entry = match.entry;
-		const auto key = entry.id.startsWith(u"exd/"_q)
-			? entry.id.mid(u"exd/"_q.size())
-			: QString();
-		const auto toggle = !key.isEmpty() && Exd::IsBoolKey(key);
-		const auto button = container->add(object_ptr<Ui::SettingsButton>(
-			container,
-			rpl::single(QString()),
-			st));
-		const auto title = Ui::CreateChild<Ui::FlatLabel>(
-			button,
-			st::exdSearchTitle);
-		title->setMarkedText(HighlightTitle(entry.title, match.matched));
-		title->setAttribute(Qt::WA_TransparentForMouseEvents);
-		title->show();
-		const auto path = Ui::CreateChild<Ui::FlatLabel>(
-			button,
-			EntryPath(entry.section),
-			st::exdSubtitle);
-		path->setAttribute(Qt::WA_TransparentForMouseEvents);
-		path->show();
-		button->widthValue(
-		) | rpl::on_next([=, &st](int width) {
-			const auto toggleSpace = toggle
-				? (st.toggleSkip + st.toggle.width + st.toggle.border * 2)
-				: 0;
-			const auto available = std::max(
-				width - st.padding.left() - st.padding.right() - toggleSpace,
-				st::exdSubtitle.minWidth);
-			title->resizeToWidth(available);
-			path->resizeToWidth(available);
-			title->moveToLeft(st.padding.left(), st.padding.top(), width);
-			path->moveToLeft(
-				st.padding.left(),
-				st.padding.top() + title->height() + st::exdSubtitleSkip,
-				width);
-			const auto contentHeight = title->height()
-				+ st::exdSubtitleSkip
-				+ path->height();
-			const auto baseHeight = st.height
-				+ st::exdSubtitleSkip
-				+ st::exdSubtitle.style.font->height;
-			const auto extra = std::max(contentHeight - baseHeight, 0);
-			auto padding = st.padding;
-			padding.setBottom(padding.bottom() + extra);
-			if (button->height() != padding.top() + st.height + padding.bottom()) {
-				button->setPaddingOverride(padding);
-			}
-		}, button->lifetime());
-		if (toggle) {
-			button->toggleOn(rpl::single(Exd::Bool(key)));
-			button->toggledChanges(
-			) | rpl::on_next([=](bool value) {
-				Exd::Config::Instance().setBool(key, value);
-			}, button->lifetime());
-		} else {
-			button->setClickedCallback([=] {
-				crl::on_main(controller, [=] {
-					if (entry.section == ExdPluginsId()
-						|| entry.section == ExdPluginsEngineId()) {
-						Exd::Plugins::ShowPluginsWindow(controller);
-						return;
-					}
-					controller->setHighlightControlId(entry.id);
-					showOther(entry.section);
-				});
-			});
-		}
-		const auto menu = button->lifetime().make_state<
-			base::unique_qptr<Ui::PopupMenu>>();
-		base::install_event_filter(button, [=](not_null<QEvent*> e) {
-			if (e->type() != QEvent::ContextMenu) {
-				return base::EventFilterResult::Continue;
-			}
-			*menu = base::make_unique_q<Ui::PopupMenu>(
-				button,
-				st::popupMenuWithIcons);
-			(*menu)->addAction(tr::lng_exd_search_go(tr::now), [=] {
-				crl::on_main(controller, [=] {
-					if (entry.section == ExdPluginsId()
-						|| entry.section == ExdPluginsEngineId()) {
-						Exd::Plugins::ShowPluginsWindow(controller);
-						return;
-					}
-					controller->setHighlightControlId(entry.id);
-					showOther(entry.section);
-				});
-			}, &st::menuIconSettings);
-			(*menu)->addAction(tr::lng_context_copy_link(tr::now), [=] {
-				const auto link = Core::DeepLinks::SettingsDeepLink(
-					entry.section,
-					entry.id);
-				if (!link.isEmpty()) {
-					QGuiApplication::clipboard()->setText(link);
-					controller->showToast(tr::lng_exd_search_link_copied(
-						tr::now));
-				}
-			}, &st::menuIconLink);
-			(*menu)->popup(QCursor::pos());
-			return base::EventFilterResult::Cancel;
-		});
-	}
-	container->resizeToWidth(container->width());
-}
-
-[[nodiscard]] std::vector<Type> AllCategorySections() {
-	return {
-		ExdId(),
-		ExdGeneralId(),
-		ExdAppearanceId(),
-		ExdChatsId(),
-		ExdPluginsId(),
-		ExdPluginsEngineId(),
-		ExdNavigationId(),
-		ExdAiChatId(),
-		ExdPrivacyId(),
-		ExdNetworkId(),
-		ExdUpdatesId(),
-		ExdSupportId(),
-	};
-}
-
-void AddCategorySearch(
-		SectionBuilder &builder,
-		std::vector<Type> sections,
-		FnMut<void()> content) {
-	const auto query = std::make_shared<rpl::variable<QString>>();
-	if (const auto controller = builder.controller()) {
-		const auto showOther = builder.showOther();
-		builder.add([=](const WidgetContext &ctx) {
-			auto result = object_ptr<Ui::VerticalLayout>(ctx.container);
-			const auto container = result.data();
-			auto search = CreateSectionSearchRow(container);
-			const auto row = search.row;
-			container->add(
-				object_ptr<Ui::RpWidget>::fromRaw(row.get()),
-				st::exdSearchFieldPadding);
-			const auto results = container->add(
-				object_ptr<Ui::VerticalLayout>(container));
-			const auto searchController = container->lifetime().make_state<
-				std::unique_ptr<Ui::SearchFieldController>>(
-					std::move(search.controller));
-			(*searchController)->queryChanges(
-			) | rpl::on_next([=](const QString &value) {
-				*query = value;
-				FillSearchResults(
-					results,
-					controller,
-					showOther,
-					sections,
-					value);
-			}, row->lifetime());
-			return SectionBuilder::WidgetToAdd{ .widget = std::move(result) };
-		});
-	}
-	builder.scope(std::move(content), query->value(
-	) | rpl::map([](const QString &value) {
-		return value.trimmed().isEmpty();
-	}));
-}
-
-// Appearance
-
-
-// Chats
-
-
-// Plugins
-
-
-void PartPluginsEngineMain(SectionBuilder &builder) {
-	const auto controller = builder.controller();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_plugins_settings());
-	builder.card([&] {
-		AddIconToggle(
-			builder,
-			u"plugins_developer_mode"_q,
-			tr::lng_exd_plugins_developer(),
-			st::menuIconExperimental,
-			{},
-			kM3Purple);
-		AddIconToggle(
-			builder,
-			u"plugins_compact_view"_q,
-			tr::lng_exd_plugins_compact(),
-			st::menuIconCollapse,
-			{},
-			kM3Cyan);
-		const auto unknownStates = std::make_shared<rpl::event_stream<bool>>();
-		const auto unknown = builder.addButton({
-			.id = u"exd/plugins_unknown_sources"_q,
-			.title = tr::lng_exd_plugins_unknown(),
-			.icon = M3Icon(&st::menuIconDownload, kM3Amber),
-			.toggled = unknownStates->events_starting_with(
-				Exd::Bool(u"plugins_unknown_sources"_q)),
-		});
-		if (unknown) {
-			unknown->toggledChanges(
-			) | rpl::filter([](bool value) {
-				return value != Exd::Bool(u"plugins_unknown_sources"_q);
-			}) | rpl::on_next([=](bool value) {
-				if (!value) {
-					Config().setBool(u"plugins_unknown_sources"_q, false);
-					return;
-				}
-				Exd::Plugins::ShowUnknownSourcesWarning(
-					controller,
-					[=](bool allowed) {
-						if (allowed) {
-							Config().setBool(
-								u"plugins_unknown_sources"_q,
-								true);
-						} else {
-							unknownStates->fire(false);
-						}
-					});
-			}, unknown->lifetime());
-		}
-		AddIconToggle(
-			builder,
-			u"plugins_safe_mode"_q,
-			tr::lng_exd_plugins_safe(),
-			st::menuIconExdDisable,
-			{},
-			kM3Coral);
-		AddIconToggle(
-			builder,
-			u"plugins_no_auto_safe"_q,
-			tr::lng_exd_no_auto_safe(),
-			st::menuIconRestore,
-			{},
-			kM3RoyalBlue);
-		builder.addButton({
-			.id = u"exd/plugins_export"_q,
-			.title = tr::lng_exd_plugins_export(),
-			.icon = M3Icon(&st::menuIconExport, kM3Green),
-			.onClick = [=] {
-				FileDialog::GetFolder(
-					Core::App().getFileDialogParent(),
-					tr::lng_exd_plugins_export(tr::now),
-					QString(),
-					[=](QString &&folder) {
-						const auto count = Exd::Plugins::ExportAll(folder);
-						controller->showToast(tr::lng_exd_plugins_exported(
-							tr::now,
-							lt_count,
-							count));
-					});
-			},
-		});
-	});
-	AddAbout(builder, tr::lng_exd_plugins_safe_about());
+	}, tr::lng_exd_port_about());
 }
 
 void PartPluginsLinks(SectionBuilder &builder) {
 	const auto controller = builder.controller();
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_links());
-	builder.card([&] {
+	AddCardSection(builder, tr::lng_exd_links(), [&] {
 		AddLink(
 			builder,
 			u"plugins_docs"_q,
@@ -3935,6 +2012,141 @@ void PartPluginsLinks(SectionBuilder &builder) {
 	builder.addSkip();
 }
 
+void BuildPlugins(SectionBuilder &builder) {
+	const auto controller = builder.controller();
+	AddCategorySearch(builder, { ExdPluginsId(), ExdPluginsEngineId() }, [&] {
+		auto total = 0;
+		auto enabled = 0;
+		if (Exd::Plugins::Started()) {
+			const auto list = Exd::Plugins::Call(u"list"_q).toArray();
+			total = int(list.size());
+			for (const auto &entry : list) {
+				if (entry.toObject().value(u"enabled"_q).toBool()
+					&& !Exd::Bool(u"plugins_safe_mode"_q)) {
+					++enabled;
+				}
+			}
+		}
+		const auto hookStats = Exd::Plugins::HookStatsSnapshot();
+		AddCardSection(
+			builder,
+			// TODO(settings-integrator): lng_molten_plugins_overview
+			Localized(
+				u"Plugins Overview"_q,
+				u"\u041E\u0431\u0437\u043E\u0440 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432"_q),
+			[&] {
+				builder.addButton({
+					.id = u"exd/plugins_summary_count"_q,
+					// TODO(settings-integrator): lng_molten_plugins_active_count
+					.title = Localized(
+						u"Active plugins"_q,
+						u"\u0410\u043A\u0442\u0438\u0432\u043D\u044B\u0435 \u043F\u043B\u0430\u0433\u0438\u043D\u044B"_q),
+					.icon = M3Icon(&st::exdIconPlugins, kM3Green),
+					.label = rpl::single(QString(u"%1 / %2"_q)
+						.arg(enabled)
+						.arg(total)),
+				});
+				builder.addButton({
+					.id = u"exd/plugins_runtime_status"_q,
+					.title = tr::lng_exd_plugins_engine(),
+					.icon = M3Icon(&st::menuIconPowerUsage, kM3Orange),
+					.label = rpl::single(Exd::Plugins::Started()
+						? tr::lng_exd_plugins_runtime_running(tr::now)
+						: tr::lng_exd_plugins_runtime_stopped(tr::now)),
+				});
+				builder.addButton({
+					.id = u"exd/plugins_moltenhook_status"_q,
+					// TODO(settings-integrator): lng_molten_hook_status
+					.title = Localized(
+						u"MoltenHook status"_q,
+						u"\u0421\u0442\u0430\u0442\u0443\u0441 MoltenHook"_q),
+					.icon = M3Icon(&st::menuIconFactcheck, kM3Cyan),
+					.label = rpl::single(LocalizedNow(
+						QString(u"%1 active, %2 tripped"_q)
+							.arg(hookStats.activeHooks)
+							.arg(hookStats.trippedHooks),
+						QString(u"%1 \u0430\u043A\u0442., %2 \u0441\u0431\u0440\u043E\u0441."_q)
+							.arg(hookStats.activeHooks)
+							.arg(hookStats.trippedHooks))),
+					.onClick = [=] {
+						if (controller) {
+							Exd::Plugins::ShowMoltenHookBox(controller);
+						}
+					},
+					.keywords = { u"moltenhook"_q, u"hook"_q, u"android"_q },
+				});
+			});
+		AddCardSection(
+			builder,
+			tr::lng_exd_plugins_security(),
+			[&] {
+				AddIconToggle(
+					builder,
+					u"plugins_safe_mode"_q,
+					tr::lng_exd_plugins_safe(),
+					st::menuIconExdDisable,
+					{ u"safe"_q, u"plugins"_q },
+					kM3Coral);
+				builder.addButton({
+					.id = u"exd/plugins_summary_guard_level"_q,
+					.title = tr::lng_exd_guard_level_title(),
+					.icon = M3Icon(&st::menuIconLock, kM3Green),
+					.label = Config().intChanges(
+						u"plugins_guard_level"_q
+					) | rpl::map([](int level) {
+						return (level == 2)
+							? tr::lng_exd_guard_level_optimal(tr::now)
+							: (level == 1)
+							? tr::lng_exd_guard_level_standard(tr::now)
+							: tr::lng_exd_guard_level_max(tr::now);
+					}),
+					.onClick = [=] {
+						if (controller) {
+							Exd::Plugins::ShowGuardLevelBox(controller);
+						}
+					},
+				});
+				AddIconToggle(
+					builder,
+					u"plugins_developer_mode"_q,
+					tr::lng_exd_plugins_developer(),
+					st::menuIconExperimental,
+					{ u"dev"_q, u"developer"_q },
+					kM3Purple);
+				AddIconToggle(
+					builder,
+					u"plugins_unknown_sources"_q,
+					tr::lng_exd_plugins_unknown(),
+					st::menuIconDownload,
+					{ u"unknown"_q, u"sources"_q },
+					kM3Amber);
+			},
+			tr::lng_exd_plugins_safe_about());
+		builder.addSkip();
+		builder.card([&] {
+			builder.addButton({
+				.id = u"exd/plugins_open_manager"_q,
+				// TODO(settings-integrator): lng_molten_open_plugins_manager
+				.title = Localized(
+					u"Open Plugins Manager"_q,
+					u"\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u043C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432"_q),
+				.icon = M3Icon(&st::exdIconPlugins, kM3RoyalBlue),
+				.onClick = [=] {
+					if (controller) {
+						Exd::Plugins::ShowPluginsWindow(controller);
+					}
+				},
+				.keywords = { u"manager"_q, u"install"_q, u"plugins"_q },
+			});
+			builder.addSectionButton({
+				.title = tr::lng_exd_plugins_engine_title(),
+				.targetSection = ExdPluginsEngineId(),
+				.icon = M3Icon(&st::menuIconSettings, kM3Slate),
+			});
+		});
+	});
+}
+
 void BuildPluginsEngine(SectionBuilder &builder) {
 	PartPluginsEngineMain(builder);
 	PartPluginsSecurity(builder);
@@ -3943,236 +2155,6 @@ void BuildPluginsEngine(SectionBuilder &builder) {
 	PartPluginsPort(builder);
 	PartPluginsLinks(builder);
 }
-
-// AI Chat
-
-void BuildAiChat(SectionBuilder &builder) {
-	const auto controller = builder.controller();
-
-	builder.add([=](const WidgetContext &ctx) {
-		auto header = object_ptr<Ui::VerticalLayout>(ctx.container);
-		const auto raw = header.data();
-		const auto aiTitle = raw->add(
-			object_ptr<Ui::FlatLabel>(
-				raw,
-				tr::lng_exd_ai_chat(),
-				st::exdInstallName),
-			st::exdAiHeaderTitlePadding,
-			style::al_top);
-		{
-			const auto badge = Ui::NewBadge::CreateNewBadge(
-				raw,
-				tr::lng_exd_beta());
-			aiTitle->geometryValue(
-			) | rpl::on_next([=](QRect geometry) {
-				badge->move(
-					geometry.x() + geometry.width() + st::normalFont->spacew,
-					geometry.y()
-						+ (geometry.height() - badge->height()) / 2);
-			}, badge->lifetime());
-		}
-		raw->add(
-			object_ptr<Ui::FlatLabel>(
-				raw,
-				tr::lng_exd_ai_header_about(),
-				st::exdAppIconAuthor),
-			st::exdAiHeaderAboutPadding,
-			style::al_top);
-		return SectionBuilder::WidgetToAdd{ .widget = std::move(header) };
-	});
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_ai_general());
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/ai_open"_q,
-			.title = tr::lng_exd_ai_open(),
-			.icon = M3Icon(&st::exdMenuIconAi, kM3Purple),
-			.onClick = [=] {
-				if (controller) {
-					Exd::ShowAiChat(controller);
-				}
-			},
-			.keywords = { u"ai"_q, u"gemini"_q },
-		});
-		AddToggle(
-			builder,
-			u"ai_chat_main"_q,
-			tr::lng_exd_ai_main_button(),
-			{ u"ai"_q, u"main"_q, u"button"_q });
-		AddChoice(
-			builder,
-			u"ai_chat_llm_provider"_q,
-			tr::lng_exd_ai_service,
-			{
-				&tr::lng_exd_ai_provider_builtin,
-				&tr::lng_exd_port_provider_openai,
-				&tr::lng_exd_port_provider_anthropic,
-				&tr::lng_exd_port_provider_openrouter,
-				&tr::lng_exd_port_provider_groq,
-				&tr::lng_exd_port_provider_deepseek,
-				&tr::lng_exd_port_provider_ollama,
-				&tr::lng_exd_port_provider_lmstudio,
-				&tr::lng_exd_port_provider_custom,
-				&tr::lng_exd_port_provider_gemini,
-			},
-			{ u"ai"_q, u"provider"_q, u"openai"_q, u"ollama"_q },
-			nullptr,
-			&st::exdIconWebsite,
-			nullptr,
-			kM3SkyBlue);
-		const auto aiCustom = [] {
-			return rpl::single(
-				Exd::Int(u"ai_chat_llm_provider"_q)
-			) | rpl::then(
-				Config().intChanges(u"ai_chat_llm_provider"_q)
-			) | rpl::map([](int value) { return value > 0; });
-		};
-		const auto addLlmField = [&](
-				const QString &key,
-				const Phrase *title,
-				const style::icon &icon,
-				const M3Pair &colors,
-				const Phrase *placeholder,
-				bool secret) {
-			builder.addButton({
-				.id = u"exd/"_q + key,
-				.title = (*title)(),
-				.icon = M3Icon(&icon, colors),
-				.label = Config().stringChanges(
-					key
-				) | rpl::map([=](const QString &value) {
-					return value.trimmed().isEmpty()
-						? tr::lng_exd_guard_llm_model_default(tr::now)
-						: secret
-						? tr::lng_exd_premium_gemini_set(tr::now)
-						: value.trimmed();
-				}),
-				.onClick = [=] {
-					if (controller) {
-						ShowStringBox(
-							controller,
-							key,
-							(*title)(),
-							(*placeholder)());
-					}
-				},
-				.shown = aiCustom(),
-			});
-		};
-		addLlmField(
-			u"ai_chat_llm_key"_q,
-			&tr::lng_exd_port_key,
-			st::menuIcon2SV,
-			kM3Amber,
-			&tr::lng_exd_port_key_placeholder,
-			true);
-		addLlmField(
-			u"ai_chat_llm_model"_q,
-			&tr::lng_exd_port_model,
-			st::menuIconCustomize,
-			kM3Cyan,
-			&tr::lng_exd_guard_llm_model_placeholder,
-			false);
-		addLlmField(
-			u"ai_chat_llm_endpoint"_q,
-			&tr::lng_exd_port_endpoint,
-			st::menuIconLink,
-			kM3RoyalBlue,
-			&tr::lng_exd_port_endpoint_placeholder,
-			false);
-		builder.addButton({
-			.id = u"exd/ai_key"_q,
-			.title = tr::lng_exd_ai_key(),
-			.icon = M3Icon(&st::menuIconLock, kM3Green),
-			.label = Config().stringChanges(
-				u"ai_chat_key"_q
-			) | rpl::map([](const QString &key) {
-				return key.trimmed().isEmpty()
-					? tr::lng_exd_ai_key_missing(tr::now)
-					: tr::lng_exd_ai_key_set(tr::now);
-			}),
-			.onClick = [=] {
-				if (controller) {
-					Exd::ShowKeyBox(controller);
-				}
-			},
-			.shown = aiCustom() | rpl::map([](bool custom) { return !custom; }),
-		});
-		AddChoice(
-			builder,
-			u"ai_chat_model"_q,
-			tr::lng_exd_ai_model,
-			{
-				&tr::lng_exd_ai_model_flash,
-				&tr::lng_exd_ai_model_pro,
-				&tr::lng_exd_ai_model_lite,
-			},
-			{},
-			nullptr,
-			nullptr,
-			aiCustom() | rpl::map([](bool custom) { return !custom; }));
-		AddChoice(
-			builder,
-			u"ai_chat_role"_q,
-			tr::lng_exd_ai_role,
-			{
-				&tr::lng_exd_ai_role_assistant,
-				&tr::lng_exd_ai_role_translator,
-				&tr::lng_exd_ai_role_editor,
-				&tr::lng_exd_ai_role_summary,
-			});
-		AddChoice(
-			builder,
-			u"ai_chat_history"_q,
-			tr::lng_exd_ai_history,
-			{
-				&tr::lng_exd_ai_history_none,
-				&tr::lng_exd_ai_history_10,
-				&tr::lng_exd_ai_history_30,
-				&tr::lng_exd_ai_history_all,
-			});
-	});
-	AddAbout(builder, tr::lng_exd_ai_history_about());
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_ai_generation());
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"ai_chat_streaming"_q,
-			tr::lng_exd_ai_streaming(),
-			{},
-			tr::lng_exd_ai_streaming_about());
-	});
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_ai_temperature());
-	builder.card([&] {
-		auto values = std::vector<int>();
-		for (auto i = 0; i <= 20; ++i) {
-			values.push_back(i);
-		}
-		AddSlider(
-			builder,
-			u"ai_chat_temperature"_q,
-			tr::lng_exd_ai_temperature,
-			std::move(values),
-			{ &tr::lng_exd_ai_temperature_min, &tr::lng_exd_ai_temperature_max },
-			[](int value) {
-				return QString::number(value / 10.0, 'f', 1);
-			},
-			false);
-	});
-	AddAbout(builder, rpl::combine(
-		tr::lng_exd_ai_temperature_about(),
-		tr::lng_exd_ai_about()
-	) | rpl::map([](const QString &a, const QString &b) {
-		return a + u"\n\n"_q + b;
-	}));
-}
-
-// Navigation
 
 void BuildNavigation(SectionBuilder &builder) {
 	builder.addSkip();
@@ -4183,941 +2165,15 @@ void BuildNavigation(SectionBuilder &builder) {
 	});
 }
 
-// Other
-
-
-// Main
-
-
-
-void PartMoltenAppearance(SectionBuilder &builder) {
-	const auto controller = builder.controller();
-	if (!controller) {
-		return;
-	}
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_molten_design_section());
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/molten_ui_preset"_q,
-			.title = tr::lng_molten_ui_preset(),
-			.icon = M3Icon(&st::menuIconPalette, kM3Orange),
-			.onClick = [=] { Exd::Md3::ShowUiStylePresetBox(controller); },
-			.keywords = { u"preset"_q, u"style"_q, u"md3"_q, u"glass"_q },
-		});
-		AddReactiveToggle(
-			builder,
-			u"exd/molten_monet_dynamic"_q,
-			u"md3_monet_dynamic"_q,
-			tr::lng_exd_monet_dynamic(),
-			M3Icon(&st::exdIconAppearance, kM3Purple),
-			[](bool) { Exd::Md3::ReapplyMonetTheme(); },
-			{ u"monet"_q, u"material you"_q, u"theme"_q, u"dynamic"_q });
-		builder.addButton({
-			.id = u"exd/molten_monet"_q,
-			.title = tr::lng_molten_search_monet_palette(),
-			.icon = M3Icon(&st::menuIconPalette, kM3RoyalBlue),
-			.onClick = [=] { Exd::Md3::ShowMonetColorBox(controller); },
-			.keywords = { u"monet"_q, u"palette"_q, u"accent"_q, u"amoled"_q },
-		});
-		builder.addButton({
-			.id = u"exd/molten_liquid_glass"_q,
-			.title = tr::lng_molten_liquid_glass(),
-			.icon = M3Icon(&st::menuIconCustomize, kM3Cyan),
-			.onClick = [=] { Exd::Md3::ShowLiquidGlassBox(controller); },
-			.keywords = { u"glass"_q, u"liquid"_q, u"blur"_q, u"bubbles"_q, u"frosted"_q },
-		});
-		builder.addButton({
-			.id = u"exd/md3"_q,
-			.title = tr::lng_exd_md3_title(),
-			.icon = M3Icon(&st::menuIconSettings, kM3Purple),
-			.onClick = [=] { Exd::Md3::ShowSettingsBox(controller); },
-			.keywords = { u"material"_q, u"md3"_q, u"design"_q },
-		});
-	});
-	builder.addSkip();
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/molten_avatar_shapes"_q,
-			.title = tr::lng_molten_avatar_shapes(),
-			.icon = M3Icon(&st::menuIconProfile, kM3SkyBlue),
-			.onClick = [=] { Exd::AvatarShapes::ShowSettingsBox(controller); },
-			.keywords = { u"avatar"_q, u"shapes"_q, u"md3"_q },
-		});
-		builder.addButton({
-			.id = u"exd/molten_icon_packs"_q,
-			.title = tr::lng_molten_icon_packs(),
-			.icon = M3Icon(&st::exdIconAppearance, kM3Green),
-			.onClick = [=] { Exd::Md3::ShowIconPacksBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_custom_icon_packs"_q,
-			.title = tr::lng_molten_custom_icon_packs(),
-			.icon = M3Icon(&st::menuIconDownload, kM3Orange),
-			.onClick = [=] { Exd::IconPacks::ShowIconPacksBox(controller); },
-			.keywords = { u"svg"_q, u"icon"_q, u"packs"_q, u"custom"_q },
-		});
-		builder.addButton({
-			.id = u"exd/molten_custom_font"_q,
-			.title = tr::lng_molten_custom_font(),
-			.icon = M3Icon(&st::menuIconEdit, kM3Amber),
-			.onClick = [=] { Exd::UiTweaks::ShowCustomFontBox(controller); },
-			.keywords = { u"font"_q, u"ttf"_q, u"otf"_q, u"snow"_q },
-		});
-		builder.addButton({
-			.id = u"exd/molten_controls_style"_q,
-			.title = tr::lng_molten_controls_style(),
-			.icon = M3Icon(&st::menuIconCustomize, kM3RoyalBlue),
-			.onClick = [=] { Exd::Md3::ShowControlsStyleBox(controller); },
-		});
-	});
-	builder.addSkip();
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/molten_pillstack"_q,
-			.title = tr::lng_molten_pillstack_setup(),
-			.icon = M3Icon(&st::menuIconReorder, kM3Amber),
-			.onClick = [=] { Exd::PillStack::ShowSettingsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_chip_folders"_q,
-			.title = tr::lng_molten_chip_folders(),
-			.icon = M3Icon(&st::menuIconTagFilter, kM3Cyan),
-			.onClick = [=] { Exd::Md3::ShowChipFoldersBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_fab"_q,
-			.title = tr::lng_molten_fab(),
-			.icon = M3Icon(&st::menuIconEdit, kM3Coral),
-			.onClick = [=] { Exd::Fab::ShowSettingsBox(controller); },
-			.keywords = { u"fab"_q, u"floating"_q, u"speed"_q, u"dial"_q, u"md3"_q },
-		});
-		builder.addButton({
-			.id = u"exd/molten_hide_elements"_q,
-			.title = tr::lng_molten_hide_elements(),
-			.icon = M3Icon(&st::menuIconStealth, kM3Slate),
-			.onClick = [=] { Exd::UiTweaks::ShowHideElementsBox(controller); },
-		});
-		AddReactiveToggle(
-			builder,
-			u"exd/molten_m3_list_items"_q,
-			u"m3_list_items"_q,
-			tr::lng_molten_m3_list_items(),
-			M3Icon(&st::menuIconSelect, kM3Crimson));
-	});
-	builder.addSkip();
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/molten_player_settings"_q,
-			.title = tr::lng_molten_player_settings(),
-			.icon = M3Icon(&st::menuIconSoundOn, kM3Green),
-			.onClick = [=] { Exd::FullPlayer::ShowSettingsBox(controller); },
-		});
-		AddReactiveToggle(
-			builder,
-			u"exd/molten_md3_mini_player"_q,
-			u"md3_mini_player"_q,
-			tr::lng_molten_md3_mini_player(),
-			M3Icon(&st::menuIconSoundOn, kM3Cyan),
-			[](bool) { Exd::Md3::RepaintAll(); });
-		AddReactiveToggle(
-			builder,
-			u"exd/molten_media_carousel"_q,
-			u"md3_media_carousel"_q,
-			tr::lng_molten_media_carousel(),
-			M3Icon(&st::menuIconPhoto, kM3Orange),
-			[](bool) { Exd::Md3::RepaintAll(); });
-		AddReactiveToggle(
-			builder,
-			u"exd/molten_qr_md3"_q,
-			u"qr_md3_card"_q,
-			tr::lng_molten_qr_md3_card(),
-			M3Icon(&st::menuIconPhoto, kM3RoyalBlue),
-			[](bool) { Exd::Md3::RepaintAll(); });
-	});
-	if (controller->highlightControlId().startsWith(u"exd/md3/"_q)) {
-		crl::on_main(controller, [=] {
-			Exd::Md3::ShowSettingsBox(controller);
-		});
-	}
-	AddAbout(builder, tr::lng_exd_md3_about());
-}
-
-void PartMoltenMessages(SectionBuilder &builder) {
-	const auto controller = builder.controller();
-	if (!controller) {
-		return;
-	}
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_molten_chats_section());
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/molten_gestures"_q,
-			.title = tr::lng_molten_gestures_title(),
-			.icon = M3Icon(&st::exdIconChats, kM3Orange),
-			.onClick = [=] { Exd::ChatExtras::ShowSettingsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_menus_buttons"_q,
-			.title = tr::lng_molten_menus_buttons(),
-			.icon = M3Icon(&st::menuIconSettings, kM3SkyBlue),
-			.onClick = [=] { Exd::UiTweaks::ShowMenusButtonsBox(controller); },
-		});
-		builder.addSectionButton({
-			.title = tr::lng_exd_ai_chat(),
-			.targetSection = ExdAiChatId(),
-			.icon = M3Icon(&st::exdMenuIconAi, kM3Purple),
-		});
-		builder.addButton({
-			.id = u"exd/molten_custom_commands"_q,
-			.title = tr::lng_molten_commands_title(),
-			.icon = M3Icon(&st::menuIconExperimental, kM3Cyan),
-			.onClick = [=] { Exd::MoltenCommands::ShowSettingsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_inline_math"_q,
-			.title = tr::lng_molten_inline_math(),
-			.icon = M3Icon(&st::menuIconCustomize, kM3RoyalBlue),
-			.onClick = [=] { Exd::InlineMath::ShowSettingsBox(controller); },
-		});
-	});
-	builder.addSkip();
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/molten_bookmarks"_q,
-			.title = tr::lng_molten_bookmarks(),
-			.icon = M3Icon(&st::menuIconSavedMessages, kM3Amber),
-			.onClick = [=] { Exd::ChatExtras::ShowBookmarksBox(controller); },
-			.keywords = { u"bookmarks"_q, u"saved"_q, u"favorites"_q },
-		});
-		builder.addButton({
-			.id = u"exd/molten_local_names"_q,
-			.title = tr::lng_molten_local_names(),
-			.icon = M3Icon(&st::menuIconEdit, kM3SkyBlue),
-			.onClick = [=] { Exd::ChatExtras::ShowLocalNamesManagerBox(controller); },
-			.keywords = { u"local"_q, u"alias"_q, u"rename"_q, u"names"_q },
-		});
-		builder.addButton({
-			.id = u"exd/molten_regex_filters"_q,
-			.title = tr::lng_molten_regex_filters(),
-			.icon = M3Icon(&st::menuIconTagFilter, kM3Coral),
-			.onClick = [=] { Exd::ChatExtras::ShowRegexFiltersBox(controller); },
-			.keywords = { u"regex"_q, u"filter"_q, u"spam"_q, u"block"_q },
-		});
-	});
-	builder.addSkip();
-	builder.card([&] {
-		AddReactiveToggle(
-			builder,
-			u"exd/molten_url_cleaner"_q,
-			u"strip_tracking_on_open"_q,
-			tr::lng_molten_url_cleaner_toggle(),
-			M3Icon(&st::menuIconLink, kM3Green),
-			nullptr,
-			{ u"url"_q, u"utm"_q, u"tracking"_q, u"link"_q });
-		AddReactiveToggle(
-			builder,
-			u"exd/molten_url_cleaner_paste"_q,
-			u"strip_tracking_on_paste"_q,
-			tr::lng_molten_url_cleaner_paste(),
-			M3Icon(&st::menuIconCopy, kM3Cyan),
-			nullptr,
-			{ u"url"_q, u"paste"_q, u"tracking"_q, u"link"_q });
-	});
-	AddAbout(builder, tr::lng_molten_url_cleaner_about());
-}
-
-void PartMoltenGeneralExtras(SectionBuilder &builder) {
-	const auto controller = builder.controller();
-	if (!controller) {
-		return;
-	}
-	builder.addSkip();
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/molten_nowplaying"_q,
-			.title = tr::lng_molten_nowplaying(),
-			.icon = M3Icon(&st::menuIconSoundOn, kM3Coral),
-			.onClick = [=] { Exd::NowPlaying::ShowSettingsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_profile_styling"_q,
-			.title = tr::lng_molten_profile_styling(),
-			.icon = M3Icon(&st::menuIconProfile, kM3Purple),
-			.onClick = [=] { Exd::MoltenBotSync::ShowProfileStylingBox(controller); },
-		});
-	});
-}
-
-void PartMoltenTools(SectionBuilder &builder) {
-	const auto controller = builder.controller();
-	if (!controller) {
-		return;
-	}
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_molten_tools_main_section());
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/molten_voice_changer"_q,
-			.title = tr::lng_molten_voice_title(),
-			.icon = M3Icon(&st::menuIconSoundOn, kM3Coral),
-			.onClick = [=] { Exd::VoiceChanger::ShowSettingsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_tor"_q,
-			.title = tr::lng_molten_tor(),
-			.icon = M3Icon(&st::menuIconNetwork, kM3Purple),
-			.onClick = [=] { Exd::Tor::ShowSettingsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_device_spoof"_q,
-			.title = tr::lng_molten_device_spoof(),
-			.icon = M3Icon(&st::menuIconDevices, kM3RoyalBlue),
-			.onClick = [=] { Exd::DeviceSpoof::ShowSettingsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_vosk"_q,
-			.title = tr::lng_molten_vosk(),
-			.icon = M3Icon(&st::menuIconSoundOn, kM3Cyan),
-			.onClick = [=] { Exd::Vosk::ShowSettingsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_songrec"_q,
-			.title = tr::lng_molten_songrec_title(),
-			.icon = M3Icon(&st::menuIconSearch, kM3SkyBlue),
-			.onClick = [=] { Exd::SongRec::ShowSettingsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_playlists"_q,
-			.title = tr::lng_molten_player_playlists(),
-			.icon = M3Icon(&st::menuIconReorder, kM3Green),
-			.onClick = [=] { Exd::Playlists::ShowPlaylistsBox(controller); },
-		});
-		builder.addButton({
-			.id = u"exd/molten_ai_catalog"_q,
-			.title = tr::lng_molten_ai_catalog(),
-			.icon = M3Icon(&st::exdMenuIconAi, kM3Purple),
-			.onClick = [=] { Exd::AiExtras::ShowAiCatalogBox(controller); },
-		});
-	});
-}
-
-void PartMoltenOther(SectionBuilder &builder) {
-	const auto controller = builder.controller();
-	if (!controller) {
-		return;
-	}
-	builder.addSkip();
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/molten_backup"_q,
-			.title = tr::lng_molten_backup_migration(),
-			.icon = M3Icon(&st::exdIconOther, kM3RoyalBlue),
-			.onClick = [=] { Exd::MoltenBackup::ShowBackupBox(controller); },
-		});
-		AddToggle(
-			builder,
-			u"crash_auto_sanitize"_q,
-			tr::lng_molten_crash_auto_sanitize());
-	});
-	AddAbout(builder, tr::lng_molten_crash_auto_sanitize_about());
-}
-
-void BuildMessages(SectionBuilder &builder) {
-	AddCategorySearch(builder, { ExdGeneralId() }, [&] {
-		PartMoltenMessages(builder);
-		PartChats0(builder);
-		PartChats2(builder);
-		PartChats3(builder);
-		PartChats4(builder);
-		PartChats5(builder);
-		PartChats7(builder);
-		PartChats8(builder);
-	});
-}
-
-void PartPremium(SectionBuilder &builder);
-
-void BuildAppearance(SectionBuilder &builder) {
-	AddCategorySearch(builder, {
-		ExdAppearanceId(),
-		ExdNavigationId(),
-	}, [&] {
-		PartMoltenAppearance(builder);
-		PartAppearance0(builder);
-		PartAppearance1(builder);
-		PartAppearance2(builder);
-		PartAppearance4(builder);
-		builder.addSkip();
-		builder.card([&] {
-			builder.addSectionButton({
-				.title = tr::lng_exd_nav_title(),
-				.targetSection = ExdNavigationId(),
-				.icon = M3Icon(&st::menuIconReorder, kM3Cyan),
-			});
-		});
-	});
-}
-
-void BuildTranslate(SectionBuilder &builder) {
-	AddCategorySearch(builder, { ExdChatsId() }, [&] {
-		PartGeneral2(builder);
-	});
-}
-
-void BuildPlugins(SectionBuilder &builder) {
-	AddCategorySearch(builder, {
-		ExdPluginsId(),
-		ExdPluginsEngineId(),
-		ExdAiChatId(),
-	}, [] {
-	});
-}
-
-void PartAyuInner(SectionBuilder &builder);
-
-void PartAyu(SectionBuilder &builder) {
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_molten_ghost_history_section());
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"ayu_features"_q,
-			tr::lng_exd_ayu_features(),
-			{ u"ghost"_q, u"deleted"_q, u"history"_q, u"privacy"_q },
-			tr::lng_exd_ayu_features_about(),
-			true,
-			&st::menuIconStealth,
-			kM3Purple);
-		builder.scope(
-			[&] { PartAyuInner(builder); },
-			Exd::Config::Instance().boolChanges(u"ayu_features"_q));
-	});
-	AddAbout(builder, rpl::combine(
-		tr::lng_exd_ayu_ghost_about(),
-		tr::lng_exd_ayu_about()
-	) | rpl::map([](const QString &a, const QString &b) {
-		return a + u"\n\n"_q + b;
-	}));
-}
-
-void PartAyuInner(SectionBuilder &builder) {
-	{
-		AddSwitchGroup(
-			builder,
-			u"ghost_mode"_q,
-			tr::lng_exd_ayu_ghost_mode,
-			{
-				{ u"ghost_read"_q, &tr::lng_exd_ayu_ghost_read },
-				{ u"ghost_stories"_q, &tr::lng_exd_ayu_ghost_stories },
-				{ u"ghost_online"_q, &tr::lng_exd_ayu_ghost_online },
-				{ u"ghost_typing"_q, &tr::lng_exd_ayu_ghost_typing },
-				{ u"ghost_offline"_q, &tr::lng_exd_ayu_ghost_offline },
-			});
-		AddToggle(
-			builder,
-			u"ayu_edit_history"_q,
-			tr::lng_exd_ayu_edit_history(),
-			{ u"edit"_q, u"history"_q });
-		AddToggle(
-			builder,
-			u"ayu_save_bots"_q,
-			tr::lng_exd_ayu_save_bots());
-		AddToggle(
-			builder,
-			u"ayu_bypass_protection"_q,
-			tr::lng_exd_ayu_bypass_protection(),
-			{ u"protected"_q, u"copy"_q, u"screenshot"_q });
-		AddToggle(
-			builder,
-			u"exd_save_ttl"_q,
-			tr::lng_exd_save_ttl(),
-			{ u"ttl"_q, u"view once"_q, u"self-destruct"_q },
-			tr::lng_exd_save_ttl_about());
-		AddToggle(
-			builder,
-			u"translucent_deleted"_q,
-			tr::lng_exd_translucent_deleted());
-		AddPreview(
-			builder,
-			u"deleted_mark"_q,
-			st::exdPreviewBubble + st::exdPreviewSkip * 2,
-			[](QPainter &p, QRect frame, int mark) {
-				const auto skip = st::exdPreviewSkip;
-				const auto &font = st::msgDateFont;
-				const auto padding = style::ConvertScale(12);
-				const auto gap = style::ConvertScale(4);
-				const auto time = QLocale().toString(
-					QTime(12, 30),
-					QLocale::ShortFormat);
-				const auto label = tr::lng_exd_message_deleted(tr::now);
-				const auto &icon = (mark == 3)
-					? st::exdDeletedCrossIconEmoji.icon
-					: (mark == 4)
-					? st::exdDeletedEyeIconEmoji.icon
-					: st::exdDeletedIconEmoji.icon;
-				const auto markWidth = (mark == 1)
-					? (font->width(label) + font->spacew)
-					: (mark >= 2)
-					? (icon.width() + gap)
-					: 0;
-				const auto meta = markWidth + font->width(time);
-				const auto bars = int(frame.width() * 0.3);
-				const auto width = std::min(
-					frame.width() - skip * 2,
-					padding + bars + style::ConvertScale(16) + meta + padding);
-				const auto bubble = QRectF(
-					frame.x() + skip,
-					frame.y() + skip,
-					width,
-					st::exdPreviewBubble);
-				p.setPen(Qt::NoPen);
-				p.setBrush(st::msgInBg);
-				p.drawRoundedRect(
-					bubble,
-					st::bubbleRadiusLarge,
-					st::bubbleRadiusLarge);
-				const auto vertical = style::ConvertScale(8);
-				PaintTextBars(
-					p,
-					QRectF(
-						bubble.x() + padding,
-						bubble.y() + vertical,
-						bars,
-						bubble.height() - vertical * 2),
-					st::msgInDateFg,
-					1);
-				auto right = int(bubble.right()) - padding;
-				const auto baseline = int(bubble.bottom()) - vertical;
-				p.setFont(font);
-				p.setPen(st::msgInDateFg);
-				right -= font->width(time);
-				p.drawText(right, baseline, time);
-				if (mark == 1) {
-					right -= markWidth;
-					p.drawText(right, baseline, label);
-				} else if (mark >= 2) {
-					right -= markWidth;
-					icon.paint(
-						p,
-						right,
-						baseline - font->ascent + (font->ascent - icon.height()) / 2 + style::ConvertScale(1),
-						frame.width(),
-						st::msgInDateFg->c);
-				}
-			});
-		AddChoice(
-			builder,
-			u"deleted_mark"_q,
-			tr::lng_exd_deleted_mark,
-			{
-				&tr::lng_exd_deleted_mark_none,
-				&tr::lng_exd_deleted_mark_text,
-				&tr::lng_exd_deleted_mark_trash,
-				&tr::lng_exd_deleted_mark_cross,
-				&tr::lng_exd_deleted_mark_eye,
-			},
-			{ u"deleted"_q, u"mark"_q },
-			[](QPainter &p, QRect rect, int mark) {
-				const auto &font = st::msgDateFont;
-				const auto color = st::windowSubTextFg->c;
-				if (mark == 1) {
-					const auto label = tr::lng_exd_message_deleted(tr::now);
-					p.setFont(font);
-					p.setPen(color);
-					p.drawText(
-						rect.x() + rect.width() - font->width(label),
-						rect.y() + (rect.height() + font->ascent - font->descent) / 2,
-						label);
-				} else if (mark >= 2) {
-					const auto &icon = (mark == 3)
-						? st::exdDeletedCrossIconEmoji.icon
-						: (mark == 4)
-						? st::exdDeletedEyeIconEmoji.icon
-						: st::exdDeletedIconEmoji.icon;
-					icon.paint(
-						p,
-						rect.x() + rect.width() - icon.width(),
-						rect.y() + (rect.height() - icon.height()) / 2,
-						rect.width(),
-						color);
-				}
-			});
-		const auto controller = builder.controller();
-		builder.addButton({
-			.id = u"exd/ayu_clear_deleted"_q,
-			.title = tr::lng_exd_ayu_clear_deleted(),
-			.st = &st::settingsAttentionButton,
-			.onClick = [=] {
-				if (!controller) {
-					return;
-				}
-				controller->show(Ui::MakeConfirmBox({
-					.text = tr::lng_exd_ayu_clear_deleted_sure(),
-					.confirmed = [=](Fn<void()> close) {
-						controller->session().data().exdClearAllDeleted();
-						close();
-					},
-					.confirmText = tr::lng_exd_ayu_clear_deleted_button(),
-					.confirmStyle = &st::attentionBoxButton,
-				}));
-			},
-		});
-	}
-}
-
-void PartPremium(SectionBuilder &builder) {
-	const auto controller = builder.controller();
-	const auto settings = &Core::App().settings();
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_premium_title());
-	builder.card([&] {
-		AddToggle(
-			builder,
-			u"local_premium"_q,
-			tr::lng_exd_premium_limits(),
-			{ u"premium"_q },
-			tr::lng_exd_premium_limits_about(),
-			true);
-		AddToggle(
-			builder,
-			u"premium_no_ads"_q,
-			tr::lng_exd_premium_no_ads(),
-			{ u"premium"_q, u"ads"_q });
-		AddToggle(
-			builder,
-			u"local_premium_emoji"_q,
-			tr::lng_exd_premium_emoji(),
-			{ u"premium"_q, u"emoji"_q },
-			tr::lng_exd_premium_emoji_about(),
-			true);
-		AddCoreToggle(
-			builder,
-			u"premium_translate_chats"_q,
-			tr::lng_exd_premium_translate(),
-			[=] { return settings->translateChatEnabled(); },
-			[=](bool v) { settings->setTranslateChatEnabled(v); });
-		AddChoice(
-			builder,
-			u"transcribe_provider"_q,
-			tr::lng_exd_premium_transcribe,
-			{
-				&tr::lng_exd_premium_transcribe_telegram,
-				&tr::lng_exd_premium_transcribe_gemini,
-			},
-			{ u"voice"_q, u"transcribe"_q });
-		builder.addButton({
-			.id = u"exd/premium_gemini_key"_q,
-			.title = tr::lng_exd_premium_gemini_key(),
-			.st = &st::settingsButtonNoIcon,
-			.label = Config().stringChanges(
-				u"ai_chat_key"_q
-			) | rpl::map([](const QString &key) {
-				return key.trimmed().isEmpty()
-					? tr::lng_exd_streamer_hotkey_none(tr::now)
-					: tr::lng_exd_premium_gemini_set(tr::now);
-			}),
-			.onClick = [=] {
-				if (controller) {
-					Exd::ShowKeyBox(controller);
-				}
-			},
-		});
-	});
-	AddAbout(builder, tr::lng_exd_premium_about());
-}
-
-void BuildPrivacy(SectionBuilder &builder) {
-	AddCategorySearch(builder, { ExdPrivacyId() }, [&] {
-		PartMoltenTools(builder);
-		PartAyu(builder);
-	});
-}
-
-void BuildNetwork(SectionBuilder &builder) {
-	AddCategorySearch(builder, { ExdNetworkId() }, [&] {
-		PartGeneral2(builder);
-		PartGeneral3(builder);
-		PartGeneral4(builder);
-		PartGeneral5(builder);
-		PartGeneral1(builder);
-		PartGeneral6(builder);
-		PartGeneral7(builder);
-		PartGeneral0(builder);
-		PartMoltenGeneralExtras(builder);
-	});
-}
-
-void BuildUpdates(SectionBuilder &builder) {
-	AddCategorySearch(builder, { ExdUpdatesId() }, [&] {
-		PartOther2(builder);
-		PartOther3(builder);
-	});
-}
-
-void BuildSupport(SectionBuilder &builder) {
-	AddCategorySearch(builder, { ExdSupportId() }, [&] {
-		PartOther0(builder);
-		PartMain2(builder);
-	});
-}
-
-[[nodiscard]] QString ExdSyncDateText(TimeId date) {
-	return (date > 0)
-		? QLocale().toString(
-			base::unixtime::parse(date),
-			QLocale::ShortFormat)
-		: tr::lng_exd_sync_never(tr::now);
-}
-
-[[nodiscard]] QString ExdSyncError(const QString &error) {
-	return (error == u"NO_BACKUP"_q)
-		? tr::lng_exd_sync_empty(tr::now)
-		: tr::lng_exd_sync_failed(tr::now, lt_error, error);
-}
-
-void ShowPresetSaveBox(
-		not_null<Window::SessionController*> controller,
-		Fn<void()> saved) {
-	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(tr::lng_exd_presets_save());
-		const auto field = box->addRow(object_ptr<Ui::InputField>(
-			box,
-			st::defaultInputField,
-			tr::lng_exd_presets_name()));
-		field->setMaxLength(48);
-		box->setFocusCallback([=] { field->setFocusFast(); });
-		const auto submit = [=] {
-			const auto name = field->getLastText().trimmed();
-			if (name.isEmpty()) {
-				field->showError();
-				return;
-			}
-			Exd::SettingsSync::SavePreset(name);
-			controller->showToast(tr::lng_exd_presets_saved(tr::now));
-			box->closeBox();
-			if (saved) {
-				saved();
-			}
-		};
-		field->submits() | rpl::on_next(submit, field->lifetime());
-		box->addButton(tr::lng_settings_save(), submit);
-		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
-	}));
-}
-
-void ShowPresetsBox(not_null<Window::SessionController*> controller) {
-	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(tr::lng_exd_presets());
-		box->setWidth(st::boxWideWidth);
-		const auto list = box->addRow(
-			object_ptr<Ui::VerticalLayout>(box),
-			style::margins());
-		const auto rebuild = std::make_shared<Fn<void()>>();
-		*rebuild = [=] {
-			while (list->count()) {
-				delete list->widgetAt(0);
-			}
-			const auto presets = Exd::SettingsSync::Presets();
-			if (presets.isEmpty()) {
-				list->add(
-					object_ptr<Ui::FlatLabel>(
-						list,
-						tr::lng_exd_presets_empty(),
-						st::boxLabel),
-					st::boxRowPadding);
-			}
-			for (const auto &name : presets) {
-				const auto button = list->add(object_ptr<Ui::SettingsButton>(
-					list,
-					rpl::single(name),
-					st::settingsButtonNoIcon));
-				button->setClickedCallback([=] {
-					controller->show(Box([=](not_null<Ui::GenericBox*> inner) {
-						inner->setTitle(rpl::single(name));
-						inner->addRow(
-							object_ptr<Ui::FlatLabel>(
-								inner,
-								tr::lng_exd_presets_apply_about(),
-								st::boxLabel),
-							st::boxRowPadding);
-						inner->addButton(tr::lng_exd_presets_apply(), [=] {
-							if (Exd::SettingsSync::ApplyPreset(name)) {
-								controller->showToast(
-									tr::lng_exd_presets_applied(
-										tr::now,
-										lt_name,
-										name));
-							}
-							inner->closeBox();
-						});
-						inner->addLeftButton(tr::lng_exd_presets_delete(), [=] {
-							Exd::SettingsSync::DeletePreset(name);
-							inner->closeBox();
-							(*rebuild)();
-						});
-						inner->addButton(tr::lng_cancel(), [=] {
-							inner->closeBox();
-						});
-					}));
-				});
-			}
-			list->resizeToWidth(list->width());
-		};
-		(*rebuild)();
-		box->addLeftButton(tr::lng_exd_presets_save(), [=] {
-			ShowPresetSaveBox(controller, [=] { (*rebuild)(); });
-		});
-		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
-	}));
-}
-
-void PartOtherSync(SectionBuilder &builder) {
-	[[maybe_unused]] const auto controller = builder.controller();
-	if (!controller) {
-		return;
-	}
-	const auto session = &controller->session();
-	const auto local = std::make_shared<rpl::variable<QString>>(
-		ExdSyncDateText(Exd::SettingsSync::LocalDate()));
-	const auto cloud = std::make_shared<rpl::variable<QString>>(
-		tr::lng_exd_sync_checking(tr::now));
-	const auto refresh = [=] {
-		*local = ExdSyncDateText(Exd::SettingsSync::LocalDate());
-		Exd::SettingsSync::FetchCloudDate(session, [=](
-				TimeId date,
-				QString error) {
-			*cloud = error.isEmpty()
-				? ExdSyncDateText(date)
-				: tr::lng_exd_sync_unavailable(tr::now);
-		});
-	};
-	refresh();
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_sync_title());
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/sync_local"_q,
-			.title = tr::lng_exd_sync_local(),
-			.st = &st::settingsButtonNoIcon,
-			.label = local->value(),
-		});
-		builder.addButton({
-			.id = u"exd/sync_cloud"_q,
-			.title = tr::lng_exd_sync_cloud(),
-			.st = &st::settingsButtonNoIcon,
-			.label = cloud->value(),
-			.onClick = refresh,
-		});
-	});
-	builder.addSkip();
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/sync_upload"_q,
-			.title = tr::lng_exd_sync_upload(),
-			.icon = M3Icon(&st::exdIconExport, kM3Green),
-			.onClick = [=] {
-				Exd::SettingsSync::Upload(session, [=](QString error) {
-					controller->showToast(error.isEmpty()
-						? tr::lng_exd_sync_uploaded(tr::now)
-						: ExdSyncError(error));
-					refresh();
-				});
-			},
-			.keywords = { u"sync"_q, u"cloud"_q, u"backup"_q },
-		});
-		builder.addButton({
-			.id = u"exd/sync_restore"_q,
-			.title = tr::lng_exd_sync_restore(),
-			.icon = M3Icon(&st::exdIconImport, kM3SkyBlue),
-			.onClick = [=] {
-				controller->show(Ui::MakeConfirmBox({
-					.text = tr::lng_exd_sync_restore_sure(),
-					.confirmed = [=](Fn<void()> close) {
-						close();
-						Exd::SettingsSync::Restore(session, [=](
-								QString error) {
-							controller->showToast(error.isEmpty()
-								? tr::lng_exd_sync_restored(tr::now)
-								: ExdSyncError(error));
-							refresh();
-						});
-					},
-					.confirmText = tr::lng_exd_sync_restore(),
-				}));
-			},
-			.keywords = { u"sync"_q, u"cloud"_q, u"restore"_q },
-		});
-		builder.addButton({
-			.id = u"exd/sync_clear"_q,
-			.title = tr::lng_exd_sync_clear(),
-			.icon = M3Icon(&st::exdIconReset, kM3Coral),
-			.onClick = [=] {
-				controller->show(Ui::MakeConfirmBox({
-					.text = tr::lng_exd_sync_clear_sure(),
-					.confirmed = [=](Fn<void()> close) {
-						close();
-						Exd::SettingsSync::Clear(session, [=](
-								QString error) {
-							controller->showToast(error.isEmpty()
-								? tr::lng_exd_sync_cleared(tr::now)
-								: ExdSyncError(error));
-							refresh();
-						});
-					},
-					.confirmText = tr::lng_exd_sync_clear(),
-					.confirmStyle = &st::attentionBoxButton,
-				}));
-			},
-			.keywords = { u"sync"_q, u"cloud"_q },
-		});
-	});
-	AddAbout(builder, tr::lng_exd_sync_about());
-
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::lng_exd_presets());
-	builder.card([&] {
-		builder.addButton({
-			.id = u"exd/presets"_q,
-			.title = tr::lng_exd_presets(),
-			.icon = M3Icon(&st::exdIconAppearance, kM3Purple),
-			.onClick = [=] { ShowPresetsBox(controller); },
-			.keywords = { u"preset"_q, u"profile"_q },
-		});
-		builder.addButton({
-			.id = u"exd/presets_save"_q,
-			.title = tr::lng_exd_presets_save(),
-			.icon = M3Icon(&st::exdIconExport, kM3Amber),
-			.onClick = [=] { ShowPresetSaveBox(controller, nullptr); },
-			.keywords = { u"preset"_q },
-		});
-	});
-	AddAbout(builder, tr::lng_exd_presets_about());
-}
-
-void BuildOther(SectionBuilder &builder) {
-	if (!builder.controller()) {
-		return;
-	}
-	PartOther2(builder);
-	PartPremium(builder);
-	PartMoltenOther(builder);
-	PartOtherSync(builder);
-	PartOther3(builder);
-	PartOtherClient(builder);
-}
-
 void BuildMain(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 	AddHeader(builder);
+	AddInlineOtaCard(builder);
 	AddCategorySearch(builder, AllCategorySections(), [&] {
-		builder.addSkip();
-		builder.addSubsectionTitle(tr::lng_molten_categories_section());
-		builder.card([&] {
+		AddCardSection(builder, tr::lng_molten_categories_section(), [&] {
 			builder.addSectionButton({
 				.title = tr::lng_exd_general(),
-				.targetSection = ExdNetworkId(),
+				.targetSection = ExdGeneralId(),
 				.icon = M3Icon(&st::exdIconGeneral, kM3SkyBlue),
 			});
 			builder.addSectionButton({
@@ -5127,8 +2183,21 @@ void BuildMain(SectionBuilder &builder) {
 			});
 			builder.addSectionButton({
 				.title = tr::lng_exd_chats(),
-				.targetSection = ExdGeneralId(),
+				.targetSection = ExdChatsId(),
 				.icon = M3Icon(&st::exdIconChats, kM3Amber),
+			});
+			builder.addSectionButton({
+				.title = tr::lng_exd_cat_privacy(),
+				.targetSection = ExdPrivacyId(),
+				.icon = M3Icon(&st::menuIconLock, kM3Coral),
+			});
+			builder.addSectionButton({
+				// TODO(settings-integrator): lng_molten_ai_hub
+				.title = Localized(
+					u"AI & Translate"_q,
+					u"\u0418\u0418 \u0438 \u043F\u0435\u0440\u0435\u0432\u043E\u0434"_q),
+				.targetSection = ExdAiHubId(),
+				.icon = M3Icon(&st::exdMenuIconAi, kM3Cyan),
 			});
 			builder.addSectionButton({
 				.title = tr::lng_exd_cat_plugins(),
@@ -5136,25 +2205,19 @@ void BuildMain(SectionBuilder &builder) {
 				.icon = M3Icon(&st::exdIconPlugins, kM3Green),
 			});
 			builder.addSectionButton({
-				.title = tr::lng_molten_tools_main_section(),
-				.targetSection = ExdPrivacyId(),
-				.icon = M3Icon(&st::menuIconSettings, kM3Cyan),
-			});
-			builder.addSectionButton({
 				.title = tr::lng_exd_other(),
 				.targetSection = ExdOtherId(),
 				.icon = M3Icon(&st::exdIconOther, kM3RoyalBlue),
 			});
 		});
-		builder.addSkip();
-		builder.addSubsectionTitle(tr::lng_molten_links_updates_section());
-		builder.card([&] {
+		AddCardSection(builder, tr::lng_molten_links_updates_section(), [&] {
 			if (controller) {
 				builder.addButton({
 					.id = u"exd/main_whats_new"_q,
-					.title = tr::lng_molten_whats_new_search(),
-					.icon = M3Icon(&st::menuIconSearch, kM3Amber),
-					.onClick = [=] { Exd::UiTweaks::ShowSettingsSearchBox(controller); },
+					.title = tr::lng_exd_changelog_title(),
+					.icon = M3Icon(&st::menuIconInfo, kM3Amber),
+					.onClick = [=] { Exd::Changelog::Show(controller); },
+					.keywords = { u"changelog"_q, u"whats new"_q, u"release"_q },
 				});
 			}
 			builder.addSectionButton({
@@ -5185,6 +2248,70 @@ void BuildMain(SectionBuilder &builder) {
 				.icon = M3Icon(&st::menuIconLike, kM3Coral),
 			});
 		});
+		AddCardSection(
+			builder,
+			// TODO(settings-integrator): lng_molten_credits
+			Localized(
+				u"Credits"_q,
+				u"\u0411\u043B\u0430\u0433\u043E\u0434\u0430\u0440\u043D\u043E\u0441\u0442\u0438"_q),
+			[&] {
+				AddLink(
+					builder,
+					u"credit_exteraless"_q,
+					rpl::single(u"@exteraless"_q),
+					u"Telegram"_q,
+					u"https://t.me/exteraless"_q,
+					M3Icon(&st::exdIconChannel, kM3SkyBlue));
+				AddLink(
+					builder,
+					u"credit_nagramx"_q,
+					rpl::single(u"@NagramX"_q),
+					u"Telegram"_q,
+					u"https://t.me/NagramX"_q,
+					M3Icon(&st::exdIconChannel, kM3Purple));
+				AddLink(
+					builder,
+					u"credit_moltenst4r"_q,
+					rpl::single(u"@moltenst4r"_q),
+					u"Developer"_q,
+					u"https://t.me/moltenst4r"_q,
+					M3Icon(&st::exdIconDeveloper, kM3Coral));
+			});
+	});
+}
+
+void BuildGeneralPage(SectionBuilder &builder) {
+	AddCategorySearch(builder, { ExdGeneralId(), ExdNetworkId(), ExdUpdatesId() }, [&] {
+		FillGeneralPage(builder);
+	});
+}
+void BuildAppearancePage(SectionBuilder &builder) {
+	AddCategorySearch(builder, {
+		ExdAppearanceId(), ExdGlassId(), ExdFontsId(), ExdQrId(),
+		ExdAvatarShapesId(), ExdChipFoldersId(), ExdFabId(),
+		ExdPillStackId(), ExdWeatherId(), ExdPlayerId(),
+		ExdNavigationId(), ExdHideElementsId(),
+	}, [&] { FillAppearancePage(builder); });
+}
+void BuildChatsPage(SectionBuilder &builder) {
+	AddCategorySearch(builder, {
+		ExdChatsId(), ExdMenusButtonsId(), ExdMediaCameraId(),
+		ExdFeedId(), ExdVoiceChangerId(), ExdInlineMathId(),
+	}, [&] { FillChatsPage(builder); });
+}
+void BuildPrivacyPage(SectionBuilder &builder) {
+	AddCategorySearch(builder, {
+		ExdPrivacyId(), ExdTorId(), ExdDeviceSpoofId(),
+	}, [&] { FillPrivacyPage(builder); });
+}
+void BuildAiHubPage(SectionBuilder &builder) {
+	AddCategorySearch(builder, {
+		ExdAiHubId(), ExdAiChatId(), ExdTranslateId(),
+	}, [&] { FillAiHubPage(builder); });
+}
+void BuildOtherPage(SectionBuilder &builder) {
+	AddCategorySearch(builder, { ExdOtherId(), ExdCloudId() }, [&] {
+		FillOtherPage(builder);
 	});
 }
 
@@ -5196,7 +2323,6 @@ public:
 		not_null<Window::SessionController*> controller);
 
 	[[nodiscard]] rpl::producer<QString> title() override;
-
 };
 
 using ExdMain = ExdSection<0>;
@@ -5212,97 +2338,62 @@ using ExdPrivacy = ExdSection<9>;
 using ExdNetwork = ExdSection<10>;
 using ExdUpdates = ExdSection<11>;
 using ExdSupport = ExdSection<12>;
+using ExdAiHub = ExdSection<13>;
+using ExdGlass = ExdSection<14>;
+using ExdFonts = ExdSection<15>;
+using ExdQr = ExdSection<16>;
+using ExdAvatarShapes = ExdSection<17>;
+using ExdChipFolders = ExdSection<18>;
+using ExdFab = ExdSection<19>;
+using ExdPillStack = ExdSection<20>;
+using ExdWeather = ExdSection<21>;
+using ExdPlayer = ExdSection<22>;
+using ExdMenusButtons = ExdSection<23>;
+using ExdHideElements = ExdSection<24>;
+using ExdFeed = ExdSection<25>;
+using ExdVoiceChanger = ExdSection<26>;
+using ExdMediaCamera = ExdSection<27>;
+using ExdInlineMath = ExdSection<28>;
+using ExdTor = ExdSection<29>;
+using ExdDeviceSpoof = ExdSection<30>;
+using ExdCloud = ExdSection<31>;
+using ExdTranslate = ExdSection<32>;
+using ExdProfileStyling = ExdSection<33>;
 
-const auto kMainMeta = BuildHelper({
-	.id = ExdMain::Id(),
-	.parentId = MainId(),
-	.title = &tr::lng_exd_title,
-	.icon = &st::exdIconLogo,
-}, BuildMain);
-
-const auto kGeneralMeta = BuildHelper({
-	.id = ExdGeneral::Id(),
-	.parentId = ExdMain::Id(),
-	.title = &tr::lng_exd_chats,
-	.icon = &st::exdIconChats,
-}, BuildMessages);
-
-const auto kAppearanceMeta = BuildHelper({
-	.id = ExdAppearance::Id(),
-	.parentId = ExdMain::Id(),
-	.title = &tr::lng_exd_appearance,
-	.icon = &st::exdIconAppearance,
-}, BuildAppearance);
-
-const auto kChatsMeta = BuildHelper({
-	.id = ExdChats::Id(),
-	.parentId = ExdMain::Id(),
-	.title = &tr::lng_exd_cat_translate,
-	.icon = &st::exdIconTranslate,
-}, BuildTranslate);
-
-const auto kPluginsMeta = BuildHelper({
-	.id = ExdPlugins::Id(),
-	.parentId = ExdMain::Id(),
-	.title = &tr::lng_exd_cat_plugins,
-	.icon = &st::exdIconPlugins,
-}, BuildPlugins);
-
-const auto kOtherMeta = BuildHelper({
-	.id = ExdOther::Id(),
-	.parentId = ExdMain::Id(),
-	.title = &tr::lng_exd_other,
-	.icon = &st::exdIconOther,
-}, BuildOther);
-
-const auto kPluginsEngineMeta = BuildHelper({
-	.id = ExdPluginsEngine::Id(),
-	.parentId = ExdPlugins::Id(),
-	.title = &tr::lng_exd_plugins_engine_title,
-	.icon = &st::menuIconSettings,
-}, BuildPluginsEngine);
-
-const auto kNavigationMeta = BuildHelper({
-	.id = ExdNavigation::Id(),
-	.parentId = ExdAppearance::Id(),
-	.title = &tr::lng_exd_nav_title,
-	.icon = &st::menuIconReorder,
-}, BuildNavigation);
-
-const auto kAiChatMeta = BuildHelper({
-	.id = ExdAiChat::Id(),
-	.parentId = ExdMain::Id(),
-	.title = &tr::lng_exd_ai_chat,
-	.icon = &st::exdMenuIconAi,
-}, BuildAiChat);
-
-const auto kPrivacyMeta = BuildHelper({
-	.id = ExdPrivacy::Id(),
-	.parentId = ExdMain::Id(),
-	.title = &tr::lng_molten_tools_main_section,
-	.icon = &st::menuIconSettings,
-}, BuildPrivacy);
-
-const auto kNetworkMeta = BuildHelper({
-	.id = ExdNetwork::Id(),
-	.parentId = ExdMain::Id(),
-	.title = &tr::lng_exd_general,
-	.icon = &st::exdIconGeneral,
-}, BuildNetwork);
-
-const auto kUpdatesMeta = BuildHelper({
-	.id = ExdUpdates::Id(),
-	.parentId = ExdMain::Id(),
-	.title = &tr::lng_exd_cat_updates,
-	.icon = &st::menuIconRestore,
-}, BuildUpdates);
-
-const auto kSupportMeta = BuildHelper({
-	.id = ExdSupport::Id(),
-	.parentId = ExdMain::Id(),
-	.title = &tr::lng_exd_cat_support,
-	.icon = &st::menuIconLike,
-}, BuildSupport);
+const auto kMainMeta = BuildHelper({ ExdMain::Id(), MainId(), &tr::lng_exd_title, &st::exdIconLogo }, BuildMain);
+const auto kGeneralMeta = BuildHelper({ ExdGeneral::Id(), ExdMain::Id(), &tr::lng_exd_general, &st::exdIconGeneral }, BuildGeneralPage);
+const auto kAppearanceMeta = BuildHelper({ ExdAppearance::Id(), ExdMain::Id(), &tr::lng_exd_appearance, &st::exdIconAppearance }, BuildAppearancePage);
+const auto kChatsMeta = BuildHelper({ ExdChats::Id(), ExdMain::Id(), &tr::lng_exd_chats, &st::exdIconChats }, BuildChatsPage);
+const auto kPluginsMeta = BuildHelper({ ExdPlugins::Id(), ExdMain::Id(), &tr::lng_exd_cat_plugins, &st::exdIconPlugins }, BuildPlugins);
+const auto kOtherMeta = BuildHelper({ ExdOther::Id(), ExdMain::Id(), &tr::lng_exd_other, &st::exdIconOther }, BuildOtherPage);
+const auto kPluginsEngineMeta = BuildHelper({ ExdPluginsEngine::Id(), ExdPlugins::Id(), &tr::lng_exd_plugins_engine_title, &st::menuIconSettings }, BuildPluginsEngine);
+const auto kNavigationMeta = BuildHelper({ ExdNavigation::Id(), ExdAppearance::Id(), &tr::lng_exd_nav_title, &st::menuIconReorder }, BuildNavigation);
+const auto kAiHubMeta = BuildHelper({ ExdAiHub::Id(), ExdMain::Id(), &tr::lng_exd_ai_chat, &st::exdMenuIconAi }, BuildAiHubPage);
+const auto kAiChatMeta = BuildHelper({ ExdAiChat::Id(), ExdAiHub::Id(), &tr::lng_exd_ai_chat, &st::exdMenuIconAi }, FillAiChatPage);
+const auto kPrivacyMeta = BuildHelper({ ExdPrivacy::Id(), ExdMain::Id(), &tr::lng_exd_cat_privacy, &st::menuIconLock }, BuildPrivacyPage);
+const auto kNetworkMeta = BuildHelper({ ExdNetwork::Id(), ExdGeneral::Id(), &tr::lng_exd_cat_network, &st::menuIconNetwork }, FillNetworkPage);
+const auto kUpdatesMeta = BuildHelper({ ExdUpdates::Id(), ExdGeneral::Id(), &tr::lng_exd_cat_updates, &st::menuIconRestore }, FillUpdatesPage);
+const auto kSupportMeta = BuildHelper({ ExdSupport::Id(), ExdMain::Id(), &tr::lng_exd_cat_support, &st::menuIconLike }, FillSupportPage);
+const auto kGlassMeta = BuildHelper({ ExdGlass::Id(), ExdAppearance::Id(), &tr::lng_molten_liquid_glass, &st::menuIconCustomize }, FillGlassPage);
+const auto kFontsMeta = BuildHelper({ ExdFonts::Id(), ExdAppearance::Id(), &tr::lng_molten_custom_font, &st::menuIconEdit }, FillFontsPage);
+const auto kQrMeta = BuildHelper({ ExdQr::Id(), ExdAppearance::Id(), &tr::lng_molten_qr_custom, &st::menuIconPhoto }, FillQrPage);
+const auto kAvatarShapesMeta = BuildHelper({ ExdAvatarShapes::Id(), ExdAppearance::Id(), &tr::lng_molten_avatar_shapes, &st::menuIconProfile }, FillAvatarShapesPage);
+const auto kChipFoldersMeta = BuildHelper({ ExdChipFolders::Id(), ExdAppearance::Id(), &tr::lng_molten_chip_folders, &st::menuIconTagFilter }, FillChipFoldersPage);
+const auto kFabMeta = BuildHelper({ ExdFab::Id(), ExdAppearance::Id(), &tr::lng_molten_fab, &st::menuIconEdit }, FillFabPage);
+const auto kPillStackMeta = BuildHelper({ ExdPillStack::Id(), ExdAppearance::Id(), &tr::lng_molten_pillstack_setup, &st::menuIconReorder }, FillPillStackPage);
+const auto kWeatherMeta = BuildHelper({ ExdWeather::Id(), ExdPillStack::Id(), &tr::lng_molten_pillstack_setup, &st::menuIconReorder }, FillWeatherPage);
+const auto kPlayerMeta = BuildHelper({ ExdPlayer::Id(), ExdAppearance::Id(), &tr::lng_molten_player_settings, &st::menuIconSoundOn }, FillPlayerPage);
+const auto kMenusButtonsMeta = BuildHelper({ ExdMenusButtons::Id(), ExdChats::Id(), &tr::lng_molten_menus_buttons, &st::menuIconSettings }, FillMenusButtonsPage);
+const auto kHideElementsMeta = BuildHelper({ ExdHideElements::Id(), ExdAppearance::Id(), &tr::lng_molten_hide_elements, &st::menuIconStealth }, FillHideElementsPage);
+const auto kFeedMeta = BuildHelper({ ExdFeed::Id(), ExdChats::Id(), &tr::lng_molten_feed_settings, &st::menuIconChannel }, FillFeedPage);
+const auto kVoiceChangerMeta = BuildHelper({ ExdVoiceChanger::Id(), ExdChats::Id(), &tr::lng_molten_voice_title, &st::menuIconSoundOn }, FillVoiceChangerPage);
+const auto kMediaCameraMeta = BuildHelper({ ExdMediaCamera::Id(), ExdChats::Id(), &tr::lng_exd_photos_videos, &st::menuIconPhoto }, FillMediaCameraPage);
+const auto kInlineMathMeta = BuildHelper({ ExdInlineMath::Id(), ExdChats::Id(), &tr::lng_molten_inline_math, &st::menuIconCustomize }, FillInlineMathPage);
+const auto kTorMeta = BuildHelper({ ExdTor::Id(), ExdPrivacy::Id(), &tr::lng_molten_tor, &st::menuIconNetwork }, FillTorPage);
+const auto kDeviceSpoofMeta = BuildHelper({ ExdDeviceSpoof::Id(), ExdPrivacy::Id(), &tr::lng_molten_device_spoof, &st::menuIconDevices }, FillDeviceSpoofPage);
+const auto kCloudMeta = BuildHelper({ ExdCloud::Id(), ExdOther::Id(), &tr::lng_exd_sync_title, &st::menuIconRestore }, FillCloudPage);
+const auto kTranslateMeta = BuildHelper({ ExdTranslate::Id(), ExdAiHub::Id(), &tr::lng_exd_cat_translate, &st::exdIconTranslate }, FillTranslatePage);
+const auto kProfileStylingMeta = BuildHelper({ ExdProfileStyling::Id(), ExdGeneral::Id(), &tr::lng_molten_profile_styling, &st::menuIconProfile }, FillProfileStylingPage);
 
 [[nodiscard]] const BuildHelper &Meta(int index) {
 	switch (index) {
@@ -5319,6 +2410,27 @@ const auto kSupportMeta = BuildHelper({
 	case 10: return kNetworkMeta;
 	case 11: return kUpdatesMeta;
 	case 12: return kSupportMeta;
+	case 13: return kAiHubMeta;
+	case 14: return kGlassMeta;
+	case 15: return kFontsMeta;
+	case 16: return kQrMeta;
+	case 17: return kAvatarShapesMeta;
+	case 18: return kChipFoldersMeta;
+	case 19: return kFabMeta;
+	case 20: return kPillStackMeta;
+	case 21: return kWeatherMeta;
+	case 22: return kPlayerMeta;
+	case 23: return kMenusButtonsMeta;
+	case 24: return kHideElementsMeta;
+	case 25: return kFeedMeta;
+	case 26: return kVoiceChangerMeta;
+	case 27: return kMediaCameraMeta;
+	case 28: return kInlineMathMeta;
+	case 29: return kTorMeta;
+	case 30: return kDeviceSpoofMeta;
+	case 31: return kCloudMeta;
+	case 32: return kTranslateMeta;
+	case 33: return kProfileStylingMeta;
 	}
 	Unexpected("Index in Exd Meta.");
 }
@@ -5326,9 +2438,9 @@ const auto kSupportMeta = BuildHelper({
 [[nodiscard]] rpl::producer<QString> Title(int index) {
 	switch (index) {
 	case 0: return tr::lng_exd_title();
-	case 1: return tr::lng_exd_cat_messages();
+	case 1: return tr::lng_exd_general();
 	case 2: return tr::lng_exd_appearance();
-	case 3: return tr::lng_exd_cat_translate();
+	case 3: return tr::lng_exd_chats();
 	case 4: return tr::lng_exd_cat_plugins();
 	case 5: return tr::lng_exd_other();
 	case 6: return tr::lng_exd_plugins_engine_title();
@@ -5338,6 +2450,30 @@ const auto kSupportMeta = BuildHelper({
 	case 10: return tr::lng_exd_cat_network();
 	case 11: return tr::lng_exd_cat_updates();
 	case 12: return tr::lng_exd_cat_support();
+	// TODO(settings-integrator): lng_molten_ai_hub
+	case 13: return Localized(u"AI & Translate"_q, u"\u0418\u0418 \u0438 \u043F\u0435\u0440\u0435\u0432\u043E\u0434"_q);
+	case 14: return tr::lng_molten_liquid_glass();
+	case 15: return tr::lng_molten_custom_font();
+	case 16: return tr::lng_molten_qr_custom();
+	case 17: return tr::lng_molten_avatar_shapes();
+	case 18: return tr::lng_molten_chip_folders();
+	case 19: return tr::lng_molten_fab();
+	case 20: return tr::lng_molten_pillstack_setup();
+	// TODO(settings-integrator): lng_molten_weather
+	case 21: return Localized(u"Weather"_q, u"\u041F\u043E\u0433\u043E\u0434\u0430"_q);
+	case 22: return tr::lng_molten_player_settings();
+	// TODO(settings-integrator): lng_molten_menus_buttons_title
+	case 23: return Localized(u"Menus & Buttons"_q, u"\u041C\u0435\u043D\u044E \u0438 \u043A\u043D\u043E\u043F\u043A\u0438"_q);
+	case 24: return tr::lng_molten_hide_elements();
+	case 25: return tr::lng_molten_feed_settings();
+	case 26: return tr::lng_molten_voice_title();
+	case 27: return tr::lng_exd_photos_videos();
+	case 28: return tr::lng_molten_inline_math();
+	case 29: return tr::lng_molten_tor();
+	case 30: return tr::lng_molten_device_spoof();
+	case 31: return tr::lng_exd_sync_title();
+	case 32: return tr::lng_exd_cat_translate();
+	case 33: return tr::lng_molten_profile_styling();
 	}
 	Unexpected("Index in Exd Title.");
 }
@@ -5350,27 +2486,11 @@ ExdSection<Index>::ExdSection(
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
 	this->build(content, Meta(Index).build);
 	Ui::ResizeFitChild(this, content);
-	if constexpr (Index == 4 || Index == 6) {
-		crl::on_main(controller, [=] {
-			controller->showBackFromStack();
-			Exd::Plugins::ShowPluginsWindow(controller);
-		});
-	}
 }
 
 template <int Index>
 rpl::producer<QString> ExdSection<Index>::title() {
 	return Title(Index);
-}
-
-} // namespace
-
-void ShowExdAppIconBox(not_null<Window::SessionController*> controller) {
-	ShowAppIconBox(controller);
-}
-
-void ShowExdSupportBox(not_null<Window::SessionController*> controller) {
-	controller->showToast(tr::lng_exd_badge_about(tr::now));
 }
 
 void SendBadgeCommand(
@@ -5516,6 +2636,16 @@ void ShowBadgeEditBox(not_null<Window::SessionController*> controller) {
 	}));
 }
 
+} // namespace
+
+void ShowExdAppIconBox(not_null<Window::SessionController*> controller) {
+	ShowAppIconBoxImpl(controller);
+}
+
+void ShowExdSupportBox(not_null<Window::SessionController*> controller) {
+	controller->showToast(tr::lng_exd_badge_about(tr::now));
+}
+
 void ShowExdBadgeBox(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer,
@@ -5532,30 +2662,6 @@ void ShowExdBadgeBox(
 		(own && Exd::BadgeIsCustom(peer))
 			? Fn<void()>([=] { ShowBadgeEditBox(controller); })
 			: Fn<void()>(nullptr));
-}
-
-Type ExdId() {
-	return ExdMain::Id();
-}
-
-Type ExdGeneralId() {
-	return ExdGeneral::Id();
-}
-
-Type ExdAppearanceId() {
-	return ExdAppearance::Id();
-}
-
-Type ExdChatsId() {
-	return ExdChats::Id();
-}
-
-Type ExdPluginsId() {
-	return ExdPlugins::Id();
-}
-
-Type ExdOtherId() {
-	return ExdOther::Id();
 }
 
 void FillExdPluginsEngine(
@@ -5614,32 +2720,39 @@ void FillExdPluginsEngine(
 	) | rpl::on_next(relayout, row->lifetime());
 }
 
-Type ExdPluginsEngineId() {
-	return ExdPluginsEngine::Id();
-}
-
-Type ExdNavigationId() {
-	return ExdNavigation::Id();
-}
-
-Type ExdAiChatId() {
-	return ExdAiChat::Id();
-}
-
-Type ExdPrivacyId() {
-	return ExdPrivacy::Id();
-}
-
-Type ExdNetworkId() {
-	return ExdNetwork::Id();
-}
-
-Type ExdUpdatesId() {
-	return ExdUpdates::Id();
-}
-
-Type ExdSupportId() {
-	return ExdSupport::Id();
-}
+Type ExdId() { return ExdMain::Id(); }
+Type ExdGeneralId() { return ExdGeneral::Id(); }
+Type ExdAppearanceId() { return ExdAppearance::Id(); }
+Type ExdChatsId() { return ExdChats::Id(); }
+Type ExdPluginsId() { return ExdPlugins::Id(); }
+Type ExdOtherId() { return ExdOther::Id(); }
+Type ExdPluginsEngineId() { return ExdPluginsEngine::Id(); }
+Type ExdNavigationId() { return ExdNavigation::Id(); }
+Type ExdAiChatId() { return ExdAiChat::Id(); }
+Type ExdPrivacyId() { return ExdPrivacy::Id(); }
+Type ExdNetworkId() { return ExdNetwork::Id(); }
+Type ExdUpdatesId() { return ExdUpdates::Id(); }
+Type ExdSupportId() { return ExdSupport::Id(); }
+Type ExdAiHubId() { return ExdAiHub::Id(); }
+Type ExdGlassId() { return ExdGlass::Id(); }
+Type ExdFontsId() { return ExdFonts::Id(); }
+Type ExdQrId() { return ExdQr::Id(); }
+Type ExdAvatarShapesId() { return ExdAvatarShapes::Id(); }
+Type ExdChipFoldersId() { return ExdChipFolders::Id(); }
+Type ExdFabId() { return ExdFab::Id(); }
+Type ExdPillStackId() { return ExdPillStack::Id(); }
+Type ExdWeatherId() { return ExdWeather::Id(); }
+Type ExdPlayerId() { return ExdPlayer::Id(); }
+Type ExdMenusButtonsId() { return ExdMenusButtons::Id(); }
+Type ExdHideElementsId() { return ExdHideElements::Id(); }
+Type ExdFeedId() { return ExdFeed::Id(); }
+Type ExdVoiceChangerId() { return ExdVoiceChanger::Id(); }
+Type ExdMediaCameraId() { return ExdMediaCamera::Id(); }
+Type ExdInlineMathId() { return ExdInlineMath::Id(); }
+Type ExdTorId() { return ExdTor::Id(); }
+Type ExdDeviceSpoofId() { return ExdDeviceSpoof::Id(); }
+Type ExdCloudId() { return ExdCloud::Id(); }
+Type ExdTranslateId() { return ExdTranslate::Id(); }
+Type ExdProfileStylingId() { return ExdProfileStyling::Id(); }
 
 } // namespace Settings

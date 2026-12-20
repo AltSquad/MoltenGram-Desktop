@@ -71,6 +71,10 @@ void SetProvider(Provider provider);
 void SetAudDApiToken(const QString &token);
 [[nodiscard]] bool OnlineArtworkFallback();
 void SetOnlineArtworkFallback(bool enabled);
+[[nodiscard]] bool BackgroundRecognition();
+void SetBackgroundRecognition(bool enabled);
+[[nodiscard]] bool FetchCover();
+void SetFetchCover(bool enabled);
 
 // Recognition Service singleton
 class Service final : public QObject {

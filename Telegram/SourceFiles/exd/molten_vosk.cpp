@@ -556,6 +556,151 @@ QString TranscribePcm16k(const QByteArray &pcm16Mono, QString *errorOut) {
 	return doc.object().value(u"text"_q).toString().trimmed();
 }
 
+void SetupSettingsInline(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller) {
+	const auto isRu = IsRuLocale();
+	const auto available = IsLibraryAvailable();
+	Exd::Md3::AddHeroHeader(
+		container,
+		isRu ? u"\u0420\u0430\u0441\u0448\u0438\u0444\u0440\u043E\u0432\u043A\u0430 \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u044B\u0445 \u0431\u0435\u0437 \u0438\u043D\u0442\u0435\u0440\u043D\u0435\u0442\u0430"_q : u"Voice Transcription Without Internet"_q,
+		available
+			? (isRu ? u"\u0411\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0430 libvosk \u043D\u0430\u0439\u0434\u0435\u043D\u0430"_q : u"libvosk library detected"_q)
+			: (isRu ? u"libvosk \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430 (\u043F\u043E\u043B\u043E\u0436\u0438\u0442\u0435 \u0432 molten_vosk/)"_q : u"libvosk not found (place it in molten_vosk/)"_q),
+		&st::menuIconSoundOn,
+		available
+			? (isRu ? u"\u0413\u041E\u0422\u041E\u0412\u041E"_q : u"READY"_q)
+			: (isRu ? u"\u041D\u0415\u0422 LIB"_q : u"NO LIB"_q));
+
+	const auto toggleCard = Exd::Md3::AddCard(container);
+	Exd::Md3::AddCardToggle(
+		toggleCard,
+		isRu ? u"\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 Vosk"_q : u"Use local offline Vosk"_q,
+		Enabled(),
+		[](bool value) { Exd::Config::Instance().setBool(kKeyEnabled, value); });
+
+	Exd::Md3::AddSectionLabel(container, isRu ? u"\u041C\u043E\u0434\u0435\u043B\u0438"_q : u"Models"_q);
+	const auto modelsCard = Exd::Md3::AddCard(container);
+	const auto weakModels = QPointer<Ui::VerticalLayout>(modelsCard);
+	const auto weakController = base::make_weak(controller);
+	const auto rebuild = container->lifetime().make_state<Fn<void()>>();
+	*rebuild = [=] {
+		if (!weakModels) {
+			return;
+		}
+		weakModels->clear();
+		const auto active = ActiveModelId();
+		const auto &dl = ActiveDownload();
+		for (const auto &m : AvailableModels()) {
+			const auto isActive = (active == m.id) && m.installed;
+			const auto isDownloading = (dl.modelId == m.id);
+			QString status;
+			QString badge;
+			if (isDownloading) {
+				if (dl.extracting) {
+					status = isRu
+						? u"\u0420\u0430\u0441\u043F\u0430\u043A\u043E\u0432\u043A\u0430 \u0430\u0440\u0445\u0438\u0432\u0430..."_q
+						: u"Extracting archive..."_q;
+					badge = u"..."_q;
+				} else {
+					status = isRu
+						? u"\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430... \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043E\u0442\u043C\u0435\u043D\u044B"_q
+						: u"Downloading... Click to cancel"_q;
+					badge = QString::number(std::max(0, dl.percent)) + u"%"_q;
+				}
+			} else if (m.installed) {
+				status = isRu ? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430"_q : u"Installed"_q;
+				if (isActive) {
+					badge = isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430"_q : u"Selected"_q;
+				}
+			} else {
+				status = isRu
+					? u"\u041D\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430 \u2014 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u0441\u043A\u0430\u0447\u0438\u0432\u0430\u043D\u0438\u044F"_q
+					: u"Not installed - click to download"_q;
+				badge = isRu ? u"\u0421\u043A\u0430\u0447\u0430\u0442\u044C"_q : u"Download"_q;
+			}
+			Exd::Md3::AddCardRow(
+				weakModels,
+				m.title,
+				status + (m.language.isEmpty() ? QString() : (u"  |  "_q + m.language)),
+				[=] {
+					auto &curDl = ActiveDownload();
+					if (curDl.modelId == m.id) {
+						if (curDl.reply && !curDl.extracting) {
+							curDl.reply->abort();
+						}
+						return;
+					}
+					if (m.installed) {
+						SetActiveModelId(m.id);
+						if (weakModels && *rebuild) (*rebuild)();
+						if (const auto c = weakController.get()) {
+							c->showToast((isRu
+								? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430 \u043C\u043E\u0434\u0435\u043B\u044C: "_q
+								: u"Selected model: "_q) + m.id);
+						}
+						return;
+					}
+					if (!curDl.modelId.isEmpty()) {
+						if (const auto c = weakController.get()) {
+							c->showToast(isRu
+								? u"\u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0438\u044F \u0442\u0435\u043A\u0443\u0449\u0435\u0439 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438"_q
+								: u"Wait for the current download to finish"_q);
+						}
+						return;
+					}
+					if (const auto c = weakController.get()) {
+						c->showToast((isRu
+							? u"\u0421\u043A\u0430\u0447\u0438\u0432\u0430\u043D\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0438: "_q
+							: u"Downloading model: "_q) + m.id);
+					}
+					StartModelDownload(
+						m,
+						[=] {
+							if (weakModels && *rebuild) {
+								(*rebuild)();
+							}
+						},
+						[=](bool ok, QString msg) {
+							Q_UNUSED(ok);
+							if (weakModels && *rebuild) {
+								(*rebuild)();
+							}
+							if (const auto c = weakController.get()) {
+								c->showToast(msg);
+							}
+						});
+				},
+				badge,
+				QColor(),
+				QColor(),
+				isActive || isDownloading);
+		}
+		if (const auto card = weakModels->parentWidget()
+			; card && card->width() > 0) {
+			weakModels->resizeToWidth(card->width());
+		}
+	};
+	(*rebuild)();
+
+	Exd::Md3::AddSectionLabel(container, isRu ? u"\u0424\u0430\u0439\u043B\u044B"_q : u"Storage"_q);
+	const auto storageCard = Exd::Md3::AddCard(container);
+	Exd::Md3::AddCardRow(
+		storageCard,
+		isRu ? u"\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u043F\u0430\u043F\u043A\u0443 \u043C\u043E\u0434\u0435\u043B\u0435\u0439"_q : u"Open Models Folder"_q,
+		QDir::toNativeSeparators(VoskModelsDir()),
+		[=] {
+			const auto dir = VoskModelsDir();
+			QDir().mkpath(dir);
+			QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+		},
+		QString(),
+		QColor(),
+		QColor(),
+		false,
+		&st::menuIconShowInFolder);
+}
+
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
@@ -566,143 +711,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		const auto available = IsLibraryAvailable();
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu ? u"\u0420\u0430\u0441\u0448\u0438\u0444\u0440\u043E\u0432\u043A\u0430 \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u044B\u0445 \u0431\u0435\u0437 \u0438\u043D\u0442\u0435\u0440\u043D\u0435\u0442\u0430"_q : u"Voice Transcription Without Internet"_q,
-			available
-				? (isRu ? u"\u0411\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0430 libvosk \u043D\u0430\u0439\u0434\u0435\u043D\u0430"_q : u"libvosk library detected"_q)
-				: (isRu ? u"libvosk \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430 (\u043F\u043E\u043B\u043E\u0436\u0438\u0442\u0435 \u0432 molten_vosk/)"_q : u"libvosk not found (place it in molten_vosk/)"_q),
-			&st::menuIconSoundOn,
-			available
-				? (isRu ? u"\u0413\u041E\u0422\u041E\u0412\u041E"_q : u"READY"_q)
-				: (isRu ? u"\u041D\u0415\u0422 LIB"_q : u"NO LIB"_q));
-
-		const auto toggleCard = Exd::Md3::AddCard(content);
-		Exd::Md3::AddCardToggle(
-			toggleCard,
-			isRu ? u"\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 Vosk"_q : u"Use local offline Vosk"_q,
-			Enabled(),
-			[](bool value) { Exd::Config::Instance().setBool(kKeyEnabled, value); });
-
-		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041C\u043E\u0434\u0435\u043B\u0438"_q : u"Models"_q);
-		const auto modelsCard = Exd::Md3::AddCard(content);
-		const auto weakBox = base::make_weak(box.get());
-		const auto weakModels = QPointer<Ui::VerticalLayout>(modelsCard);
-		const auto weakController = base::make_weak(controller);
-		const auto rebuild = box->lifetime().make_state<Fn<void()>>();
-		*rebuild = [=] {
-			if (!weakBox || !weakModels) {
-				return;
-			}
-			weakModels->clear();
-			const auto active = ActiveModelId();
-			const auto &dl = ActiveDownload();
-			for (const auto &m : AvailableModels()) {
-				const auto isActive = (active == m.id) && m.installed;
-				const auto isDownloading = (dl.modelId == m.id);
-				QString status;
-				QString badge;
-				if (isDownloading) {
-					if (dl.extracting) {
-						status = isRu
-							? u"\u0420\u0430\u0441\u043F\u0430\u043A\u043E\u0432\u043A\u0430 \u0430\u0440\u0445\u0438\u0432\u0430..."_q
-							: u"Extracting archive..."_q;
-						badge = u"..."_q;
-					} else {
-						status = isRu
-							? u"\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430... \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043E\u0442\u043C\u0435\u043D\u044B"_q
-							: u"Downloading... Click to cancel"_q;
-						badge = QString::number(std::max(0, dl.percent)) + u"%"_q;
-					}
-				} else if (m.installed) {
-					status = isRu ? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430"_q : u"Installed"_q;
-					if (isActive) {
-						badge = isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430"_q : u"Selected"_q;
-					}
-				} else {
-					status = isRu
-						? u"\u041D\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430 \u2014 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u0441\u043A\u0430\u0447\u0438\u0432\u0430\u043D\u0438\u044F"_q
-						: u"Not installed - click to download"_q;
-					badge = isRu ? u"\u0421\u043A\u0430\u0447\u0430\u0442\u044C"_q : u"Download"_q;
-				}
-				Exd::Md3::AddCardRow(
-					weakModels,
-					m.title,
-					status + (m.language.isEmpty() ? QString() : (u"  |  "_q + m.language)),
-					[=] {
-						auto &curDl = ActiveDownload();
-						if (curDl.modelId == m.id) {
-							if (curDl.reply && !curDl.extracting) {
-								curDl.reply->abort();
-							}
-							return;
-						}
-						if (m.installed) {
-							SetActiveModelId(m.id);
-							if (weakBox && *rebuild) (*rebuild)();
-							if (const auto c = weakController.get()) {
-								c->showToast((isRu
-									? u"\u0412\u044B\u0431\u0440\u0430\u043D\u0430 \u043C\u043E\u0434\u0435\u043B\u044C: "_q
-									: u"Selected model: "_q) + m.id);
-							}
-							return;
-						}
-						if (!curDl.modelId.isEmpty()) {
-							if (const auto c = weakController.get()) {
-								c->showToast(isRu
-									? u"\u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0438\u044F \u0442\u0435\u043A\u0443\u0449\u0435\u0439 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438"_q
-									: u"Wait for the current download to finish"_q);
-							}
-							return;
-						}
-						if (const auto c = weakController.get()) {
-							c->showToast((isRu
-								? u"\u0421\u043A\u0430\u0447\u0438\u0432\u0430\u043D\u0438\u0435 \u043C\u043E\u0434\u0435\u043B\u0438: "_q
-								: u"Downloading model: "_q) + m.id);
-						}
-						StartModelDownload(
-							m,
-							[=] {
-								if (weakBox && *rebuild) {
-									(*rebuild)();
-								}
-							},
-							[=](bool ok, QString msg) {
-								Q_UNUSED(ok);
-								if (weakBox && *rebuild) {
-									(*rebuild)();
-								}
-								if (const auto c = weakController.get()) {
-									c->showToast(msg);
-								}
-							});
-					},
-					badge,
-					QColor(),
-					QColor(),
-					isActive || isDownloading);
-			}
-			weakModels->resizeToWidth(weakBox->width());
-		};
-		(*rebuild)();
-
-		Exd::Md3::AddSectionLabel(content, isRu ? u"\u0424\u0430\u0439\u043B\u044B"_q : u"Storage"_q);
-		const auto storageCard = Exd::Md3::AddCard(content);
-		Exd::Md3::AddCardRow(
-			storageCard,
-			isRu ? u"\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u043F\u0430\u043F\u043A\u0443 \u043C\u043E\u0434\u0435\u043B\u0435\u0439"_q : u"Open Models Folder"_q,
-			QDir::toNativeSeparators(VoskModelsDir()),
-			[=] {
-				const auto dir = VoskModelsDir();
-				QDir().mkpath(dir);
-				QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
-			},
-			QString(),
-			QColor(),
-			QColor(),
-			false,
-			&st::menuIconShowInFolder);
+		SetupSettingsInline(content, controller);
 
 		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });

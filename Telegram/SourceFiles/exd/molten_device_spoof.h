@@ -50,6 +50,22 @@ void SetSelectedPresetId(const QString &id);
 [[nodiscard]] const std::vector<Preset> &AllPresets();
 [[nodiscard]] const Preset *FindPreset(const QString &id);
 
+struct CustomPreset {
+	QString id;
+	QString title;
+	QString deviceModel;
+	QString systemVersion;
+	QString appVersion;
+
+	[[nodiscard]] QString formattedSummary() const;
+};
+
+// Saved user-defined custom presets (JSON-backed)
+[[nodiscard]] std::vector<CustomPreset> SavedCustomPresets();
+QString AddOrUpdateCustomPreset(const CustomPreset &preset);
+bool DeleteCustomPreset(const QString &id);
+bool ApplyCustomPreset(const QString &id);
+
 // Custom values configured by user
 [[nodiscard]] QString CustomDeviceModel();
 void SetCustomDeviceModel(const QString &model);

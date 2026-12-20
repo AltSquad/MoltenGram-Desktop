@@ -146,7 +146,7 @@ void OpenIndexedSetting(
 	} else if (id == u"profile_styling"_q) {
 		Exd::MoltenBotSync::ShowProfileStylingBox(controller);
 	} else if (id == u"channel_feed"_q) {
-		Exd::ShowFeedSettings(controller);
+		controller->showSettings(Settings::ExdFeedId());
 	} else if (id == u"inline_math"_q) {
 		Exd::InlineMath::ShowSettingsBox(controller);
 	} else if (id == u"custom_commands"_q) {
@@ -154,9 +154,9 @@ void OpenIndexedSetting(
 	} else if (id == u"vosk"_q) {
 		Exd::Vosk::ShowSettingsBox(controller);
 	} else if (id == u"hide_elements"_q) {
-		ShowHideElementsBox(controller);
+		controller->showSettings(Settings::ExdHideElementsId());
 	} else if (id == u"menus_buttons"_q) {
-		ShowMenusButtonsBox(controller);
+		controller->showSettings(Settings::ExdMenusButtonsId());
 	} else if (id == u"whats_new"_q) {
 		ShowWhatsNewBox(controller);
 	}
@@ -203,8 +203,8 @@ std::vector<SettingIndexEntry> SettingsIndex() {
 		{ u"inline_math"_q, u"Inline Math & Converters"_q, u"Инлайн-вычисления"_q, u"math calc currency unit timezone ="_q, true },
 		{ u"custom_commands"_q, u"Custom Commands"_q, u"Кастомные команды"_q, u"commands autocomplete prefix"_q, false },
 		{ u"vosk"_q, u"Offline Speech-to-Text (Vosk)"_q, u"Оффлайн-расшифровка (Vosk)"_q, u"vosk voice stt transcribe offline"_q, true },
-		{ u"hide_elements"_q, u"Hide UI Elements"_q, u"Скрытие элементов интерфейса"_q, u"hide stories archive reactions share phone status gift fab ai"_q, true },
-		{ u"menus_buttons"_q, u"Delete & Message Defaults"_q, u"Удаление и поведение сообщений"_q, u"delete revoke everyone toast send as"_q, true },
+		{ u"hide_elements"_q, u"Hide UI Elements"_q, u"Скрытие элементов интерфейса"_q, u"hide stories archive reactions share phone status gift fab ai premium settings search mute camera"_q, true },
+		{ u"menus_buttons"_q, u"Menus & Buttons"_q, u"Меню и кнопки"_q, u"menu buttons message chat header actionbar profile media viewer delete revoke everyone toast"_q, true },
 		{ u"whats_new"_q, u"What's New in MoltenGram"_q, u"Что нового в MoltenGram"_q, u"changelog release notes news"_q, true },
 	};
 }
@@ -273,15 +273,19 @@ void ShowMenusButtonsBox(not_null<Window::SessionController*> controller) {
 		const auto isRu = IsRuLocale();
 		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(isRu
-			? u"Удаление и сообщения"_q
-			: u"Delete & Message Defaults"_q));
+			? u"Меню и кнопки"_q
+			: u"Menus & Buttons"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddSectionLabel(content, isRu ? u"Поведение по умолчанию"_q : u"Default Behavior"_q);
+		Exd::Md3::AddSectionLabel(content, isRu ? u"Меню удаления и поведение"_q : u"Delete Menu & Defaults"_q);
 		const auto card = Exd::Md3::AddCard(content);
 		AddConfigToggle(card, u"molten_delete_for_all_default"_q, u"Удалять у всех по умолчанию"_q, u"Check 'Delete for everyone' by default"_q);
 		AddConfigToggle(card, u"hide_copy_toast"_q, u"Скрыть уведомление при копировании"_q, u"Hide copy toast notification"_q);
+		AddConfigToggle(card, u"menu_delete_ban_users"_q, u"Заблокировать пользователя (по умолчанию)"_q, u"Ban Users (default checked)"_q);
+		AddConfigToggle(card, u"menu_delete_report_spam"_q, u"Пожаловаться на спам (по умолчанию)"_q, u"Report Spam (default checked)"_q);
+		AddConfigToggle(card, u"menu_delete_all"_q, u"Удалить все сообщения (по умолчанию)"_q, u"Delete All Messages (default checked)"_q);
+		AddConfigToggle(card, u"menu_delete_common_groups"_q, u"Удалять в общих группах"_q, u"Delete in Common Groups"_q);
 
 		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });

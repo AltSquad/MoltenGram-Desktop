@@ -1641,6 +1641,63 @@ int FeedUnreadCount(not_null<Main::Session*> session) {
 	return Bool(u"feed_unread_counter"_q) ? UnreadCount(&session->data()) : 0;
 }
 
+std::vector<FeedCategorySummary> FeedCategoriesSummary() {
+	auto result = std::vector<FeedCategorySummary>();
+	const auto categories = Categories();
+	result.reserve(categories.size());
+	for (const auto &category : categories) {
+		result.push_back({
+			.title = CategoryTitle(category),
+			.count = int(category.channels.size()),
+		});
+	}
+	return result;
+}
+
+std::pair<int, int> FeedShownCounts(not_null<Main::Session*> session) {
+	const auto hidden = HiddenChannels();
+	const auto all = AllChannels(&session->data());
+	const auto shown = int(ranges::count_if(all, [&](auto history) {
+		return !hidden.contains(history->peer->id.value);
+	}));
+	return { shown, int(all.size()) };
+}
+
+void ShowFeedCategoryEditor(
+		not_null<Window::SessionController*> controller,
+		int index,
+		Fn<void()> done) {
+	ShowCategoryBox(controller, index, done ? done : Fn<void()>([] {}));
+}
+
+void ShowFeedShownChannelsPicker(
+		not_null<Window::SessionController*> controller,
+		Fn<void()> done) {
+	const auto owner = &controller->session().data();
+	const auto hidden = HiddenChannels();
+	auto selected = base::flat_set<uint64>();
+	for (const auto history : AllChannels(owner)) {
+		const auto id = history->peer->id.value;
+		if (!hidden.contains(id)) {
+			selected.emplace(id);
+		}
+	}
+	ShowChannelsPicker(
+		controller,
+		tr::lng_exd_feed_shown(),
+		std::move(selected),
+		[=](base::flat_set<uint64> result) {
+			for (const auto history : AllChannels(owner)) {
+				SetChannelHidden(
+					history->peer,
+					!result.contains(history->peer->id.value));
+			}
+			if (done) {
+				done();
+			}
+		});
+}
+
 void ShowFeedSettings(not_null<Window::SessionController*> controller) {
 	const auto owner = &controller->session().data();
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {

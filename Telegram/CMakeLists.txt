@@ -2324,6 +2324,18 @@ PRIVATE
     exd/exd_welcome.h
     settings/sections/settings_exd.cpp
     settings/sections/settings_exd.h
+    settings/sections/settings_exd_common.h
+    settings/sections/settings_exd_general.cpp
+    settings/sections/settings_exd_appearance.cpp
+    settings/sections/settings_exd_glass.cpp
+    settings/sections/settings_exd_fonts_qr.cpp
+    settings/sections/settings_exd_folders_fab_pills.cpp
+    settings/sections/settings_exd_player.cpp
+    settings/sections/settings_exd_chats.cpp
+    settings/sections/settings_exd_menus_hide_feed.cpp
+    settings/sections/settings_exd_media_ai.cpp
+    settings/sections/settings_exd_privacy.cpp
+    settings/sections/settings_exd_tools.cpp
     settings/sections/settings_advanced.cpp
     settings/sections/settings_advanced.h
     settings/sections/settings_chat.cpp

@@ -15,11 +15,32 @@
 namespace Exd::UrlCleaner {
 namespace {
 
+const auto kCustomRulesKey = u"url_cleaner_custom_rules"_q;
+
 [[nodiscard]] bool HostMatches(const QString &host, QStringView domain) {
 	return !host.compare(domain, Qt::CaseInsensitive)
 		|| (host.size() > domain.size()
 			&& host.endsWith(domain, Qt::CaseInsensitive)
 			&& host[host.size() - domain.size() - 1] == '.');
+}
+
+[[nodiscard]] bool MatchesCustomRule(
+		const CustomRule &rule,
+		const QString &nameLower,
+		const QString &host) {
+	if (!rule.domain.isEmpty() && !HostMatches(host, rule.domain)) {
+		return false;
+	}
+	if (rule.isRegex) {
+		const auto re = QRegularExpression(
+			rule.param,
+			QRegularExpression::CaseInsensitiveOption);
+		return re.isValid() && re.match(nameLower).hasMatch();
+	}
+	if (rule.isPrefix) {
+		return nameLower.startsWith(rule.param, Qt::CaseInsensitive);
+	}
+	return !nameLower.compare(rule.param, Qt::CaseInsensitive);
 }
 
 [[nodiscard]] bool IsTrackingParam(
@@ -101,10 +122,130 @@ namespace {
 			return false;
 		}
 	}
+	for (const auto &rule : ParseCustomRules()) {
+		if (MatchesCustomRule(rule, name, host)) {
+			return true;
+		}
+	}
 	return false;
 }
 
 } // namespace
+
+QString CustomRulesKey() {
+	return kCustomRulesKey;
+}
+
+QStringList CustomRulesRaw() {
+	const auto raw = Exd::String(kCustomRulesKey);
+	auto result = QStringList();
+	for (const auto &line : raw.split('\n', Qt::SkipEmptyParts)) {
+		const auto trimmed = line.trimmed();
+		if (!trimmed.isEmpty()
+			&& !trimmed.startsWith('#')
+			&& !trimmed.startsWith('!')) {
+			result.push_back(trimmed);
+		}
+	}
+	return result;
+}
+
+std::optional<CustomRule> ParseRule(const QString &rule) {
+	const auto trimmed = rule.trimmed();
+	if (trimmed.isEmpty()
+		|| trimmed.startsWith('#')
+		|| trimmed.startsWith('!')) {
+		return std::nullopt;
+	}
+	auto parsed = CustomRule{ .raw = trimmed };
+	const auto marker = u"$removeparam="_q;
+	const auto idx = trimmed.indexOf(marker, 0, Qt::CaseInsensitive);
+	if (idx >= 0) {
+		auto domain = trimmed.left(idx).trimmed();
+		if (domain.startsWith(u"||"_q)) {
+			domain.remove(0, 2);
+		}
+		if (domain.endsWith('^')) {
+			domain.chop(1);
+		}
+		if (domain.endsWith('/')) {
+			domain.chop(1);
+		}
+		parsed.domain = domain.trimmed().toLower();
+		parsed.param = trimmed.mid(idx + marker.size()).trimmed();
+	} else {
+		parsed.param = trimmed;
+	}
+
+	if (parsed.param.isEmpty()) {
+		return std::nullopt;
+	}
+	if (parsed.param.size() >= 2
+		&& parsed.param.startsWith('/')
+		&& parsed.param.endsWith('/')) {
+		parsed.param = parsed.param.mid(1, parsed.param.size() - 2);
+		const auto re = QRegularExpression(
+			parsed.param,
+			QRegularExpression::CaseInsensitiveOption);
+		if (parsed.param.isEmpty() || !re.isValid()) {
+			return std::nullopt;
+		}
+		parsed.isRegex = true;
+	} else if (parsed.param.endsWith('*')) {
+		parsed.param.chop(1);
+		if (parsed.param.isEmpty()) {
+			return std::nullopt;
+		}
+		parsed.isPrefix = true;
+	}
+	return parsed;
+}
+
+std::vector<CustomRule> ParseCustomRules() {
+	auto result = std::vector<CustomRule>();
+	const auto lines = CustomRulesRaw();
+	result.reserve(size_t(lines.size()));
+	for (const auto &line : lines) {
+		if (auto rule = ParseRule(line)) {
+			result.push_back(std::move(*rule));
+		}
+	}
+	return result;
+}
+
+bool ValidateCustomRule(const QString &rule) {
+	return ParseRule(rule).has_value();
+}
+
+bool AddCustomRule(const QString &rule) {
+	const auto parsed = ParseRule(rule);
+	if (!parsed) {
+		return false;
+	}
+	auto lines = CustomRulesRaw();
+	for (const auto &existing : lines) {
+		if (!existing.compare(parsed->raw, Qt::CaseInsensitive)) {
+			return true;
+		}
+	}
+	lines.push_back(parsed->raw);
+	Exd::Config::Instance().setString(kCustomRulesKey, lines.join('\n'));
+	return true;
+}
+
+bool RemoveCustomRule(int index) {
+	auto lines = CustomRulesRaw();
+	if (index < 0 || index >= int(lines.size())) {
+		return false;
+	}
+	lines.removeAt(index);
+	Exd::Config::Instance().setString(kCustomRulesKey, lines.join('\n'));
+	return true;
+}
+
+void ClearCustomRules() {
+	Exd::Config::Instance().setString(kCustomRulesKey, QString());
+}
 
 bool Enabled() {
 	return Exd::Bool(u"strip_tracking_on_open"_q);

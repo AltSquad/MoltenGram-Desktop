@@ -61,6 +61,10 @@ namespace {
 const auto kConfigKeyDotStyle = u"qr_dot_style"_q;
 const auto kConfigKeyMd3Card = u"qr_md3_card"_q;
 const auto kConfigKeyMoltenLogo = u"qr_molten_logo"_q;
+const auto kConfigKeyFreeQrPremium = u"free_qr_premium"_q;
+const auto kConfigKeyColorSource = u"qr_color_source"_q;
+const auto kConfigKeyTopRightShape = u"qr_top_right_shape"_q;
+const auto kConfigKeyBottomLeftShape = u"qr_bottom_left_shape"_q;
 
 [[nodiscard]] bool IsRuLocale() {
 	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
@@ -923,17 +927,42 @@ void PaintQr(
 	const double cutoutRadiusSq = (cutoutRadius + cell * 0.45) * (cutoutRadius + cell * 0.45);
 
 	// Finder pattern geometries
-	const auto drawFinder = [&](double fx, double fy) {
+	const auto drawFinder = [&](double fx, double fy, FinderShape shape) {
 		const auto finderRect = QRectF(fx, fy, 7 * cell, 7 * cell);
 		double outerRadius = 0.0;
-		if (options.dotStyle == DotStyle::Dots) {
-			outerRadius = 7 * cell * 0.48;
-		} else if (options.dotStyle == DotStyle::Squircles) {
-			outerRadius = 7 * cell * 0.32;
-		} else if (options.dotStyle == DotStyle::RoundedSquares) {
+		double centerRadius = 0.0;
+		switch (shape) {
+		case FinderShape::Square:
+			outerRadius = 0.0;
+			centerRadius = 0.0;
+			break;
+		case FinderShape::Rounded:
 			outerRadius = 7 * cell * 0.22;
-		} else if (options.dotStyle == DotStyle::Md3Shapes) {
-			outerRadius = 7 * cell * 0.35;
+			centerRadius = 3 * cell * 0.22;
+			break;
+		case FinderShape::Squircle:
+			outerRadius = 7 * cell * 0.34;
+			centerRadius = 3 * cell * 0.35;
+			break;
+		case FinderShape::Circle:
+			outerRadius = 7 * cell * 0.49;
+			centerRadius = 3 * cell * 0.50;
+			break;
+		case FinderShape::Auto:
+			if (options.dotStyle == DotStyle::Dots) {
+				outerRadius = 7 * cell * 0.48;
+				centerRadius = 3 * cell * 0.5;
+			} else if (options.dotStyle == DotStyle::Squircles) {
+				outerRadius = 7 * cell * 0.32;
+				centerRadius = 3 * cell * 0.35;
+			} else if (options.dotStyle == DotStyle::RoundedSquares) {
+				outerRadius = 7 * cell * 0.22;
+				centerRadius = 3 * cell * 0.22;
+			} else if (options.dotStyle == DotStyle::Md3Shapes) {
+				outerRadius = 7 * cell * 0.35;
+				centerRadius = 3 * cell * 0.35;
+			}
+			break;
 		}
 
 		// Outer 7x7
@@ -949,24 +978,14 @@ void PaintQr(
 
 		// Center 3x3 eye
 		const auto centerRect = finderRect.adjusted(2 * cell, 2 * cell, -2 * cell, -2 * cell);
-		double centerRadius = 0.0;
-		if (options.dotStyle == DotStyle::Dots) {
-			centerRadius = 3 * cell * 0.5;
-		} else if (options.dotStyle == DotStyle::Squircles) {
-			centerRadius = 3 * cell * 0.35;
-		} else if (options.dotStyle == DotStyle::RoundedSquares) {
-			centerRadius = 3 * cell * 0.22;
-		} else if (options.dotStyle == DotStyle::Md3Shapes) {
-			centerRadius = 3 * cell * 0.35;
-		}
 		p.setBrush(options.foregroundColor);
 		p.drawRoundedRect(centerRect, centerRadius, centerRadius);
 	};
 
 	// 1. Draw Finder Patterns
-	drawFinder(qrLeft, qrTop);
-	drawFinder(qrLeft + (n - 7) * cell, qrTop);
-	drawFinder(qrLeft, qrTop + (n - 7) * cell);
+	drawFinder(qrLeft, qrTop, FinderShape::Auto);
+	drawFinder(qrLeft + (n - 7) * cell, qrTop, options.topRightFinderShape);
+	drawFinder(qrLeft, qrTop + (n - 7) * cell, options.bottomLeftFinderShape);
 
 	// 2. Draw Data Modules
 	p.setBrush(options.foregroundColor);
@@ -1205,14 +1224,144 @@ void SetMoltenLogoEnabled(bool enabled) {
 	Exd::Config::Instance().setBool(kConfigKeyMoltenLogo, enabled);
 }
 
+bool FreeQrPremiumEnabled() {
+	return Exd::Config::Instance().boolValue(kConfigKeyFreeQrPremium);
+}
+
+void SetFreeQrPremiumEnabled(bool enabled) {
+	Exd::Config::Instance().setBool(kConfigKeyFreeQrPremium, enabled);
+	Exd::Config::Instance().saveNow();
+}
+
+ColorSource CurrentColorSource() {
+	const int val = Exd::Config::Instance().intValue(kConfigKeyColorSource);
+	if (val >= 0 && val <= 3) {
+		return static_cast<ColorSource>(val);
+	}
+	return ColorSource::MonetPrimary;
+}
+
+void SetCurrentColorSource(ColorSource source) {
+	Exd::Config::Instance().setInt(kConfigKeyColorSource, static_cast<int>(source));
+	Exd::Config::Instance().saveNow();
+}
+
+FinderShape CurrentTopRightShape() {
+	const int val = Exd::Config::Instance().intValue(kConfigKeyTopRightShape);
+	if (val >= 0 && val <= 4) {
+		return static_cast<FinderShape>(val);
+	}
+	return FinderShape::Auto;
+}
+
+void SetCurrentTopRightShape(FinderShape shape) {
+	Exd::Config::Instance().setInt(kConfigKeyTopRightShape, static_cast<int>(shape));
+	Exd::Config::Instance().saveNow();
+}
+
+FinderShape CurrentBottomLeftShape() {
+	const int val = Exd::Config::Instance().intValue(kConfigKeyBottomLeftShape);
+	if (val >= 0 && val <= 4) {
+		return static_cast<FinderShape>(val);
+	}
+	return FinderShape::Auto;
+}
+
+void SetCurrentBottomLeftShape(FinderShape shape) {
+	Exd::Config::Instance().setInt(kConfigKeyBottomLeftShape, static_cast<int>(shape));
+	Exd::Config::Instance().saveNow();
+}
+
+QColor ResolveAccentColor(ColorSource source) {
+	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+	const auto dark = (tokens.surface.lightnessF() < 0.5);
+	switch (source) {
+	case ColorSource::MonetPrimary:
+		return tokens.primary.isValid() ? tokens.primary : st::windowBgActive->c;
+	case ColorSource::MonetSecondary: {
+		const auto palette = Exd::Md3::ComputeMonetPalette(
+			tokens.primary.isValid() ? tokens.primary : st::windowBgActive->c,
+			Exd::Md3::MonetPalette(),
+			dark);
+		return palette.secondary.isValid() ? palette.secondary : tokens.primary;
+	}
+	case ColorSource::MonetTertiary: {
+		const auto palette = Exd::Md3::ComputeMonetPalette(
+			tokens.primary.isValid() ? tokens.primary : st::windowBgActive->c,
+			Exd::Md3::MonetPalette(),
+			dark);
+		return palette.tertiary.isValid() ? palette.tertiary : tokens.primary;
+	}
+	case ColorSource::Accent:
+		return st::windowBgActive->c;
+	}
+	return tokens.primary;
+}
+
 RenderOptions DefaultOptions() {
 	auto options = RenderOptions();
-	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
 	options.dotStyle = CurrentDotStyle();
 	options.drawCard = Md3CardEnabled();
 	options.drawLogo = MoltenLogoEnabled();
-	options.accentColor = tokens.primary;
+	options.freeQrPremium = FreeQrPremiumEnabled();
+	options.colorSource = CurrentColorSource();
+	options.topRightFinderShape = CurrentTopRightShape();
+	options.bottomLeftFinderShape = CurrentBottomLeftShape();
+	options.accentColor = ResolveAccentColor(options.colorSource);
 	return options;
+}
+
+QString ColorSourceName(ColorSource source) {
+	const auto isRu = IsRuLocale();
+	switch (source) {
+	case ColorSource::MonetPrimary:
+		return isRu ? u"Monet Primary (\u041E\u0441\u043D\u043E\u0432\u043D\u043E\u0439)"_q : u"Monet Primary"_q;
+	case ColorSource::MonetSecondary:
+		return isRu ? u"Monet Secondary (\u0412\u0442\u043E\u0440\u0438\u0447\u043D\u044B\u0439)"_q : u"Monet Secondary"_q;
+	case ColorSource::MonetTertiary:
+		return isRu ? u"Monet Tertiary (\u0422\u0440\u0435\u0442\u0438\u0447\u043D\u044B\u0439)"_q : u"Monet Tertiary"_q;
+	case ColorSource::Accent:
+		return isRu ? u"\u0410\u043A\u0446\u0435\u043D\u0442 \u0442\u0435\u043C\u044B"_q : u"Theme Accent"_q;
+	}
+	return isRu ? u"Monet Primary"_q : u"Monet Primary"_q;
+}
+
+QString FinderShapeName(FinderShape shape) {
+	const auto isRu = IsRuLocale();
+	switch (shape) {
+	case FinderShape::Auto:
+		return isRu ? u"\u0410\u0432\u0442\u043E (\u043F\u043E \u0441\u0442\u0438\u043B\u044E)"_q : u"Auto (Follow Style)"_q;
+	case FinderShape::Square:
+		return isRu ? u"\u041A\u0432\u0430\u0434\u0440\u0430\u0442"_q : u"Square"_q;
+	case FinderShape::Rounded:
+		return isRu ? u"\u041E\u043A\u0440\u0443\u0433\u043B\u0451\u043D\u043D\u044B\u0439"_q : u"Rounded"_q;
+	case FinderShape::Squircle:
+		return isRu ? u"\u0421\u043A\u0432\u0438\u0440\u043A\u043B"_q : u"Squircle"_q;
+	case FinderShape::Circle:
+		return isRu ? u"\u041A\u0440\u0443\u0433"_q : u"Circle"_q;
+	}
+	return isRu ? u"\u0410\u0432\u0442\u043E"_q : u"Auto"_q;
+}
+
+const std::vector<ColorSource> &AvailableColorSources() {
+	static const auto kList = std::vector<ColorSource>{
+		ColorSource::MonetPrimary,
+		ColorSource::MonetSecondary,
+		ColorSource::MonetTertiary,
+		ColorSource::Accent,
+	};
+	return kList;
+}
+
+const std::vector<FinderShape> &AvailableFinderShapes() {
+	static const auto kList = std::vector<FinderShape>{
+		FinderShape::Auto,
+		FinderShape::Square,
+		FinderShape::Rounded,
+		FinderShape::Squircle,
+		FinderShape::Circle,
+	};
+	return kList;
 }
 
 QString DotStyleName(DotStyle style) {

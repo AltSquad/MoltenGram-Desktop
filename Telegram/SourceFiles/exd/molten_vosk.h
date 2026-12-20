@@ -13,6 +13,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QString>
 #include <vector>
 
+namespace Ui {
+class VerticalLayout;
+} // namespace Ui
+
 namespace Window {
 class SessionController;
 } // namespace Window
@@ -38,6 +42,9 @@ void SetActiveModelId(const QString &modelId);
 void TranscribeAudioBytes(
 	const QByteArray &data,
 	Fn<void(QString text, bool ok)> done);
+void SetupSettingsInline(
+	not_null<Ui::VerticalLayout*> container,
+	not_null<Window::SessionController*> controller);
 void ShowSettingsBox(not_null<Window::SessionController*> controller);
 
 } // namespace Exd::Vosk

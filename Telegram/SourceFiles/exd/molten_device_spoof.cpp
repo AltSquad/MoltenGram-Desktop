@@ -29,8 +29,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include <QtCore/QMutex>
 #include <QtCore/QThread>
+#include <QtCore/QUuid>
 
 namespace Exd::DeviceSpoof {
 namespace {
@@ -40,6 +44,7 @@ const auto kKeyPreset = u"spoof_device_preset"_q;
 const auto kKeyCustomModel = u"spoof_custom_model"_q;
 const auto kKeyCustomSysVer = u"spoof_custom_sys_ver"_q;
 const auto kKeyCustomAppVer = u"spoof_custom_app_ver"_q;
+const auto kKeyCustomPresets = u"spoof_custom_presets"_q;
 
 const auto kDefaultPresetId = u"moltenstar"_q;
 
@@ -807,6 +812,23 @@ void EnsureConfigListenerOnMain() {
 	}, *(new rpl::lifetime()));
 }
 
+void WriteCustomPresetsJson(const std::vector<CustomPreset> &list) {
+	QJsonArray arr;
+	for (const auto &p : list) {
+		QJsonObject obj;
+		obj[u"id"_q] = p.id;
+		obj[u"title"_q] = p.title;
+		obj[u"deviceModel"_q] = p.deviceModel;
+		obj[u"systemVersion"_q] = p.systemVersion;
+		obj[u"appVersion"_q] = p.appVersion;
+		arr.append(obj);
+	}
+	const auto json = QString::fromUtf8(
+		QJsonDocument(arr).toJson(QJsonDocument::Compact));
+	Config::Instance().setString(kKeyCustomPresets, json);
+	Config::Instance().saveNow();
+}
+
 void RefreshSnapshotOnMain() {
 	if (!OnMainThread()) {
 		return;
@@ -828,6 +850,23 @@ void RefreshSnapshotOnMain() {
 		} else {
 			active = *preset;
 		}
+	} else {
+		const auto saved = SavedCustomPresets();
+		for (const auto &cp : saved) {
+			if (cp.id == id) {
+				active = Preset{
+					.id = cp.id,
+					.title = cp.title,
+					.deviceModel = cp.deviceModel,
+					.systemVersion = cp.systemVersion,
+					.appVersion = cp.appVersion,
+					.group = u"Saved Custom"_q,
+					.platform = u"Custom"_q,
+					.isCustom = true,
+				};
+				break;
+			}
+		}
 	}
 	QMutexLocker lock(&SnapshotMutex());
 	Snapshot().enabled = enabled;
@@ -847,6 +886,113 @@ void RefreshSnapshotOnMain() {
 
 QString Preset::formattedSummary() const {
 	return deviceModel + u" | "_q + systemVersion + u" | "_q + appVersion;
+}
+
+QString CustomPreset::formattedSummary() const {
+	return deviceModel + u" | "_q + systemVersion + u" | "_q + appVersion;
+}
+
+std::vector<CustomPreset> SavedCustomPresets() {
+	std::vector<CustomPreset> result;
+	const auto raw = Config::Instance().stringValue(kKeyCustomPresets).trimmed();
+	if (raw.isEmpty()) {
+		return result;
+	}
+	const auto doc = QJsonDocument::fromJson(raw.toUtf8());
+	if (!doc.isArray()) {
+		return result;
+	}
+	const auto arr = doc.array();
+	result.reserve(arr.size());
+	for (const auto &item : arr) {
+		if (!item.isObject()) {
+			continue;
+		}
+		const auto obj = item.toObject();
+		CustomPreset p;
+		p.id = obj[u"id"_q].toString().trimmed();
+		p.title = obj[u"title"_q].toString().trimmed();
+		p.deviceModel = obj[u"deviceModel"_q].toString().trimmed();
+		p.systemVersion = obj[u"systemVersion"_q].toString().trimmed();
+		p.appVersion = obj[u"appVersion"_q].toString().trimmed();
+		if (p.id.isEmpty()) {
+			continue;
+		}
+		if (p.title.isEmpty()) {
+			p.title = p.deviceModel.isEmpty() ? p.id : p.deviceModel;
+		}
+		result.push_back(std::move(p));
+	}
+	return result;
+}
+
+QString AddOrUpdateCustomPreset(const CustomPreset &preset) {
+	auto list = SavedCustomPresets();
+	auto entry = preset;
+	entry.id = entry.id.trimmed();
+	entry.title = entry.title.trimmed();
+	entry.deviceModel = entry.deviceModel.trimmed();
+	entry.systemVersion = entry.systemVersion.trimmed();
+	entry.appVersion = entry.appVersion.trimmed();
+	if (entry.id.isEmpty()) {
+		entry.id = u"custom_"_q + QUuid::createUuid().toString(QUuid::Id128).left(12);
+	}
+	if (entry.title.isEmpty()) {
+		entry.title = entry.deviceModel.isEmpty()
+			? u"Custom Preset"_q
+			: entry.deviceModel;
+	}
+	auto replaced = false;
+	for (auto &existing : list) {
+		if (existing.id == entry.id) {
+			existing = entry;
+			replaced = true;
+			break;
+		}
+	}
+	if (!replaced) {
+		list.push_back(entry);
+	}
+	WriteCustomPresetsJson(list);
+	RefreshSnapshotOnMain();
+	return entry.id;
+}
+
+bool DeleteCustomPreset(const QString &id) {
+	auto list = SavedCustomPresets();
+	const auto oldSize = list.size();
+	list.erase(
+		std::remove_if(list.begin(), list.end(), [&](const CustomPreset &p) {
+			return p.id == id;
+		}),
+		list.end());
+	if (list.size() == oldSize) {
+		return false;
+	}
+	WriteCustomPresetsJson(list);
+	if (SelectedPresetId() == id) {
+		SetSelectedPresetId(kDefaultPresetId);
+	} else {
+		RefreshSnapshotOnMain();
+	}
+	return true;
+}
+
+bool ApplyCustomPreset(const QString &id) {
+	const auto list = SavedCustomPresets();
+	for (const auto &p : list) {
+		if (p.id == id) {
+			Config::Instance().setString(kKeyCustomModel, p.deviceModel);
+			Config::Instance().setString(kKeyCustomSysVer, p.systemVersion);
+			Config::Instance().setString(kKeyCustomAppVer, p.appVersion);
+			Config::Instance().setString(kKeyPreset, p.id);
+			Config::Instance().setBool(kKeyEnabled, true);
+			Config::Instance().saveNow();
+			RefreshSnapshotOnMain();
+			return true;
+		}
+	}
+	return false;
 }
 
 bool Enabled() {

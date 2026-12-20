@@ -32,6 +32,21 @@ enum class DotStyle : int {
 	Md3Shapes = 5,
 };
 
+enum class ColorSource : int {
+	MonetPrimary = 0,
+	MonetSecondary = 1,
+	MonetTertiary = 2,
+	Accent = 3,
+};
+
+enum class FinderShape : int {
+	Auto = 0,
+	Square = 1,
+	Rounded = 2,
+	Squircle = 3,
+	Circle = 4,
+};
+
 struct Matrix final {
 	int size = 0;
 	std::vector<uint8_t> modules; // Row-major: modules[y * size + x] != 0 -> dark
@@ -79,6 +94,10 @@ struct RenderOptions final {
 	int cardRadius = 24; // MD3 large surface corner radius
 	int qrSize = 250;
 	DotStyle dotStyle = DotStyle::Squircles;
+	ColorSource colorSource = ColorSource::MonetPrimary;
+	FinderShape topRightFinderShape = FinderShape::Auto;
+	FinderShape bottomLeftFinderShape = FinderShape::Auto;
+	bool freeQrPremium = false;
 	QColor cardColor = QColor(0xFF, 0xFF, 0xFF);
 	QColor foregroundColor = QColor(0x1B, 0x1B, 0x1F); // MD3 on-surface
 	QColor accentColor = QColor(0xFF, 0x57, 0x22);     // Molten flame accent
@@ -125,9 +144,22 @@ void SetCurrentDotStyle(DotStyle style);
 void SetMd3CardEnabled(bool enabled);
 [[nodiscard]] bool MoltenLogoEnabled();
 void SetMoltenLogoEnabled(bool enabled);
+[[nodiscard]] bool FreeQrPremiumEnabled();
+void SetFreeQrPremiumEnabled(bool enabled);
+[[nodiscard]] ColorSource CurrentColorSource();
+void SetCurrentColorSource(ColorSource source);
+[[nodiscard]] FinderShape CurrentTopRightShape();
+void SetCurrentTopRightShape(FinderShape shape);
+[[nodiscard]] FinderShape CurrentBottomLeftShape();
+void SetCurrentBottomLeftShape(FinderShape shape);
+[[nodiscard]] QColor ResolveAccentColor(ColorSource source);
 [[nodiscard]] RenderOptions DefaultOptions();
 [[nodiscard]] QString DotStyleName(DotStyle style);
+[[nodiscard]] QString ColorSourceName(ColorSource source);
+[[nodiscard]] QString FinderShapeName(FinderShape shape);
 [[nodiscard]] const std::vector<DotStyle> &AvailableDotStyles();
+[[nodiscard]] const std::vector<ColorSource> &AvailableColorSources();
+[[nodiscard]] const std::vector<FinderShape> &AvailableFinderShapes();
 
 // Interactive modal QR Code Share dialog box
 void ShowQrShareBox(

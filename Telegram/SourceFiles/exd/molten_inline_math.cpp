@@ -47,6 +47,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTimeZone>
 #include <QtCore/QUrl>
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QPalette>
 #include <QtGui/QTextCursor>
@@ -73,12 +75,32 @@ const auto kKeyEnabled = u"inline_math_enabled"_q;
 const auto kKeyCalculator = u"inline_math_calculator"_q;
 const auto kKeyUnits = u"inline_math_units"_q;
 const auto kKeyCurrency = u"inline_math_currency"_q;
+const auto kKeyCrypto = u"inline_math_crypto"_q;
 const auto kKeyTimeZones = u"inline_math_timezones"_q;
 const auto kKeyDegrees = u"inline_math_degrees"_q;
 const auto kKeyGrouping = u"inline_math_grouping"_q;
+const auto kKeyGhostPreview = u"inline_math_ghost_preview"_q;
 const auto kKeyMeasureSystem = u"inline_math_measure_system"_q;
 const auto kKeyTargetCurrency = u"inline_math_target_currency"_q;
 const auto kKeyReplaceExpr = u"inline_math_replace_expr"_q;
+
+[[nodiscard]] bool BoolDefaultTrue(const QString &key) {
+	const auto val = Exd::Config::Instance().valueOf(key);
+	return val.isBool() ? val.toBool() : true;
+}
+
+[[nodiscard]] bool IsCryptoCode(const QString &code) {
+	return code == u"BTC"_q
+		|| code == u"ETH"_q
+		|| code == u"SOL"_q
+		|| code == u"TON"_q
+		|| code == u"USDT"_q
+		|| code == u"USDC"_q
+		|| code == u"BNB"_q
+		|| code == u"DOGE"_q
+		|| code == u"XRP"_q
+		|| code == u"LTC"_q;
+}
 
 [[nodiscard]] bool IsCyrillicLocale() {
 	const auto id = Lang::LanguageIdOrDefault(Lang::Id()).toLower();
@@ -1141,7 +1163,7 @@ struct CurrencyMaps {
 	}
 
 	const auto converted = (*amount) * (fromUsd / toUsd);
-	const auto isCrypto = (targetCode == u"BTC"_q || targetCode == u"ETH"_q || targetCode == u"SOL"_q);
+	const auto isCrypto = IsCryptoCode(sourceCode) || IsCryptoCode(targetCode);
 	const auto formatted = FormatNumber(converted, isCrypto ? -1 : 2, true);
 	if (formatted.isEmpty()) {
 		return std::nullopt;
@@ -1539,6 +1561,10 @@ struct FieldMathState {
 			overlay->setSuggestion(QString());
 			return;
 		}
+		if (!BoolDefaultTrue(kKeyGhostPreview)) {
+			overlay->setSuggestion(QString());
+			return;
+		}
 		const auto prefix = Exd::Bool(kKeyReplaceExpr) ? u" -> "_q : QString();
 		overlay->setSuggestion(prefix + current->insertText);
 	}
@@ -1657,8 +1683,27 @@ std::optional<Suggestion> EvaluateAt(
 			return makeResult(*r);
 		}
 	}
-	if (ignoreSwitches || Exd::Bool(kKeyCurrency)) {
+	if (ignoreSwitches || Exd::Bool(kKeyCurrency) || BoolDefaultTrue(kKeyCrypto)) {
 		if (const auto r = TryEvalCurrency(segment, onRatesUpdated)) {
+			if (!ignoreSwitches) {
+				const auto upper = segment.toUpper();
+				const auto hasCrypto = upper.contains(u"BTC"_q)
+					|| upper.contains(u"ETH"_q)
+					|| upper.contains(u"SOL"_q)
+					|| upper.contains(u"TON"_q)
+					|| upper.contains(u"USDT"_q)
+					|| upper.contains(u"USDC"_q)
+					|| upper.contains(u"BNB"_q)
+					|| upper.contains(u"DOGE"_q)
+					|| upper.contains(u"XRP"_q)
+					|| upper.contains(u"LTC"_q);
+				if (hasCrypto && !BoolDefaultTrue(kKeyCrypto)) {
+					return std::nullopt;
+				}
+				if (!hasCrypto && !Exd::Bool(kKeyCurrency)) {
+					return std::nullopt;
+				}
+			}
 			return makeResult(*r);
 		}
 	}
@@ -1767,6 +1812,214 @@ void AttachToField(not_null<Ui::InputField*> field) {
 	});
 }
 
+void SetupSettingsInline(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller) {
+	const auto isRu = IsCyrillicLocale();
+	const auto weakController = base::make_weak(controller);
+
+	Exd::Md3::AddHeroHeader(
+		container,
+		isRu ? u"\u041C\u0433\u043D\u043E\u0432\u0435\u043D\u043D\u044B\u0435 \u0432\u044B\u0447\u0438\u0441\u043B\u0435\u043D\u0438\u044F"_q : u"Instant Inline Evaluator"_q,
+		isRu ? u"\u041C\u0430\u0442\u0435\u043C\u0430\u0442\u0438\u043A\u0430, \u0432\u0430\u043B\u044E\u0442\u044B, \u0435\u0434\u0438\u043D\u0438\u0446\u044B \u0438 \u0447\u0430\u0441\u043E\u0432\u044B\u0435 \u043F\u043E\u044F\u0441\u0430 \u043F\u043E '=' "_q.trimmed() : u"Math, currencies, units and timezones after '=' "_q.trimmed(),
+		&st::exdIconChats,
+		u"MD3"_q);
+
+	const auto masterCard = Exd::Md3::AddCard(container);
+	Exd::Md3::AddCardToggle(
+		masterCard,
+		isRu ? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0438 \u043F\u043E '=' "_q.trimmed() : u"Enable inline results on '=' "_q.trimmed(),
+		Exd::Bool(kKeyEnabled),
+		[](bool value) {
+			Exd::Config::Instance().setBool(kKeyEnabled, value);
+			Exd::Config::Instance().setBool(u"inline_math"_q, value);
+		});
+
+	Exd::Md3::AddSectionLabel(container, isRu ? u"\u0420\u0435\u0436\u0438\u043C\u044B"_q : u"Modules"_q);
+	const auto modulesCard = Exd::Md3::AddCard(container);
+	Exd::Md3::AddCardToggle(
+		modulesCard,
+		isRu ? u"\u041A\u0430\u043B\u044C\u043A\u0443\u043B\u044F\u0442\u043E\u0440 (250*14=, sqrt(144)=)"_q : u"Calculator (250*14=, sqrt(144)=)"_q,
+		Exd::Bool(kKeyCalculator),
+		[](bool value) { Exd::Config::Instance().setBool(kKeyCalculator, value); });
+	Exd::Md3::AddCardToggle(
+		modulesCard,
+		isRu ? u"\u0415\u0434\u0438\u043D\u0438\u0446\u044B \u0438\u0437\u043C\u0435\u0440\u0435\u043D\u0438\u044F (10 km to mi=, 30c=)"_q : u"Unit conversions (10 km to mi=, 30c=)"_q,
+		Exd::Bool(kKeyUnits),
+		[](bool value) { Exd::Config::Instance().setBool(kKeyUnits, value); });
+	Exd::Md3::AddCardToggle(
+		modulesCard,
+		isRu ? u"\u0412\u0430\u043B\u044E\u0442\u044B (100 usd in rub=)"_q : u"Currencies (100 usd in rub=)"_q,
+		Exd::Bool(kKeyCurrency),
+		[](bool value) { Exd::Config::Instance().setBool(kKeyCurrency, value); });
+	Exd::Md3::AddCardToggle(
+		modulesCard,
+		isRu ? u"\u041A\u0440\u0438\u043F\u0442\u043E\u0432\u0430\u043B\u044E\u0442\u044B (10 ton=, 0.1 btc=)"_q : u"Crypto (10 ton=, 0.1 btc=)"_q,
+		BoolDefaultTrue(kKeyCrypto),
+		[](bool value) { Exd::Config::Instance().setBool(kKeyCrypto, value); });
+	Exd::Md3::AddCardToggle(
+		modulesCard,
+		isRu ? u"\u0427\u0430\u0441\u043E\u0432\u044B\u0435 \u043F\u043E\u044F\u0441\u0430 (18:00 msk to utc=, now in tokyo=)"_q : u"Time zones (18:00 msk to utc=, now in tokyo=)"_q,
+		Exd::Bool(kKeyTimeZones),
+		[](bool value) { Exd::Config::Instance().setBool(kKeyTimeZones, value); });
+
+	Exd::Md3::AddSectionLabel(container, isRu ? u"\u041F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B"_q : u"Options"_q);
+	const auto optionsCard = Exd::Md3::AddCard(container);
+	Exd::Md3::AddCardToggle(
+		optionsCard,
+		isRu ? u"\u0422\u0440\u0438\u0433\u043E\u043D\u043E\u043C\u0435\u0442\u0440\u0438\u044F \u0432 \u0433\u0440\u0430\u0434\u0443\u0441\u0430\u0445 (deg / rad)"_q : u"Use degrees for trigonometry (deg / rad)"_q,
+		Exd::Bool(kKeyDegrees),
+		[](bool value) { Exd::Config::Instance().setBool(kKeyDegrees, value); });
+	Exd::Md3::AddCardToggle(
+		optionsCard,
+		isRu ? u"\u0420\u0430\u0437\u0434\u0435\u043B\u044F\u0442\u044C \u0440\u0430\u0437\u0440\u044F\u0434\u044B \u0442\u044B\u0441\u044F\u0447"_q : u"Group thousands in results"_q,
+		Exd::Bool(kKeyGrouping),
+		[](bool value) { Exd::Config::Instance().setBool(kKeyGrouping, value); });
+	Exd::Md3::AddCardToggle(
+		optionsCard,
+		isRu ? u"\u041F\u0440\u0438\u0437\u0440\u0430\u0447\u043D\u0430\u044F \u043F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430 \u043F\u0440\u0438 \u0432\u0432\u043E\u0434\u0435"_q : u"Ghost preview while typing"_q,
+		BoolDefaultTrue(kKeyGhostPreview),
+		[](bool value) { Exd::Config::Instance().setBool(kKeyGhostPreview, value); });
+	Exd::Md3::AddCardToggle(
+		optionsCard,
+		isRu ? u"\u0417\u0430\u043C\u0435\u043D\u044F\u0442\u044C \u0432\u044B\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u0432\u043C\u0435\u0441\u0442\u043E \u0434\u043E\u043F\u0438\u0441\u044B\u0432\u0430\u043D\u0438\u044F"_q : u"Replace expression instead of appending"_q,
+		Exd::Bool(kKeyReplaceExpr),
+		[](bool value) { Exd::Config::Instance().setBool(kKeyReplaceExpr, value); });
+
+	const auto measureName = [=](int mode) -> QString {
+		if (isRu) {
+			if (mode == 1) return u"\u041C\u0435\u0442\u0440\u0438\u0447\u0435\u0441\u043A\u0430\u044F"_q;
+			if (mode == 2) return u"\u0418\u043C\u043F\u0435\u0440\u0441\u043A\u0430\u044F"_q;
+			return u"\u0410\u0432\u0442\u043E"_q;
+		}
+		if (mode == 1) return u"Metric"_q;
+		if (mode == 2) return u"Imperial"_q;
+		return u"Auto"_q;
+	};
+	const auto measureWrap = optionsCard->add(object_ptr<Ui::VerticalLayout>(optionsCard));
+	const auto weakMeasure = QPointer<Ui::VerticalLayout>(measureWrap);
+	const auto rebuildMeasure = optionsCard->lifetime().make_state<Fn<void()>>();
+	*rebuildMeasure = [=] {
+		if (!weakMeasure) return;
+		weakMeasure->clear();
+		const auto mode = Exd::Int(kKeyMeasureSystem);
+		Exd::Md3::AddCardRow(
+			weakMeasure,
+			isRu ? u"\u0421\u0438\u0441\u0442\u0435\u043C\u0430 \u043C\u0435\u0440"_q : u"Measurement system"_q,
+			isRu ? u"\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F"_q : u"Click to cycle target units"_q,
+			[=] {
+				Exd::Config::Instance().setInt(kKeyMeasureSystem, (Exd::Int(kKeyMeasureSystem) + 1) % 3);
+				if (weakMeasure && *rebuildMeasure) (*rebuildMeasure)();
+			},
+			measureName(mode));
+		if (const auto card = weakMeasure->parentWidget()
+			; card && card->width() > 0) {
+			weakMeasure->resizeToWidth(card->width());
+		}
+	};
+	(*rebuildMeasure)();
+
+	const auto currencyField = optionsCard->add(
+		object_ptr<Ui::InputField>(
+			optionsCard,
+			st::defaultInputField,
+			rpl::single(isRu
+				? u"\u0412\u0430\u043B\u044E\u0442\u0430 \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E (\u043F\u0443\u0441\u0442\u043E = \u0430\u0432\u0442\u043E, \u043D\u0430\u043F\u0440. RUB, USD)"_q
+				: u"Default currency (empty = auto, e.g. USD, EUR, RUB)"_q),
+			Exd::String(kKeyTargetCurrency)),
+		style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(8)));
+	currencyField->setMaxLength(8);
+	currencyField->changes(
+	) | rpl::on_next([=] {
+		Exd::Config::Instance().setString(
+			kKeyTargetCurrency,
+			currencyField->getLastText().trimmed().toUpper());
+	}, currencyField->lifetime());
+
+	Exd::Md3::AddSectionLabel(
+		container,
+		isRu ? u"\u0416\u0438\u0432\u044B\u0435 \u043F\u0440\u0438\u043C\u0435\u0440\u044B (\u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u044F)"_q
+			: u"Live Examples (click to copy)"_q);
+	const auto examplesCard = Exd::Md3::AddCard(container);
+	const auto weakExamples = QPointer<Ui::VerticalLayout>(examplesCard);
+	const auto rebuildExamples = container->lifetime().make_state<Fn<void()>>();
+	*rebuildExamples = [=] {
+		if (!weakExamples) {
+			return;
+		}
+		weakExamples->clear();
+		struct ExampleSpec {
+			QString expr;
+			QString descEn;
+			QString descRu;
+		};
+		const std::vector<ExampleSpec> specs = {
+			{ u"125*8"_q, u"Calculator"_q, u"\u041A\u0430\u043B\u044C\u043A\u0443\u043B\u044F\u0442\u043E\u0440"_q },
+			{ u"100 usd in rub"_q, u"Currency"_q, u"\u0412\u0430\u043B\u044E\u0442\u044B"_q },
+			{ u"25 km to mi"_q, u"Units"_q, u"\u0415\u0434\u0438\u043D\u0438\u0446\u044B"_q },
+			{ u"14:00 utc in msk"_q, u"Time zones"_q, u"\u0427\u0430\u0441\u043E\u0432\u044B\u0435 \u043F\u043E\u044F\u0441\u0430"_q },
+		};
+		for (const auto &spec : specs) {
+			const auto probe = spec.expr + u"="_q;
+			const auto res = EvaluateAt(
+				probe,
+				int(probe.size()),
+				[=] {
+					if (weakExamples && *rebuildExamples) {
+						QMetaObject::invokeMethod(weakExamples, [=] {
+							if (weakExamples && *rebuildExamples) {
+								(*rebuildExamples)();
+							}
+						}, Qt::QueuedConnection);
+					}
+				},
+				true);
+			const auto valueText = res ? res->value : (isRu ? u"..."_q : u"..."_q);
+			const auto copyText = res ? (probe + u" "_q + res->value) : probe;
+			Exd::Md3::AddCardRow(
+				weakExamples,
+				probe,
+				(isRu ? spec.descRu : spec.descEn)
+					+ (res ? (u"  ->  "_q + res->value) : QString()),
+				[=] {
+					if (auto *cb = QGuiApplication::clipboard()) {
+						cb->setText(copyText);
+					}
+					if (const auto c = weakController.get()) {
+						c->showToast((isRu ? u"\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D\u043E: "_q : u"Copied: "_q) + copyText);
+					}
+				},
+				valueText);
+		}
+		if (const auto card = weakExamples->parentWidget()
+			; card && card->width() > 0) {
+			weakExamples->resizeToWidth(card->width());
+		}
+	};
+	(*rebuildExamples)();
+
+	Exd::Md3::AddSectionLabel(container, isRu ? u"\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430"_q : u"Live Preview"_q);
+	const auto previewCard = Exd::Md3::AddCard(container, 8);
+	const auto testField = previewCard->add(
+		object_ptr<Ui::InputField>(
+			previewCard,
+			st::defaultInputField,
+			rpl::single(isRu
+				? u"\u0412\u0432\u0435\u0434\u0438\u0442\u0435 250*14= \u0438 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 Tab \u0438\u043B\u0438 \u043F\u0440\u043E\u0431\u0435\u043B"_q
+				: u"Type 250*14= and press Tab or Space"_q)),
+		style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(4)));
+	AttachToField(testField);
+
+	previewCard->add(
+		object_ptr<Ui::FlatLabel>(
+			previewCard,
+			rpl::single(isRu
+				? u"\u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430 \u043F\u043E\u044F\u0432\u043B\u044F\u0435\u0442\u0441\u044F \u043F\u043E\u0441\u043B\u0435 '='. Tab \u0438\u043B\u0438 \u043F\u0440\u043E\u0431\u0435\u043B \u0432\u0441\u0442\u0430\u0432\u043B\u044F\u0435\u0442 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442, Backspace \u0441\u0440\u0430\u0437\u0443 \u043E\u0442\u043C\u0435\u043D\u044F\u0435\u0442 \u0432\u0441\u0442\u0430\u0432\u043A\u0443."_q
+				: u"Preview appears after '='. Press Tab or Space to insert, Backspace immediately to undo."_q),
+			st::boxDividerLabel),
+		style::margins(style::ConvertScale(14), style::ConvertScale(2), style::ConvertScale(14), style::ConvertScale(4)));
+}
+
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsCyrillicLocale();
@@ -1777,127 +2030,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		Exd::Md3::AddHeroHeader(
-			content,
-			isRu ? u"\u041C\u0433\u043D\u043E\u0432\u0435\u043D\u043D\u044B\u0435 \u0432\u044B\u0447\u0438\u0441\u043B\u0435\u043D\u0438\u044F"_q : u"Instant Inline Evaluator"_q,
-			isRu ? u"\u041C\u0430\u0442\u0435\u043C\u0430\u0442\u0438\u043A\u0430, \u0432\u0430\u043B\u044E\u0442\u044B, \u0435\u0434\u0438\u043D\u0438\u0446\u044B \u0438 \u0447\u0430\u0441\u043E\u0432\u044B\u0435 \u043F\u043E\u044F\u0441\u0430 \u043F\u043E '=' "_q.trimmed() : u"Math, currencies, units and timezones after '=' "_q.trimmed(),
-			&st::exdIconChats,
-			u"MD3"_q);
-
-		const auto masterCard = Exd::Md3::AddCard(content);
-		Exd::Md3::AddCardToggle(
-			masterCard,
-			isRu ? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0438 \u043F\u043E '=' "_q.trimmed() : u"Enable inline results on '=' "_q.trimmed(),
-			Exd::Bool(kKeyEnabled),
-			[](bool value) { Exd::Config::Instance().setBool(kKeyEnabled, value); });
-
-		Exd::Md3::AddSectionLabel(content, isRu ? u"\u0420\u0435\u0436\u0438\u043C\u044B"_q : u"Modules"_q);
-		const auto modulesCard = Exd::Md3::AddCard(content);
-		Exd::Md3::AddCardToggle(
-			modulesCard,
-			isRu ? u"\u041A\u0430\u043B\u044C\u043A\u0443\u043B\u044F\u0442\u043E\u0440 (250*14=, sqrt(144)=)"_q : u"Calculator (250*14=, sqrt(144)=)"_q,
-			Exd::Bool(kKeyCalculator),
-			[](bool value) { Exd::Config::Instance().setBool(kKeyCalculator, value); });
-		Exd::Md3::AddCardToggle(
-			modulesCard,
-			isRu ? u"\u0415\u0434\u0438\u043D\u0438\u0446\u044B \u0438\u0437\u043C\u0435\u0440\u0435\u043D\u0438\u044F (10 km to mi=, 30c=)"_q : u"Unit conversions (10 km to mi=, 30c=)"_q,
-			Exd::Bool(kKeyUnits),
-			[](bool value) { Exd::Config::Instance().setBool(kKeyUnits, value); });
-		Exd::Md3::AddCardToggle(
-			modulesCard,
-			isRu ? u"\u0412\u0430\u043B\u044E\u0442\u044B \u0438 \u043A\u0440\u0438\u043F\u0442\u0430 (100 usd to rub=, 10 ton=)"_q : u"Currencies & crypto (100 usd to rub=, 10 ton=)"_q,
-			Exd::Bool(kKeyCurrency),
-			[](bool value) { Exd::Config::Instance().setBool(kKeyCurrency, value); });
-		Exd::Md3::AddCardToggle(
-			modulesCard,
-			isRu ? u"\u0427\u0430\u0441\u043E\u0432\u044B\u0435 \u043F\u043E\u044F\u0441\u0430 (18:00 msk to utc=, now in tokyo=)"_q : u"Time zones (18:00 msk to utc=, now in tokyo=)"_q,
-			Exd::Bool(kKeyTimeZones),
-			[](bool value) { Exd::Config::Instance().setBool(kKeyTimeZones, value); });
-
-		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B"_q : u"Options"_q);
-		const auto optionsCard = Exd::Md3::AddCard(content);
-		Exd::Md3::AddCardToggle(
-			optionsCard,
-			isRu ? u"\u0422\u0440\u0438\u0433\u043E\u043D\u043E\u043C\u0435\u0442\u0440\u0438\u044F \u0432 \u0433\u0440\u0430\u0434\u0443\u0441\u0430\u0445"_q : u"Use degrees for trigonometry"_q,
-			Exd::Bool(kKeyDegrees),
-			[](bool value) { Exd::Config::Instance().setBool(kKeyDegrees, value); });
-		Exd::Md3::AddCardToggle(
-			optionsCard,
-			isRu ? u"\u0420\u0430\u0437\u0434\u0435\u043B\u044F\u0442\u044C \u0440\u0430\u0437\u0440\u044F\u0434\u044B \u0442\u044B\u0441\u044F\u0447"_q : u"Group thousands in results"_q,
-			Exd::Bool(kKeyGrouping),
-			[](bool value) { Exd::Config::Instance().setBool(kKeyGrouping, value); });
-		Exd::Md3::AddCardToggle(
-			optionsCard,
-			isRu ? u"\u0417\u0430\u043C\u0435\u043D\u044F\u0442\u044C \u0432\u044B\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u0432\u043C\u0435\u0441\u0442\u043E \u0434\u043E\u043F\u0438\u0441\u044B\u0432\u0430\u043D\u0438\u044F"_q : u"Replace expression instead of appending"_q,
-			Exd::Bool(kKeyReplaceExpr),
-			[](bool value) { Exd::Config::Instance().setBool(kKeyReplaceExpr, value); });
-
-		const auto measureName = [=](int mode) -> QString {
-			if (isRu) {
-				if (mode == 1) return u"\u041C\u0435\u0442\u0440\u0438\u0447\u0435\u0441\u043A\u0430\u044F"_q;
-				if (mode == 2) return u"\u0418\u043C\u043F\u0435\u0440\u0441\u043A\u0430\u044F"_q;
-				return u"\u0410\u0432\u0442\u043E"_q;
-			}
-			if (mode == 1) return u"Metric"_q;
-			if (mode == 2) return u"Imperial"_q;
-			return u"Auto"_q;
-		};
-		const auto measureWrap = optionsCard->add(object_ptr<Ui::VerticalLayout>(optionsCard));
-		const auto weakMeasure = QPointer<Ui::VerticalLayout>(measureWrap);
-		const auto rebuildMeasure = optionsCard->lifetime().make_state<Fn<void()>>();
-		*rebuildMeasure = [=] {
-			if (!weakMeasure) return;
-			weakMeasure->clear();
-			const auto mode = Exd::Int(kKeyMeasureSystem);
-			Exd::Md3::AddCardRow(
-				weakMeasure,
-				isRu ? u"\u0421\u0438\u0441\u0442\u0435\u043C\u0430 \u043C\u0435\u0440"_q : u"Measurement system"_q,
-				isRu ? u"\u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F"_q : u"Click to cycle target units"_q,
-				[=] {
-					Exd::Config::Instance().setInt(kKeyMeasureSystem, (Exd::Int(kKeyMeasureSystem) + 1) % 3);
-					if (weakMeasure && *rebuildMeasure) (*rebuildMeasure)();
-				},
-				measureName(mode));
-		};
-		(*rebuildMeasure)();
-
-		const auto currencyField = optionsCard->add(
-			object_ptr<Ui::InputField>(
-				optionsCard,
-				st::defaultInputField,
-				rpl::single(isRu
-					? u"\u0412\u0430\u043B\u044E\u0442\u0430 \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E (\u043F\u0443\u0441\u0442\u043E = \u0430\u0432\u0442\u043E, \u043D\u0430\u043F\u0440. RUB, USD)"_q
-					: u"Default currency (empty = auto, e.g. USD, EUR, RUB)"_q),
-				Exd::String(kKeyTargetCurrency)),
-			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(8)));
-		currencyField->setMaxLength(8);
-		currencyField->changes(
-		) | rpl::on_next([=] {
-			Exd::Config::Instance().setString(
-				kKeyTargetCurrency,
-				currencyField->getLastText().trimmed().toUpper());
-		}, currencyField->lifetime());
-
-		Exd::Md3::AddSectionLabel(content, isRu ? u"\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430"_q : u"Live Preview"_q);
-		const auto previewCard = Exd::Md3::AddCard(content, 8);
-		const auto testField = previewCard->add(
-			object_ptr<Ui::InputField>(
-				previewCard,
-				st::defaultInputField,
-				rpl::single(isRu
-					? u"\u0412\u0432\u0435\u0434\u0438\u0442\u0435 250*14= \u0438 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 Tab \u0438\u043B\u0438 \u043F\u0440\u043E\u0431\u0435\u043B"_q
-					: u"Type 250*14= and press Tab or Space"_q)),
-			style::margins(style::ConvertScale(14), style::ConvertScale(4), style::ConvertScale(14), style::ConvertScale(4)));
-		AttachToField(testField);
-
-		previewCard->add(
-			object_ptr<Ui::FlatLabel>(
-				previewCard,
-				rpl::single(isRu
-					? u"\u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0430 \u043F\u043E\u044F\u0432\u043B\u044F\u0435\u0442\u0441\u044F \u043F\u043E\u0441\u043B\u0435 '='. Tab \u0438\u043B\u0438 \u043F\u0440\u043E\u0431\u0435\u043B \u0432\u0441\u0442\u0430\u0432\u043B\u044F\u0435\u0442 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442, Backspace \u0441\u0440\u0430\u0437\u0443 \u043E\u0442\u043C\u0435\u043D\u044F\u0435\u0442 \u0432\u0441\u0442\u0430\u0432\u043A\u0443."_q
-					: u"Preview appears after '='. Press Tab or Space to insert, Backspace immediately to undo."_q),
-				st::boxDividerLabel),
-			style::margins(style::ConvertScale(14), style::ConvertScale(2), style::ConvertScale(14), style::ConvertScale(4)));
+		SetupSettingsInline(content, controller);
 
 		Ui::AddSkip(content, style::ConvertScale(8));
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });

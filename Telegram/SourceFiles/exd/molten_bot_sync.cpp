@@ -1125,6 +1125,17 @@ void EnsureBotReady(
 	});
 }
 
+int AccentSwatchCount() {
+	return int(kSwatchColors.size());
+}
+
+QColor AccentSwatchColor(int index) {
+	if (index < 0 || index >= int(kSwatchColors.size())) {
+		return QColor();
+	}
+	return kSwatchColors[size_t(index)];
+}
+
 void ShowProfileStylingBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
@@ -1155,6 +1166,33 @@ void ShowProfileStylingBox(not_null<Window::SessionController*> controller) {
 				? u"\u0412\u0438\u0434\u043D\u043E \u0432\u0441\u0435\u043C \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044F\u043C MoltenGram \u0431\u0435\u0437 Telegram Premium"_q
 				: u"Visible to all MoltenGram users without Telegram Premium"_q,
 			&st::exdIconAppearance);
+
+		// 0. Feature toggles
+		Exd::Md3::AddSectionLabel(
+			container,
+			isRu ? u"\u0424\u0443\u043D\u043A\u0446\u0438\u0438"_q : u"Features"_q);
+		const auto featuresCard = Exd::Md3::AddCard(container);
+		Exd::Md3::AddCardToggle(
+			featuresCard,
+			tr::lng_molten_custom_emoji_status(tr::now),
+			Exd::Config::Instance().boolValue(u"molten_custom_emoji_status"_q),
+			[](bool checked) {
+				Exd::Config::Instance().setBool(u"molten_custom_emoji_status"_q, checked);
+			});
+		Exd::Md3::AddCardToggle(
+			featuresCard,
+			tr::lng_molten_free_profile_appearance(tr::now),
+			Exd::Config::Instance().boolValue(u"molten_free_profile_appearance"_q),
+			[](bool checked) {
+				Exd::Config::Instance().setBool(u"molten_free_profile_appearance"_q, checked);
+			});
+		Exd::Md3::AddCardToggle(
+			featuresCard,
+			tr::lng_molten_clean_bio_display(tr::now),
+			Exd::Config::Instance().boolValue(u"molten_clean_bio_display"_q),
+			[](bool checked) {
+				Exd::Config::Instance().setBool(u"molten_clean_bio_display"_q, checked);
+			});
 
 		// 1. Companion Bot Sync Section
 		Exd::Md3::AddSectionLabel(

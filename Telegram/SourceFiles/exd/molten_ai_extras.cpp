@@ -194,6 +194,79 @@ void RunQuickAction(
 	Exd::AiChatSend(controller, prompt);
 }
 
+void SetupCatalogInline(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller) {
+	const auto isRu = IsRuLocale();
+	const auto weakController = base::make_weak(controller);
+	const auto filterCard = Exd::Md3::AddCard(container);
+	Exd::Md3::AddCardToggle(
+		filterCard,
+		isRu
+			? u"\u0424\u0438\u043B\u044C\u0442\u0440\u043E\u0432\u0430\u0442\u044C \u0431\u043B\u043E\u043A\u0438 <think> (\u0440\u0430\u0441\u0441\u0443\u0436\u0434\u0435\u043D\u0438\u044F)"_q
+			: u"Filter <think> reasoning blocks"_q,
+		FilterReasoningEnabled(),
+		[](bool value) { Exd::Config::Instance().setBool(kKeyFilterReasoning, value); });
+
+	Exd::Md3::AddSectionLabel(
+		container,
+		isRu ? u"\u041F\u0440\u0435\u0441\u0435\u0442\u044B \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u043E\u0432"_q : u"Provider Presets"_q);
+	const auto presetsCard = Exd::Md3::AddCard(container);
+	const auto weakPresets = QPointer<Ui::VerticalLayout>(presetsCard);
+	const auto rebuildPresets = container->lifetime().make_state<Fn<void()>>();
+	*rebuildPresets = [=] {
+		if (!weakPresets) {
+			return;
+		}
+		weakPresets->clear();
+		const auto activeProvider = Exd::Int(kKeyLlmProvider);
+		const auto activeModel = Exd::String(kKeyLlmModel);
+		const auto activeEndpoint = Exd::String(kKeyLlmEndpoint);
+		for (const auto &preset : ProviderPresets()) {
+			const auto isActive = (preset.id == u"gemini"_q)
+				? (activeProvider == 0 && activeEndpoint.isEmpty())
+				: (preset.id == u"ollama"_q)
+				? (activeProvider == 6 && activeModel == preset.defaultModel)
+				: (preset.id == u"lmstudio"_q)
+				? (activeProvider == 7 && activeModel == preset.defaultModel)
+				: (activeModel == preset.defaultModel
+					&& activeEndpoint == preset.baseUrl);
+			const auto badge = isActive
+				? (isRu ? u"\u0410\u043A\u0442\u0438\u0432\u0435\u043D"_q : u"Active"_q)
+				: (!preset.requiresKey
+					? (isRu ? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u043E"_q : u"Local"_q)
+					: QString());
+			Exd::Md3::AddCardRow(
+				weakPresets,
+				preset.title,
+				preset.defaultModel.isEmpty()
+					? preset.baseUrl
+					: (preset.defaultModel
+						+ QString::fromUtf8(" \xC2\xB7 ")
+						+ preset.baseUrl),
+				[=] {
+					ApplyProviderPreset(preset);
+					if (weakPresets && *rebuildPresets) {
+						(*rebuildPresets)();
+					}
+					if (const auto c = weakController.get()) {
+						c->showToast((isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440: "_q : u"Active provider: "_q)
+							+ preset.title);
+					}
+				},
+				badge,
+				QColor(),
+				QColor(),
+				isActive);
+		}
+		if (const auto card = weakPresets->parentWidget()
+			; card && card->width() > 0) {
+			weakPresets->resizeToWidth(card->width());
+		}
+	};
+	(*rebuildPresets)();
+}
+
 void ShowAiCatalogBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRuLocale();
@@ -204,77 +277,10 @@ void ShowAiCatalogBox(not_null<Window::SessionController*> controller) {
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto content = box->verticalLayout();
-		const auto weakBox = base::make_weak(box.get());
 		const auto weakController = base::make_weak(controller);
 
 		Ui::AddSkip(content, style::ConvertScale(4));
-
-		const auto filterCard = Exd::Md3::AddCard(content);
-		Exd::Md3::AddCardToggle(
-			filterCard,
-			isRu
-				? u"\u0424\u0438\u043B\u044C\u0442\u0440\u043E\u0432\u0430\u0442\u044C \u0431\u043B\u043E\u043A\u0438 <think> (\u0440\u0430\u0441\u0441\u0443\u0436\u0434\u0435\u043D\u0438\u044F)"_q
-				: u"Filter <think> reasoning blocks"_q,
-			FilterReasoningEnabled(),
-			[](bool value) { Exd::Config::Instance().setBool(kKeyFilterReasoning, value); });
-
-		Exd::Md3::AddSectionLabel(
-			content,
-			isRu ? u"\u041F\u0440\u0435\u0441\u0435\u0442\u044B \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u043E\u0432"_q : u"Provider Presets"_q);
-		const auto presetsCard = Exd::Md3::AddCard(content);
-		const auto weakPresets = QPointer<Ui::VerticalLayout>(presetsCard);
-		const auto rebuildPresets = box->lifetime().make_state<Fn<void()>>();
-		*rebuildPresets = [=] {
-			if (!weakBox || !weakPresets) {
-				return;
-			}
-			weakPresets->clear();
-			const auto activeProvider = Exd::Int(kKeyLlmProvider);
-			const auto activeModel = Exd::String(kKeyLlmModel);
-			const auto activeEndpoint = Exd::String(kKeyLlmEndpoint);
-			for (const auto &preset : ProviderPresets()) {
-				const auto isActive = (preset.id == u"gemini"_q)
-					? (activeProvider == 0 && activeEndpoint.isEmpty())
-					: (preset.id == u"ollama"_q)
-					? (activeProvider == 6 && activeModel == preset.defaultModel)
-					: (preset.id == u"lmstudio"_q)
-					? (activeProvider == 7 && activeModel == preset.defaultModel)
-					: (activeModel == preset.defaultModel
-						&& activeEndpoint == preset.baseUrl);
-				const auto badge = isActive
-					? (isRu ? u"\u0410\u043A\u0442\u0438\u0432\u0435\u043D"_q : u"Active"_q)
-					: (!preset.requiresKey
-						? (isRu ? u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u043E"_q : u"Local"_q)
-						: QString());
-				Exd::Md3::AddCardRow(
-					weakPresets,
-					preset.title,
-					preset.defaultModel.isEmpty()
-						? preset.baseUrl
-						: (preset.defaultModel
-							+ QString::fromUtf8(" \xC2\xB7 ")
-							+ preset.baseUrl),
-					[=] {
-						ApplyProviderPreset(preset);
-						if (weakBox && *rebuildPresets) {
-							(*rebuildPresets)();
-						}
-						if (const auto c = weakController.get()) {
-							c->showToast((isRu ? u"\u0412\u044B\u0431\u0440\u0430\u043D \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440: "_q : u"Active provider: "_q)
-								+ preset.title);
-						}
-					},
-					badge,
-					QColor(),
-					QColor(),
-					isActive);
-			}
-			if (const auto card = weakPresets->parentWidget()
-				; card && card->width() > 0) {
-				weakPresets->resizeToWidth(card->width());
-			}
-		};
-		(*rebuildPresets)();
+		SetupCatalogInline(content, controller);
 
 		Exd::Md3::AddSectionLabel(content, isRu ? u"\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u044F"_q : u"Quick Actions"_q);
 		const auto actionsCard = Exd::Md3::AddCard(content);

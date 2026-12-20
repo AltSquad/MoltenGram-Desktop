@@ -85,6 +85,12 @@ struct PillInfo {
 [[nodiscard]] bool Enabled();
 [[nodiscard]] bool PillEnabled(PillType type);
 void SetPillEnabled(PillType type, bool enabled);
+[[nodiscard]] bool InfiniteScrollingEnabled();
+void SetInfiniteScrollingEnabled(bool enabled);
+[[nodiscard]] QStringList ResolvedPillOrder();
+void SetPillOrder(const QStringList &order);
+[[nodiscard]] QString PillOrderDisplayName(const QString &id, bool isRu);
+[[nodiscard]] QString PillIdForType(PillType type);
 
 // Formatting helpers
 [[nodiscard]] QString FormatSpeed(int64 bytesPerSec);
@@ -104,6 +110,14 @@ void SetPillEnabled(PillType type, bool enabled);
 void SetWeatherUnit(WeatherUnit unit);
 void ToggleWeatherUnit();
 [[nodiscard]] QString CurrentWeatherCity();
+[[nodiscard]] QString WeatherLat();
+[[nodiscard]] QString WeatherLon();
+[[nodiscard]] int WeatherRefreshMinutes();
+void SetWeatherRefreshMinutes(int minutes);
+[[nodiscard]] bool HasWeatherData();
+[[nodiscard]] double WeatherTemperatureCelsius();
+[[nodiscard]] int WeatherCode();
+[[nodiscard]] QString WeatherConditionText(bool isRu);
 void SetWeatherLocation(const QString &city, const QString &lat, const QString &lon);
 
 // Rates customizable tickers helpers
@@ -172,6 +186,7 @@ private:
 // Settings Box
 void ShowSettingsBox(not_null<Window::SessionController*> controller);
 void ShowDcStatusBox(not_null<Window::SessionController*> controller);
+void ShowPillOrderBox(not_null<Window::SessionController*> controller);
 
 struct CustomPillDef {
 	QString id;

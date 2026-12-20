@@ -101,10 +101,12 @@ const auto kUsdKey = u"pillstack_usd"_q;
 const auto kEurKey = u"pillstack_eur"_q;
 const auto kGoldKey = u"pillstack_gold"_q;
 const auto kPillOrderKey = u"pillstack_order"_q;
+const auto kInfiniteScrollingKey = u"pillstack_infinite_scrolling"_q;
 const auto kWeatherCityKey = u"pillstack_location_city"_q;
 const auto kWeatherLatKey = u"pillstack_location_lat"_q;
 const auto kWeatherLonKey = u"pillstack_location_lon"_q;
 const auto kWeatherUnitKey = u"pillstack_weather_unit"_q;
+const auto kWeatherIntervalKey = u"pillstack_weather_interval"_q;
 const auto kRatePairKey = u"pillstack_rate_pair"_q;
 const auto kRateTickersKey = u"pillstack_rate_tickers"_q;
 const auto kNetSpeedModeKey = u"pillstack_speed_mode"_q;
@@ -949,6 +951,71 @@ QString CurrentWeatherCity() {
 	return ConfigString(kWeatherCityKey, u"Berlin"_q);
 }
 
+QString WeatherLat() {
+	return ConfigString(kWeatherLatKey, u"52.5200"_q);
+}
+
+QString WeatherLon() {
+	return ConfigString(kWeatherLonKey, u"13.4050"_q);
+}
+
+int WeatherRefreshMinutes() {
+	return std::clamp(ConfigInt(kWeatherIntervalKey, 15), 5, 120);
+}
+
+void SetWeatherRefreshMinutes(int minutes) {
+	SetConfigInt(kWeatherIntervalKey, std::clamp(minutes, 5, 120));
+}
+
+bool HasWeatherData() {
+	return GetWeatherState().hasData;
+}
+
+double WeatherTemperatureCelsius() {
+	return GetWeatherState().temperature;
+}
+
+int WeatherCode() {
+	return GetWeatherState().weatherCode;
+}
+
+QString WeatherConditionText(bool isRu) {
+	const auto &state = GetWeatherState();
+	if (!state.hasData) {
+		return isRu ? u"\u041D\u0435\u0442 \u0434\u0430\u043D\u043D\u044B\u0445"_q : u"No data"_q;
+	}
+	return WeatherCodeToTag(state.weatherCode, isRu);
+}
+
+bool InfiniteScrollingEnabled() {
+	return ConfigBool(kInfiniteScrollingKey, false);
+}
+
+void SetInfiniteScrollingEnabled(bool enabled) {
+	SetConfigBool(kInfiniteScrollingKey, enabled);
+}
+
+QString PillIdForType(PillType type) {
+	switch (type) {
+	case PillType::DcPing: return u"dc_ping"_q;
+	case PillType::NetSpeed: return u"net_speed"_q;
+	case PillType::Ram: return u"ram"_q;
+	case PillType::Ghost: return u"ghost"_q;
+	case PillType::Proxy: return u"proxy"_q;
+	case PillType::Weather: return u"weather"_q;
+	case PillType::Rates: return u"rates"_q;
+	case PillType::Cpu: return u"cpu"_q;
+	case PillType::Cache: return u"cache"_q;
+	case PillType::Btc: return u"btc"_q;
+	case PillType::Eth: return u"eth"_q;
+	case PillType::Usd: return u"usd"_q;
+	case PillType::Eur: return u"eur"_q;
+	case PillType::Gold: return u"gold"_q;
+	case PillType::Custom:
+	default: return u"custom"_q;
+	}
+}
+
 void SetWeatherLocation(const QString &city, const QString &lat, const QString &lon) {
 	SetConfigString(kWeatherCityKey, city.trimmed());
 	SetConfigString(kWeatherLatKey, lat.trimmed());
@@ -1164,7 +1231,8 @@ void RefreshWeather(bool force) {
 	auto &state = GetWeatherState();
 	const auto now = QDateTime::currentMSecsSinceEpoch();
 	if (!force) {
-		if (state.hasData && state.lastFetch > 0 && (now - state.lastFetch < 15 * 60 * 1000)) {
+		const auto intervalMs = qint64(WeatherRefreshMinutes()) * 60 * 1000;
+		if (state.hasData && state.lastFetch > 0 && (now - state.lastFetch < intervalMs)) {
 			return;
 		}
 		if (state.nextRetryAt > 0 && now < state.nextRetryAt) {
@@ -1596,6 +1664,14 @@ Widget::Widget(QWidget *parent, Window::SessionController *controller)
 			if (shouldShow && isVisible()) {
 				updateData();
 			}
+		} else if (key == kWeatherUnitKey) {
+			GetWeatherState().isFahrenheit = (ConfigInt(kWeatherUnitKey, 0) == 1);
+			rebuildPills();
+			update();
+		} else if (key == kWeatherCityKey || key == kWeatherLatKey || key == kWeatherLonKey) {
+			RefreshWeather(true);
+		} else if (key == kRateTickersKey) {
+			RefreshRates(true);
 		} else if (Enabled() && !_suppressedByHeader && isVisible()) {
 			updateData();
 		} else {
@@ -1963,7 +2039,13 @@ void Widget::wheelEvent(QWheelEvent *e) {
 	const auto d = (delta.x() != 0) ? delta.x() : delta.y();
 	if (d != 0) {
 		const auto step = style::ConvertScale(35);
-		_scrollX = std::clamp(_scrollX - (d > 0 ? step : -step), 0, _maxScrollX);
+		const auto next = _scrollX - (d > 0 ? step : -step);
+		if (InfiniteScrollingEnabled() && _maxScrollX > 0) {
+			const auto span = _maxScrollX + 1;
+			_scrollX = ((next % span) + span) % span;
+		} else {
+			_scrollX = std::clamp(next, 0, _maxScrollX);
+		}
 		update();
 		e->accept();
 	}
@@ -1974,7 +2056,13 @@ void Widget::mouseMoveEvent(QMouseEvent *e) {
 		const auto dx = e->pos().x() - _dragStartPos.x();
 		if (std::abs(dx) > style::ConvertScale(3)) {
 			_dragging = true;
-			_scrollX = std::clamp(_dragStartScrollX - dx, 0, _maxScrollX);
+			const auto next = _dragStartScrollX - dx;
+			if (InfiniteScrollingEnabled() && _maxScrollX > 0) {
+				const auto span = _maxScrollX + 1;
+				_scrollX = ((next % span) + span) % span;
+			} else {
+				_scrollX = std::clamp(next, 0, _maxScrollX);
+			}
 			_pressedIndex = -1;
 			update();
 			return;
@@ -2636,9 +2724,7 @@ void ShowDcStatusBox(not_null<Window::SessionController*> controller) {
 	}));
 }
 
-namespace {
-
-[[nodiscard]] QStringList ResolvedPillOrder() {
+QStringList ResolvedPillOrder() {
 	const QStringList defaults = {
 		u"dc_ping"_q, u"net_speed"_q, u"ram"_q, u"ghost"_q, u"proxy"_q,
 		u"weather"_q, u"rates"_q, u"cpu"_q, u"cache"_q, u"btc"_q,
@@ -2667,7 +2753,11 @@ namespace {
 	return out;
 }
 
-[[nodiscard]] QString PillOrderDisplayName(const QString &id, bool isRu) {
+void SetPillOrder(const QStringList &order) {
+	SetConfigString(kPillOrderKey, order.join(u','));
+}
+
+QString PillOrderDisplayName(const QString &id, bool isRu) {
 	if (id == u"dc_ping"_q) return isRu ? u"\u041F\u0438\u043D\u0433 DC"_q : u"DC Ping"_q;
 	if (id == u"net_speed"_q) return isRu ? u"\u0421\u043A\u043E\u0440\u043E\u0441\u0442\u044C \u0441\u0435\u0442\u0438"_q : u"Network Speed"_q;
 	if (id == u"ram"_q) return u"RAM"_q;
@@ -2723,7 +2813,7 @@ void ShowPillOrderBox(not_null<Window::SessionController*> controller) {
 					auto next = ResolvedPillOrder();
 					if (i < int(next.size())) {
 						next.swapItemsAt(i - 1, i);
-						SetConfigString(kPillOrderKey, next.join(u','));
+						SetPillOrder(next);
 					}
 					box->closeBox();
 					ShowPillOrderBox(controller);
@@ -2732,15 +2822,13 @@ void ShowPillOrderBox(not_null<Window::SessionController*> controller) {
 		}
 
 		box->addLeftButton(rpl::single(isRu ? u"\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C"_q : u"Reset"_q), [=] {
-			SetConfigString(kPillOrderKey, QString());
+			SetPillOrder({});
 			box->closeBox();
 			ShowPillOrderBox(controller);
 		});
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
-
-} // namespace
 
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	const auto isRu = IsRu();

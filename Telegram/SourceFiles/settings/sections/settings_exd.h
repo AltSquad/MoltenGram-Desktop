@@ -14,19 +14,45 @@ class VerticalLayout;
 
 namespace Settings {
 
+// Root & primary 7 categories (+ preserved legacy IDs for deep links)
 [[nodiscard]] Type ExdId();
 [[nodiscard]] Type ExdGeneralId();
 [[nodiscard]] Type ExdAppearanceId();
 [[nodiscard]] Type ExdChatsId();
+[[nodiscard]] Type ExdPrivacyId();
+[[nodiscard]] Type ExdAiHubId();
 [[nodiscard]] Type ExdPluginsId();
 [[nodiscard]] Type ExdOtherId();
+
+// Existing sub-pages (preserved for callers & deep links)
 [[nodiscard]] Type ExdPluginsEngineId();
 [[nodiscard]] Type ExdNavigationId();
 [[nodiscard]] Type ExdAiChatId();
-[[nodiscard]] Type ExdPrivacyId();
 [[nodiscard]] Type ExdNetworkId();
 [[nodiscard]] Type ExdUpdatesId();
 [[nodiscard]] Type ExdSupportId();
+
+// Inline sub-pages (replacing modal GenericBox settings screens)
+[[nodiscard]] Type ExdGlassId();
+[[nodiscard]] Type ExdFontsId();
+[[nodiscard]] Type ExdQrId();
+[[nodiscard]] Type ExdAvatarShapesId();
+[[nodiscard]] Type ExdChipFoldersId();
+[[nodiscard]] Type ExdFabId();
+[[nodiscard]] Type ExdPillStackId();
+[[nodiscard]] Type ExdWeatherId();
+[[nodiscard]] Type ExdPlayerId();
+[[nodiscard]] Type ExdMenusButtonsId();
+[[nodiscard]] Type ExdHideElementsId();
+[[nodiscard]] Type ExdFeedId();
+[[nodiscard]] Type ExdVoiceChangerId();
+[[nodiscard]] Type ExdMediaCameraId();
+[[nodiscard]] Type ExdInlineMathId();
+[[nodiscard]] Type ExdTorId();
+[[nodiscard]] Type ExdDeviceSpoofId();
+[[nodiscard]] Type ExdCloudId();
+[[nodiscard]] Type ExdTranslateId();
+[[nodiscard]] Type ExdProfileStylingId();
 
 void FillExdPluginsEngine(
 	not_null<Ui::VerticalLayout*> container,

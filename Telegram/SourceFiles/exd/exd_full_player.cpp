@@ -64,6 +64,7 @@
 #include <QtCore/QTimer>
 #include <QtCore/QUrlQuery>
 #include <QtGui/QClipboard>
+#include <QtGui/QFontMetrics>
 #include <QtGui/QGuiApplication>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
@@ -85,6 +86,8 @@ using Type = AudioMsgId::Type;
 struct Line {
 	crl::time time = 0;
 	QString text;
+	QString romanized;
+	QString translation;
 	int top = 0;
 	int height = 0;
 };
@@ -236,6 +239,141 @@ constexpr auto kMaxCoverBytes = qint64(8 * 1024 * 1024);
 	return ConfigBoolDefaultTrue(u"player_lrclib_lyrics"_q);
 }
 
+[[nodiscard]] bool PlayerLyricsTranslate() {
+	return ConfigBoolDefault(u"player_lyrics_translate"_q, false);
+}
+
+[[nodiscard]] bool PlayerLyricsRomanize() {
+	return ConfigBoolDefault(u"player_lyrics_romanize"_q, false);
+}
+
+[[nodiscard]] int PlayerLyricsStyle() {
+	return ConfigIntClamped(u"player_lyrics_style"_q, 0, 0, 3);
+}
+
+[[nodiscard]] bool PlayerLyricsSplitRoles() {
+	return ConfigBoolDefault(u"player_lyrics_split_roles"_q, false);
+}
+
+[[nodiscard]] bool PlayerLyricsTapToSeek() {
+	return ConfigBoolDefault(u"player_lyrics_tap_to_seek"_q, true);
+}
+
+[[nodiscard]] bool PlayerCrossfadeEnabled() {
+	return ConfigBoolDefault(u"player_crossfade"_q, false);
+}
+
+[[nodiscard]] int PlayerCrossfadeDuration() {
+	return ConfigIntClamped(u"player_crossfade_duration"_q, 4, 0, 12);
+}
+
+[[nodiscard]] int PlayerCrossfadeFadeOut() {
+	return ConfigIntClamped(u"player_crossfade_fade_out"_q, 4, 0, 12);
+}
+
+[[nodiscard]] int PlayerCrossfadeFadeIn() {
+	return ConfigIntClamped(u"player_crossfade_fade_in"_q, 3, 0, 12);
+}
+
+[[nodiscard]] bool PlayerLyricsProviderEnabled(const QString &id, bool def) {
+	return ConfigBoolDefault(u"player_lyrics_provider_"_q + id, def);
+}
+
+[[nodiscard]] QStringList PlayerLyricsProviderOrder() {
+	const auto def = u"lrclib,betterlyrics,netease,kugou,paxsenix,lyricsplus,zemer"_q;
+	const auto val = Exd::Config::Instance().valueOf(u"player_lyrics_provider_order"_q);
+	const auto raw = val.isString() ? val.toString().trimmed() : def;
+	auto result = raw.split(',', Qt::SkipEmptyParts);
+	if (result.isEmpty()) {
+		result = def.split(',', Qt::SkipEmptyParts);
+	}
+	return result;
+}
+
+[[nodiscard]] QString RomanizeText(const QString &input) {
+	if (input.isEmpty()) {
+		return QString();
+	}
+	bool hasCyrillic = false;
+	for (const auto ch : input) {
+		const auto code = ch.unicode();
+		if (code >= 0x0400 && code <= 0x04FF) {
+			hasCyrillic = true;
+			break;
+		}
+	}
+	if (!hasCyrillic) {
+		return QString();
+	}
+	QString out;
+	out.reserve(input.size() * 2);
+	for (const auto ch : input) {
+		const auto lower = ch.toLower();
+		const auto upper = (ch != lower);
+		QString rep;
+		switch (lower.unicode()) {
+		case 0x0430: rep = u"a"_q; break;
+		case 0x0431: rep = u"b"_q; break;
+		case 0x0432: rep = u"v"_q; break;
+		case 0x0433: rep = u"g"_q; break;
+		case 0x0434: rep = u"d"_q; break;
+		case 0x0435: rep = u"e"_q; break;
+		case 0x0451: rep = u"yo"_q; break;
+		case 0x0436: rep = u"zh"_q; break;
+		case 0x0437: rep = u"z"_q; break;
+		case 0x0438: rep = u"i"_q; break;
+		case 0x0439: rep = u"y"_q; break;
+		case 0x043A: rep = u"k"_q; break;
+		case 0x043B: rep = u"l"_q; break;
+		case 0x043C: rep = u"m"_q; break;
+		case 0x043D: rep = u"n"_q; break;
+		case 0x043E: rep = u"o"_q; break;
+		case 0x043F: rep = u"p"_q; break;
+		case 0x0440: rep = u"r"_q; break;
+		case 0x0441: rep = u"s"_q; break;
+		case 0x0442: rep = u"t"_q; break;
+		case 0x0443: rep = u"u"_q; break;
+		case 0x0444: rep = u"f"_q; break;
+		case 0x0445: rep = u"kh"_q; break;
+		case 0x0446: rep = u"ts"_q; break;
+		case 0x0447: rep = u"ch"_q; break;
+		case 0x0448: rep = u"sh"_q; break;
+		case 0x0449: rep = u"shch"_q; break;
+		case 0x044A: rep = QString(); break;
+		case 0x044B: rep = u"y"_q; break;
+		case 0x044C: rep = u"'"_q; break;
+		case 0x044D: rep = u"e"_q; break;
+		case 0x044E: rep = u"yu"_q; break;
+		case 0x044F: rep = u"ya"_q; break;
+		case 0x0456: rep = u"i"_q; break;
+		case 0x0457: rep = u"yi"_q; break;
+		case 0x0454: rep = u"ye"_q; break;
+		case 0x0491: rep = u"g"_q; break;
+		default: out.append(ch); continue;
+		}
+		if (upper && !rep.isEmpty()) {
+			rep[0] = rep[0].toUpper();
+		}
+		out.append(rep);
+	}
+	return out;
+}
+
+[[nodiscard]] bool IsRoleAnnotationLine(const QString &text) {
+	const auto t = text.trimmed();
+	if (t.isEmpty()) {
+		return false;
+	}
+	if ((t.startsWith('[') && t.endsWith(']'))
+		|| (t.startsWith('(') && t.endsWith(')'))) {
+		return true;
+	}
+	return t.startsWith(u"BG:"_q, Qt::CaseInsensitive)
+		|| t.startsWith(u"V1:"_q, Qt::CaseInsensitive)
+		|| t.startsWith(u"V2:"_q, Qt::CaseInsensitive)
+		|| t.startsWith(u"Chorus:"_q, Qt::CaseInsensitive);
+}
+
 [[nodiscard]] bool PlayerDiscSpin() {
 	return ConfigBoolDefault(u"player_disc_spin"_q, false);
 }
@@ -280,7 +418,7 @@ constexpr auto kMaxCoverBytes = qint64(8 * 1024 * 1024);
 			secs = parts[0].toDouble() * 60.0 + parts[1].toDouble();
 		} else {
 			auto cleaned = begin;
-			cleaned.remove(QLatin1Char('s'), Qt::CaseInsensitive);
+			cleaned.remove(u"s"_q, Qt::CaseInsensitive);
 			secs = cleaned.toDouble();
 		}
 		const auto mins = int(secs / 60.0);
@@ -577,6 +715,9 @@ private:
 	void tryBetterLyrics(int requestId, bool fallbackNetEase);
 	void tryNetEase(int requestId);
 	void loadNetEaseLyric(int requestId, qint64 id);
+	void requestLyricsTranslation(int requestId);
+	void updateCrossfade();
+	void restoreCrossfadeVolume();
 	bool applyLyrics(const QJsonObject &object);
 	void layoutLines();
 	void updateCurrentLine();
@@ -661,6 +802,8 @@ private:
 	float64 _wavePhase = 0.;
 	float64 _discAngle = 0.;
 	bool _pausedByMute = false;
+	float64 _crossfadeBaseVolume = -1.;
+	bool _crossfadeActive = false;
 
 	QNetworkAccessManager *_network = nullptr;
 	int _requestId = 0;
@@ -805,8 +948,14 @@ View::View(
 			|| key == u"md3"_q
 			|| key == u"ui_style_preset"_q) {
 			refreshFonts();
-		} else if (key == u"player_lrclib_lyrics"_q || key == u"player_lyrics_source"_q) {
+		} else if (key == u"player_lrclib_lyrics"_q
+			|| key == u"player_lyrics_source"_q
+			|| key == u"player_lyrics_translate"_q
+			|| key == u"player_lyrics_romanize"_q
+			|| key.startsWith(u"player_lyrics_provider_"_q)) {
 			requestLyrics();
+		} else if (key == u"player_crossfade"_q && !PlayerCrossfadeEnabled()) {
+			restoreCrossfadeVolume();
 		} else if (key == u"player_online_cover"_q && OnlineCoverEnabled() && _cover.isNull()) {
 			checkCover();
 		}
@@ -824,6 +973,7 @@ View::View(
 		if (state.id.audio() != _document) {
 			loadTrack();
 		}
+		updateCrossfade();
 		updateWaveTimer();
 		updateCurrentLine();
 		update();
@@ -854,8 +1004,52 @@ View::View(
 }
 
 View::~View() {
+	restoreCrossfadeVolume();
 	if (_seeking) {
 		Media::Player::instance()->cancelSeeking(Type::Song);
+	}
+}
+
+void View::restoreCrossfadeVolume() {
+	if (_crossfadeActive && _crossfadeBaseVolume >= 0.) {
+		Core::App().settings().setSongVolume(_crossfadeBaseVolume);
+		_crossfadeActive = false;
+	}
+}
+
+void View::updateCrossfade() {
+	if (!PlayerCrossfadeEnabled()
+		|| !Media::Player::ShowPauseIcon(_state.state)
+		|| _state.frequency <= 0
+		|| _state.length <= 0) {
+		restoreCrossfadeVolume();
+		return;
+	}
+	const auto totalMs = _state.length * 1000 / _state.frequency;
+	const auto posMs = _state.position * 1000 / _state.frequency;
+	const auto remMs = std::max(crl::time(0), totalMs - posMs);
+	const auto fadeInMs = crl::time(PlayerCrossfadeFadeIn()) * 1000;
+	const auto fadeOutMs = crl::time(PlayerCrossfadeFadeOut()) * 1000;
+	if (_crossfadeBaseVolume < 0. && !_crossfadeActive) {
+		_crossfadeBaseVolume = Core::App().settings().songVolume();
+	}
+	float64 factor = 1.;
+	if (fadeInMs > 0 && posMs < fadeInMs && totalMs > fadeInMs * 2) {
+		factor = std::clamp(float64(posMs) / fadeInMs, 0.05, 1.);
+	} else if (fadeOutMs > 0 && remMs < fadeOutMs && totalMs > fadeOutMs * 2) {
+		factor = std::clamp(float64(remMs) / fadeOutMs, 0.05, 1.);
+	}
+	if (factor < 0.999) {
+		if (!_crossfadeActive) {
+			_crossfadeBaseVolume = Core::App().settings().songVolume();
+			_crossfadeActive = true;
+		}
+		if (_crossfadeBaseVolume > 0.01) {
+			Core::App().settings().setSongVolume(_crossfadeBaseVolume * factor);
+		}
+	} else if (_crossfadeActive) {
+		restoreCrossfadeVolume();
+		_crossfadeBaseVolume = -1.;
 	}
 }
 
@@ -1251,6 +1445,23 @@ void View::requestLyrics() {
 		tryBetterLyrics(requestId, false);
 		return;
 	}
+	if (source == 0) {
+		const auto order = PlayerLyricsProviderOrder();
+		for (const auto &rawId : order) {
+			const auto id = rawId.trimmed().toLower();
+			if (id == u"netease"_q && PlayerLyricsProviderEnabled(u"netease"_q, true)) {
+				tryNetEase(requestId);
+				return;
+			}
+			if (id == u"betterlyrics"_q && PlayerLyricsProviderEnabled(u"betterlyrics"_q, true)) {
+				tryBetterLyrics(requestId, PlayerLyricsProviderEnabled(u"netease"_q, true));
+				return;
+			}
+			if (id == u"lrclib"_q && PlayerLyricsProviderEnabled(u"lrclib"_q, true)) {
+				break;
+			}
+		}
+	}
 	const auto title = CleanTitle(_title);
 	const auto artist = CleanTitle(_performer);
 	const auto firstArtist = FirstArtist(artist);
@@ -1490,6 +1701,63 @@ void View::loadNetEaseLyric(int requestId, qint64 id) {
 	});
 }
 
+void View::requestLyricsTranslation(int requestId) {
+	if (!PlayerLyricsTranslate() || _lines.empty()) {
+		return;
+	}
+	auto batch = QStringList();
+	for (const auto &line : _lines) {
+		batch.push_back(line.text);
+	}
+	const auto joined = batch.join('\n');
+	if (joined.trimmed().isEmpty()) {
+		return;
+	}
+	const auto targetLang = IsRuLocale() ? u"ru"_q : u"en"_q;
+	auto query = QUrlQuery();
+	query.addQueryItem(u"client"_q, u"gtx"_q);
+	query.addQueryItem(u"sl"_q, u"auto"_q);
+	query.addQueryItem(u"tl"_q, targetLang);
+	query.addQueryItem(u"dt"_q, u"t"_q);
+	query.addQueryItem(u"q"_q, joined.left(4500));
+	auto url = QUrl(u"https://translate.googleapis.com/translate_a/single"_q);
+	url.setQuery(query);
+	QNetworkRequest request{ url };
+	request.setHeader(QNetworkRequest::UserAgentHeader, u"MoltenGram-Desktop"_q);
+	const auto reply = _network->get(request);
+	connect(reply, &QNetworkReply::finished, this, [=] {
+		reply->deleteLater();
+		if (requestId != _requestId || reply->error() != QNetworkReply::NoError) {
+			return;
+		}
+		const auto root = QJsonDocument::fromJson(reply->readAll()).array();
+		if (root.isEmpty()) {
+			return;
+		}
+		QString fullTranslated;
+		for (const auto &chunk : root.at(0).toArray()) {
+			const auto arr = chunk.toArray();
+			if (!arr.isEmpty()) {
+				fullTranslated.append(arr.at(0).toString());
+			}
+		}
+		const auto parts = fullTranslated.split('\n');
+		const auto count = std::min(int(_lines.size()), int(parts.size()));
+		auto changed = false;
+		for (auto i = 0; i != count; ++i) {
+			const auto tr = parts[i].trimmed();
+			if (!tr.isEmpty() && tr.compare(_lines[i].text.trimmed(), Qt::CaseInsensitive) != 0) {
+				_lines[i].translation = tr;
+				changed = true;
+			}
+		}
+		if (changed) {
+			_linesWidth = 0;
+			update();
+		}
+	});
+}
+
 bool View::applyLyrics(const QJsonObject &object) {
 	const auto synced = object.value(u"syncedLyrics"_q).toString();
 	const auto plain = object.value(u"plainLyrics"_q).toString();
@@ -1507,6 +1775,14 @@ bool View::applyLyrics(const QJsonObject &object) {
 	}
 	if (_lines.empty()) {
 		return false;
+	}
+	if (PlayerLyricsRomanize()) {
+		for (auto &line : _lines) {
+			line.romanized = RomanizeText(line.text);
+		}
+	}
+	if (PlayerLyricsTranslate()) {
+		requestLyricsTranslation(_requestId);
 	}
 	_linesWidth = 0;
 	_current = -1;
@@ -1784,6 +2060,18 @@ void View::layoutLines() {
 			QRect(0, 0, rect.width(), 10000),
 			Qt::TextWordWrap,
 			text).height();
+		if (!line.romanized.isEmpty()) {
+			line.height += QFontMetrics(_timeFont->f).boundingRect(
+				QRect(0, 0, rect.width(), 10000),
+				Qt::TextWordWrap,
+				line.romanized).height() + S(2);
+		}
+		if (!line.translation.isEmpty()) {
+			line.height += QFontMetrics(_subtitleFont->f).boundingRect(
+				QRect(0, 0, rect.width(), 10000),
+				Qt::TextWordWrap,
+				line.translation).height() + S(2);
+		}
 		top += line.height + (md3 ? S(12) : S(14));
 	}
 	_linesHeight = top;
@@ -1858,7 +2146,10 @@ Button View::buttonAt(QPoint point, int *line) const {
 		return Button::Slider;
 	}
 	const auto rect = lyricsRect();
-	if (PlayerShowLyricsCard() && _lyrics == Lyrics::Synced && rect.contains(point)) {
+	if (PlayerShowLyricsCard()
+		&& PlayerLyricsTapToSeek()
+		&& _lyrics == Lyrics::Synced
+		&& rect.contains(point)) {
 		const auto y = point.y() - rect.y() + int(_scroll);
 		for (auto i = 0; i != int(_lines.size()); ++i) {
 			const auto &entry = _lines[i];
@@ -2916,7 +3207,9 @@ void View::paintLyrics(QPainter &p, const ExdColors &colors) {
 	p.save();
 	p.setClipRect(rect, Qt::IntersectClip);
 	const auto synced = (_lyrics == Lyrics::Synced);
-	const auto alignFlag = (PlayerLyricsAlign() == 1)
+	const auto lyricsStyle = PlayerLyricsStyle();
+	const auto splitRoles = PlayerLyricsSplitRoles();
+	const auto alignFlag = (lyricsStyle == 2 || PlayerLyricsAlign() == 1)
 		? Qt::AlignHCenter
 		: Qt::AlignLeft;
 	const auto blurFade = PlayerLyricsBlur();
@@ -2928,19 +3221,29 @@ void View::paintLyrics(QPainter &p, const ExdColors &colors) {
 		}
 		const auto current = synced && (i == _current);
 		const auto passed = synced && (i < _current);
+		const auto roleLine = splitRoles && IsRoleAnnotationLine(line.text);
 		const auto edge = std::min(
 			top + line.height - rect.y(),
 			rect.bottom() - top);
 		const auto edgeFade = std::clamp(edge / float64(S(48)), 0., 1.);
-		const auto distFade = (synced && !current && blurFade)
-			? std::clamp(1.0 - std::abs(i - _current) * 0.12, 0.25, 0.55)
+		const auto distFade = (synced && !current && (blurFade || lyricsStyle == 3))
+			? std::clamp(1.0 - std::abs(i - _current) * 0.14, 0.22, 0.55)
 			: 1.0;
 		const auto hoveredLine = synced
+			&& PlayerLyricsTapToSeek()
 			&& !current
 			&& (_over == Button::Line)
 			&& (_overLine == i);
 		const auto lineRect = QRect(rect.x(), top, rect.width(), line.height);
-		if (hoveredLine) {
+		if (current && lyricsStyle == 1) {
+			auto activeBg = colors.accent;
+			activeBg.setAlphaF(0.18 * edgeFade);
+			p.setPen(Qt::NoPen);
+			p.setBrush(activeBg);
+			const auto pillRect = lineRect.marginsAdded(
+				QMargins(S(8), S(3), S(8), S(3))).intersected(rect);
+			p.drawRoundedRect(pillRect, S(10), S(10));
+		} else if (hoveredLine) {
 			auto hl = colors.fg;
 			hl.setAlphaF(0.08 * edgeFade);
 			p.setPen(Qt::NoPen);
@@ -2949,23 +3252,64 @@ void View::paintLyrics(QPainter &p, const ExdColors &colors) {
 				QMargins(S(8), S(3), S(8), S(3))).intersected(rect);
 			p.drawRoundedRect(pillRect, S(8), S(8));
 		}
-		auto color = (current || hoveredLine || !synced || !blurFade)
+		auto color = roleLine
+			? colors.accent
+			: (current || hoveredLine || !synced || !blurFade)
 			? colors.fg
 			: colors.sub;
 		const auto lineAlpha = current
 			? 1.
 			: hoveredLine
 			? 0.92
+			: roleLine
+			? 0.72
 			: blurFade
 			? (passed ? 0.55 : 0.85)
 			: (passed ? 0.58 : 0.75);
 		color.setAlphaF(color.alphaF() * lineAlpha * distFade * edgeFade);
+		const auto effectiveAlign = roleLine ? Qt::AlignLeft : alignFlag;
+		const auto mainFont = (current ? _currentFont : _lineFont)->f;
+		const auto mainText = line.text.isEmpty() ? QString(QChar(0x266A)) : line.text;
+		const auto mainHeight = QFontMetrics(mainFont).boundingRect(
+			QRect(0, 0, rect.width(), 10000),
+			Qt::TextWordWrap,
+			mainText).height();
 		p.setPen(color);
-		p.setFont((current ? _currentFont : _lineFont)->f);
+		p.setFont(mainFont);
 		p.drawText(
-			lineRect,
-			alignFlag | Qt::AlignTop | Qt::TextWordWrap,
-			line.text.isEmpty() ? QString(QChar(0x266A)) : line.text);
+			QRect(rect.x(), top, rect.width(), mainHeight),
+			effectiveAlign | Qt::AlignTop | Qt::TextWordWrap,
+			mainText);
+		auto subTop = top + mainHeight + S(2);
+		if (!line.romanized.isEmpty()) {
+			auto romColor = colors.sub;
+			romColor.setAlphaF(romColor.alphaF() * (current ? 0.9 : 0.65) * distFade * edgeFade);
+			const auto romH = QFontMetrics(_timeFont->f).boundingRect(
+				QRect(0, 0, rect.width(), 10000),
+				Qt::TextWordWrap,
+				line.romanized).height();
+			p.setPen(romColor);
+			p.setFont(_timeFont->f);
+			p.drawText(
+				QRect(rect.x(), subTop, rect.width(), romH),
+				effectiveAlign | Qt::AlignTop | Qt::TextWordWrap,
+				line.romanized);
+			subTop += romH + S(2);
+		}
+		if (!line.translation.isEmpty()) {
+			auto trColor = colors.sub;
+			trColor.setAlphaF(trColor.alphaF() * (current ? 0.92 : 0.62) * distFade * edgeFade);
+			const auto trH = QFontMetrics(_subtitleFont->f).boundingRect(
+				QRect(0, 0, rect.width(), 10000),
+				Qt::TextWordWrap,
+				line.translation).height();
+			p.setPen(trColor);
+			p.setFont(_subtitleFont->f);
+			p.drawText(
+				QRect(rect.x(), subTop, rect.width(), trH),
+				effectiveAlign | Qt::AlignTop | Qt::TextWordWrap,
+				line.translation);
+		}
 	}
 	p.restore();
 }

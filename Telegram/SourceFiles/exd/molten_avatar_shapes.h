@@ -89,7 +89,14 @@ inline constexpr int kShapesCount = 44;
 
 [[nodiscard]] QString ShapeName(int shapeId);
 [[nodiscard]] QString PeerTypeName(PeerType type);
+[[nodiscard]] QString LocalizedPeerType(PeerType type, bool isRu);
 [[nodiscard]] QString ConfigKeyForPeerType(PeerType type);
+
+void PaintShapePreview(
+	QPainter &p,
+	int shapeId,
+	const QRectF &rect,
+	const QColor &accent);
 
 [[nodiscard]] const QPainterPath &BasePath(int shapeId);
 [[nodiscard]] QPainterPath ShapePath(int shapeId, QRectF rect);
