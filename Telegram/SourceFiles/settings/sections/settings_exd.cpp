@@ -1353,11 +1353,11 @@ void ShowStringBox(
 		rpl::producer<QString> title,
 		rpl::producer<QString> placeholder) {
 	Exd::Plugins::ShowBoxInPluginsWindow(controller, Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(std::move(title));
+		box->setTitle(rpl::duplicate(title));
 		const auto field = box->addRow(object_ptr<Ui::InputField>(
 			box,
 			st::defaultInputField,
-			std::move(placeholder),
+			rpl::duplicate(placeholder),
 			Exd::String(key)));
 		box->setFocusCallback([=] { field->setFocusFast(); });
 		const auto save = [=] {

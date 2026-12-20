@@ -20,6 +20,7 @@
 #include "ui/basic_click_handlers.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/layers/generic_box.h"
+#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/fields/input_field.h"
@@ -300,11 +301,11 @@ void ShowMoltenPasswordBox(
 		rpl::producer<QString> description,
 		Fn<void(QString password)> submit) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(std::move(title));
+		box->setTitle(rpl::duplicate(title));
 		box->addRow(
 			object_ptr<Ui::FlatLabel>(
 				box,
-				std::move(description),
+				rpl::duplicate(description),
 				st::boxDividerLabel),
 			st::boxRowPadding);
 		const auto field = box->addRow(object_ptr<Ui::InputField>(

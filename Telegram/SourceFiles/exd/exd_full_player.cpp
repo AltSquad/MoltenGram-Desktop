@@ -1027,7 +1027,7 @@ void View::updateCrossfade() {
 	}
 	const auto totalMs = _state.length * 1000 / _state.frequency;
 	const auto posMs = _state.position * 1000 / _state.frequency;
-	const auto remMs = std::max(crl::time(0), totalMs - posMs);
+	const auto remMs = std::max<crl::time>(0, crl::time(totalMs - posMs));
 	const auto fadeInMs = crl::time(PlayerCrossfadeFadeIn()) * 1000;
 	const auto fadeOutMs = crl::time(PlayerCrossfadeFadeOut()) * 1000;
 	if (_crossfadeBaseVolume < 0. && !_crossfadeActive) {
