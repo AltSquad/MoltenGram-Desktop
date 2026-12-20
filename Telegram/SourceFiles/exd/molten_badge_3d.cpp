@@ -1088,8 +1088,7 @@ struct Widget::RendererData {
 			return false;
 		}
 
-		if (QOpenGLFramebufferObject::hasOpenGLFramebufferBlit()
-			&& QOpenGLFramebufferObject::hasOpenGLFramebufferMultisample()) {
+		if (QOpenGLFramebufferObject::hasOpenGLFramebufferBlit()) {
 			auto msaaFmt = QOpenGLFramebufferObjectFormat();
 			msaaFmt.setAttachment(QOpenGLFramebufferObject::Depth);
 			msaaFmt.setSamples(4);
@@ -1894,7 +1893,7 @@ void Widget::tapTiltAnimation(const QPointF &pos) {
 }
 
 void Widget::rebuildParticleSprites() {
-	const auto dpr = std::max(1, devicePixelRatio());
+	const auto dpr = std::max(1, int(std::ceil(devicePixelRatio())));
 	_particleDpr = dpr;
 	for (auto i = 0; i < 3; ++i) {
 		const auto px = int(std::lround(style::ConvertScale(kStarSizesDp[i]) * dpr));
@@ -2195,7 +2194,7 @@ void Widget::paintParticles(QPainter &p) {
 	if (_particleSize.isEmpty()) {
 		return;
 	}
-	const auto dpr = std::max(1, devicePixelRatio());
+	const auto dpr = std::max(1, int(std::ceil(devicePixelRatio())));
 	if (_particleDpr != dpr || _starSprites[0].isNull()) {
 		rebuildParticleSprites();
 	}
@@ -2258,7 +2257,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 	const auto badgeSide = std::min(
 		width(),
 		std::min(height(), style::ConvertScale(176)));
-	const auto dpr = std::max(1, devicePixelRatio());
+	const auto dpr = std::max(1, int(std::ceil(devicePixelRatio())));
 	const auto pixelSide = std::max(1, badgeSide * dpr);
 	renderFrame(pixelSide, pixelSide, dpr);
 	if (!_cachedFrame.isNull()) {
