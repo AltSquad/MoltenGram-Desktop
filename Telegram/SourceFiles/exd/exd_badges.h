@@ -11,6 +11,10 @@ class CustomEmoji;
 struct CustomEmojiPaintContext;
 } // namespace Ui::Text
 
+namespace Window {
+class SessionController;
+} // namespace Window
+
 namespace Exd {
 
 enum class BadgeKind {
@@ -67,5 +71,11 @@ void PaintBadgeEmoji(
 [[nodiscard]] bool IsBadgeEmoji(DocumentId id);
 [[nodiscard]] std::optional<std::vector<TrustedSource>> TrustedSources();
 [[nodiscard]] bool IsTrustedHash(const QString &sha256);
+
+void ShowBadgeSheet(
+	not_null<Window::SessionController*> controller,
+	not_null<PeerData*> peer,
+	bool second = false,
+	Fn<void()> onEditCustom = nullptr);
 
 } // namespace Exd

@@ -2257,6 +2257,8 @@ PRIVATE
     exd/molten_voice_changer.h
     exd/exd_badges.cpp
     exd/exd_badges.h
+    exd/molten_badge_3d.cpp
+    exd/molten_badge_3d.h
     exd/exd_ai_chat.cpp
     exd/exd_ai_chat.h
     exd/exd_emoji.cpp

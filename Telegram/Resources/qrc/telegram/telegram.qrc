@@ -39,6 +39,9 @@
     <file alias="art/round_placeholder.jpg">../../art/round_placeholder.jpg</file>
     <file alias="art/cocoon.webp">../../art/cocoon.webp</file>
     <file alias="art/premium/flecks.png">../../art/premium/flecks.png</file>
+    <file alias="models/molten_badge.binobj">../../models/molten_badge.binobj</file>
+    <file alias="shaders/molten_badge_vertex.glsl">../../shaders/molten_badge_vertex.glsl</file>
+    <file alias="shaders/molten_badge_fragment.glsl">../../shaders/molten_badge_fragment.glsl</file>
     <file alias="art/premium/star_texture.svg">../../art/premium/star_texture.svg</file>
     <file alias="art/premium/coin_border.png">../../art/premium/coin_border.png</file>
     <file alias="art/premium/diamond/anchors.bin">../../art/premium/diamond/anchors.bin</file>

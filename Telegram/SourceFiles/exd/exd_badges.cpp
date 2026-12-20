@@ -6,6 +6,7 @@
 #include "data/data_peer.h"
 #include "data/data_user.h"
 #include "exd/exd_config.h"
+#include "exd/molten_badge_3d.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -1727,6 +1728,27 @@ DocumentId BadgeTypeEmoji(const QString &type) {
 		? u"OFFICIAL"_q
 		: type.trimmed().toUpper();
 	return ResolvePackIndex(-1, mappedRole, ActiveSession());
+}
+
+void ShowBadgeSheet(
+		not_null<Window::SessionController*> controller,
+		not_null<PeerData*> peer,
+		bool second,
+		Fn<void()> onEditCustom) {
+	const auto isBot = peer->isUser() && peer->asUser()->isBot();
+	auto info = Badge3D::SheetInfo{
+		.entityName = peer->name(),
+		.role = BadgeRole(peer),
+		.customText = second ? BadgeSecondText(peer) : BadgeCustomText(peer),
+		.number = isBot ? 0 : BadgeNumber(peer),
+		.holders = isBot ? 0 : BadgeHolders(peer),
+		.isChat = !peer->isUser(),
+		.isSelf = peer->isSelf(),
+		.isCustom = BadgeIsCustom(peer),
+		.second = second,
+		.onEditCustom = std::move(onEditCustom),
+	};
+	Badge3D::ShowBadgeSheet(controller, std::move(info));
 }
 
 } // namespace Exd
