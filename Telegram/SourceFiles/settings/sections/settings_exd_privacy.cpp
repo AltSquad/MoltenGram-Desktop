@@ -8,6 +8,7 @@
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
+#include "mainwindow.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/layers/generic_box.h"
 #include "ui/painter.h"
@@ -1256,56 +1257,56 @@ void FillPrivacyPage(Builder::SectionBuilder &builder) {
 		u"Режим невидимки"_q,
 		u"Hide read receipts, stories, online and typing status"_q,
 		u"Скрыть прочтение, просмотр историй, онлайн и набор текста"_q,
-		u"ghost read stories online typing offline невидимка");
+		u"ghost read stories online typing offline невидимка"_q);
 	RegisterPrivacySearch(
 		u"exd/ask_before_opening_story"_q,
 		u"Ask before opening story"_q,
 		u"Спрашивать перед открытием истории"_q,
 		u"Confirm prompt before opening stories"_q,
 		u"Подтверждение перед открытием историй"_q,
-		u"story confirm ask история");
+		u"story confirm ask история"_q);
 	RegisterPrivacySearch(
 		u"exd/ayu_keep_deleted"_q,
 		u"Deleted & Edits History"_q,
 		u"История удалённых и правок"_q,
 		u"Per-chat-type rules, exceptions, archive and TTL saving"_q,
 		u"Правила по типам чатов, исключения, архив и TTL"_q,
-		u"deleted edits private groups channels archived ttl whitelist blacklist");
+		u"deleted edits private groups channels archived ttl whitelist blacklist"_q);
 	RegisterPrivacySearch(
 		u"exd/message_saving_save_media"_q,
 		u"Save Media Matrix"_q,
 		u"Сохранение медиа"_q,
 		u"Keep media from private, groups, channels, bots, stories"_q,
 		u"Сохранять медиа из личных, групп, каналов, ботов и историй"_q,
-		u"media save matrix private groups channels bots stories ttl");
+		u"media save matrix private groups channels bots stories ttl"_q);
 	RegisterPrivacySearch(
 		u"exd/deleted_mark_color"_q,
 		u"Deleted Mark Color"_q,
 		u"Цвет метки удаления"_q,
 		u"Customize deleted message mark style and color"_q,
 		u"Настроить стиль и цвет метки удалённого сообщения"_q,
-		u"deleted mark color hex swatch translucent");
+		u"deleted mark color hex swatch translucent"_q);
 	RegisterPrivacySearch(
 		u"exd/save_local_last_seen"_q,
 		u"Save local last seen & read dates"_q,
 		u"Сохранять локальное время визита и прочтения"_q,
 		u"Activity caching, streamer mode, paste guard, keyword radar"_q,
 		u"Кэширование активности, режим стримера, защита вставки, радар"_q,
-		u"last seen read date streamer capture paste guard radar");
+		u"last seen read date streamer capture paste guard radar"_q);
 	RegisterPrivacySearch(
 		u"exd/bot_privacy_enabled"_q,
 		u"Bot Privacy Router"_q,
 		u"Маршрутизация ботов"_q,
 		u"Route bot links through another account"_q,
 		u"Открывать ботов через другой аккаунт"_q,
-		u"bot privacy router account user id");
+		u"bot privacy router account user id"_q);
 	RegisterPrivacySearch(
 		u"exd/history_db_export"_q,
 		u"Local History Database"_q,
 		u"База локальной истории"_q,
 		u"Export, import, clear deleted, or disable all history saving"_q,
 		u"Экспорт, импорт, очистка и отключение сохранения истории"_q,
-		u"export import database clear disable history");
+		u"export import database clear disable history"_q);
 }
 
 } // namespace Settings::ExdUi
