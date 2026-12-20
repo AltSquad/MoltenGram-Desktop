@@ -374,6 +374,78 @@ def _target_id(original_id):
     return base[:_ID_LIMIT - 4] + "_exd"
 
 
+def _molten_hook():
+    try:
+        import molten_hook
+        return molten_hook
+    except Exception:
+        return None
+
+
+def _molten_hook_prepass(source, *, plugin_id="", filename="<plugin>"):
+    mh = _molten_hook()
+    if mh is None or not source:
+        return source, None
+    try:
+        is_android = bool(mh.detect_android_plugin(source))
+        translated, report = mh.translate_source(source, plugin_id=plugin_id, filename=filename)
+        report_dict = report.to_dict() if hasattr(report, "to_dict") else dict(report or {})
+        report_dict.setdefault("is_android", is_android)
+        if isinstance(translated, str) and translated.strip():
+            ast.parse(translated)
+            return translated, report_dict
+        return source, report_dict
+    except Exception:
+        return source, None
+
+
+def translate_offline(path, dst_path=None, meta=None):
+    mh = _molten_hook()
+    if mh is None:
+        return {"ok": False, "dst_path": "", "code": "", "report": {}, "needs_llm": True,
+                "error": "MoltenHook engine is not available"}
+    try:
+        if not zipfile.is_zipfile(path):
+            translated, report = mh.translate_file(path, dst_path or None)
+            report_dict = report.to_dict() if hasattr(report, "to_dict") else dict(report or {})
+            out_path = str(dst_path or "")
+            unsupported = int(report_dict.get("unsupported_count") or 0)
+            return {
+                "ok": True,
+                "dst_path": out_path,
+                "code": translated,
+                "report": report_dict,
+                "needs_llm": unsupported > 0,
+            }
+        source = _original_source(path)
+        if source is None:
+            return {"ok": False, "dst_path": "", "code": "", "report": {}, "needs_llm": True,
+                    "error": "format"}
+        if source is False:
+            return {"ok": False, "dst_path": "", "code": "", "report": {}, "needs_llm": True,
+                    "error": "size"}
+        plugin_id = str((meta or {}).get("id") or os.path.splitext(os.path.basename(path))[0])
+        translated, report = mh.translate_source(source, plugin_id=plugin_id, filename=os.path.basename(path))
+        report_dict = report.to_dict() if hasattr(report, "to_dict") else dict(report or {})
+        out_path = ""
+        if dst_path:
+            os.makedirs(os.path.dirname(os.path.abspath(dst_path)), exist_ok=True)
+            with open(dst_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(translated)
+            out_path = str(dst_path)
+        unsupported = int(report_dict.get("unsupported_count") or 0)
+        return {
+            "ok": True,
+            "dst_path": out_path,
+            "code": translated,
+            "report": report_dict,
+            "needs_llm": unsupported > 0,
+        }
+    except Exception as exc:
+        return {"ok": False, "dst_path": "", "code": "", "report": {}, "needs_llm": True,
+                "error": str(exc)}
+
+
 def prepare(path, meta, capabilities):
     source = _original_source(path)
     if source is None:
@@ -382,7 +454,21 @@ def prepare(path, meta, capabilities):
         return {"error": "size"}
     original_id = str(meta.get("id") or "")
     version = str(meta.get("version") or "")
-    library = _is_library(source)
+    pretranslated, mh_report = _molten_hook_prepass(
+        source, plugin_id=original_id, filename=os.path.basename(path))
+    dex = _dex_source(path)
+    unsupported_entries = [
+        e for e in ((mh_report or {}).get("entries") or ())
+        if isinstance(e, dict) and e.get("status") == "unsupported"
+    ]
+    unsupported_count = int((mh_report or {}).get("unsupported_count") or len(unsupported_entries))
+    mh_is_android = bool((mh_report or {}).get("is_android"))
+    mh_mapped = int((mh_report or {}).get("translated_count") or 0)
+    mh_adapted = int((mh_report or {}).get("adapted_count") or 0)
+    effective_source = pretranslated if (mh_report and (mh_mapped or mh_adapted)) else source
+    needs_llm = bool(dex or unsupported_count > 0 or mh_report is None)
+
+    library = _is_library(effective_source)
     target = original_id if library else _target_id(original_id)
     hooks = sorted(set((capabilities or {}).get("hooks") or []))[:40]
     notes = [
@@ -395,15 +481,33 @@ def prepare(path, meta, capabilities):
         "and macOS: use os.path or pathlib, no hard-coded drive letters or separators, no modules that exist "
         "on one system only." % (_OS_NAMES[current_os()], _OS_NAMES[current_os()]),
     ]
-    hint_lines, chosen = _hints(source)
+    if mh_report is not None:
+        notes.append(
+            "MoltenHook offline pre-pass completed: %d mapped, %d adapted, %d unsupported (android=%s)."
+            % (mh_mapped, mh_adapted, unsupported_count, "yes" if mh_is_android else "no")
+        )
+        if unsupported_entries:
+            residual = [
+                "line %s: %s (%s)" % (
+                    e.get("lineno", "?"),
+                    e.get("android_symbol", ""),
+                    e.get("note", "unsupported"),
+                )
+                for e in unsupported_entries[:25]
+            ]
+            notes.append(
+                "Only fix these unmapped residual items left by MoltenHook; keep all already-mapped code intact:\n- "
+                + "\n- ".join(residual)
+            )
+    hint_lines, chosen = _hints(effective_source)
     extra = []
     if library:
         extra.append("libraries")
         hint_lines.append("This is a library plugin: keep __id__ and all public names unchanged.")
-    if re.search(r"DexClassLoader|InMemoryDexClassLoader|binary blob removed", source):
+    if re.search(r"DexClassLoader|InMemoryDexClassLoader|binary blob removed", effective_source):
         extra.append("dex")
         hint_lines.append("The original loads compiled Android code. Follow the dex section.")
-    if re.search(r"\bctypes\b|\.so[\"']", source):
+    if re.search(r"\bctypes\b|\.so[\"']", effective_source):
         extra.append("native")
         hint_lines.append("The original loads a native library. Follow the native section.")
     chosen = (extra + [c for c in chosen if c not in extra])[:6]
@@ -411,14 +515,15 @@ def prepare(path, meta, capabilities):
         notes.append("Hints:\n- " + "\n- ".join(hint_lines))
     docs = sections()
     included = "\n\n".join("## %s\n%s" % (name, docs[name]) for name in chosen if name in docs)
+    source_label = "Pre-translated plugin source" if effective_source is pretranslated and (mh_mapped or mh_adapted) \
+        else "Original plugin source"
     user = (
         "\n".join(notes)
         + ("\n\nDocumentation:\n\n" + included if included else "")
-        + "\n\nOriginal plugin source (" + os.path.basename(path) + "):\n\n```python\n"
-        + source
+        + "\n\n" + source_label + " (" + os.path.basename(path) + "):\n\n```python\n"
+        + effective_source
         + "\n```\n"
     )
-    dex = _dex_source(path)
     if dex:
         if "dex" not in chosen and "dex" in docs:
             user += "\n\n## dex\n" + docs["dex"]
@@ -431,10 +536,14 @@ def prepare(path, meta, capabilities):
         "library": library,
         "original_id": original_id,
         "original_version": version,
-        "hosts": sorted(_hosts(source)),
+        "hosts": sorted(_hosts(effective_source)),
         "features": _features(source),
         "sections": chosen,
         "hints": hint_lines,
+        "molten_hook": mh_report or {},
+        "pretranslated_code": pretranslated if mh_report is not None else "",
+        "needs_llm": needs_llm,
+        "offline_ready": not needs_llm,
     }
 
 

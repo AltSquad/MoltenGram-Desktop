@@ -62,6 +62,9 @@ void OpenPortTask(not_null<Window::SessionController*> controller);
 void ShowPortSetupBox(
 	not_null<Window::SessionController*> controller,
 	const QString &path);
+void ShowMoltenHookBox(
+	not_null<Window::SessionController*> controller,
+	const QString &pluginId = QString());
 void ShowPermissionAlert(
 	not_null<Window::SessionController*> controller,
 	const QJsonObject &data,

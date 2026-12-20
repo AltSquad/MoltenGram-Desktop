@@ -9,11 +9,88 @@ def _host():
     return extera_host
 
 
+def _molten_hook():
+    try:
+        import molten_hook
+        return molten_hook
+    except Exception:
+        return None
+
+
 def _log(text):
     try:
         _host().log(text)
     except Exception:
         pass
+
+
+_PARAM_LOCAL = threading.local()
+_ENGINE_LOCK = threading.RLock()
+_ENGINE_HANDLES = {}
+_ENGINE_HOOK_IDS = {}
+
+
+def _param_stack():
+    stack = getattr(_PARAM_LOCAL, "stack", None)
+    if stack is None:
+        stack = []
+        _PARAM_LOCAL.stack = stack
+    return stack
+
+
+def _current_frame():
+    stack = _param_stack()
+    return stack[-1] if stack else None
+
+
+def _target_name(method):
+    if isinstance(method, str):
+        return method
+    owner = getattr(method, "_cls", None)
+    name = getattr(method, "_method", None)
+    if owner is not None and name:
+        return "%s.%s" % (_name_of(owner), name)
+    return (
+        getattr(method, "_java_name", None)
+        or getattr(method, "__qualname__", None)
+        or getattr(method, "__name__", None)
+        or str(method)
+    )
+
+
+def unhook_plugin_handles(plugin_id):
+    if not plugin_id:
+        return 0
+    removed = 0
+    with _ENGINE_LOCK:
+        for key in list(_ENGINE_HANDLES):
+            if key[2] == plugin_id:
+                handle = _ENGINE_HANDLES.pop(key, None)
+                if handle is not None:
+                    try:
+                        handle.unhook()
+                    except Exception:
+                        pass
+                removed += 1
+        for hid in list(_ENGINE_HOOK_IDS):
+            if _ENGINE_HOOK_IDS[hid][2] == plugin_id:
+                _ENGINE_HOOK_IDS.pop(hid, None)
+    return removed
+
+
+def engine_stats():
+    mh = _molten_hook()
+    if mh is None:
+        return {
+            "total_hooks": 0,
+            "active_hooks": 0,
+            "tripped_hooks": 0,
+            "total_calls": 0,
+            "total_errors": 0,
+            "by_plugin": {},
+            "hooks": [],
+        }
+    return dict(mh.get_engine().stats())
 
 
 # Param
@@ -106,20 +183,41 @@ class _Package:
 
 
 def _resolve_class(path):
+    text = str(path)
     try:
         import exd_java
-        found = exd_java.lookup(path)
+        found = exd_java.lookup(text)
     except Exception:
         found = None
-    if found is None:
-        return None
-    try:
-        import _compat
-        if isinstance(found, _compat.Missing):
-            return None
-    except Exception:
-        pass
-    return found
+    if found is not None:
+        try:
+            import _compat
+            if isinstance(found, _compat.Missing):
+                found = None
+        except Exception:
+            pass
+    if found is not None:
+        return found
+    mh = _molten_hook()
+    if mh is not None:
+        try:
+            mapped = mh.translate_class(text)
+        except Exception:
+            mapped = None
+        if mapped and mapped != text:
+            try:
+                import exd_java
+                found = exd_java.lookup(mapped)
+                if found is not None:
+                    try:
+                        import _compat
+                        if not isinstance(found, _compat.Missing):
+                            return found
+                    except Exception:
+                        return found
+            except Exception:
+                pass
+    return None
 
 
 class _Scope(dict):
@@ -402,7 +500,8 @@ def _callback(handler, python_name, java_name):
         if not callable(method):
             continue
         func = getattr(method, "__func__", None)
-        if func is not None and getattr(func, "__qualname__", "").split(".")[0] in (
+        parts = getattr(func, "__qualname__", "").split(".") if func is not None else []
+        if len(parts) == 2 and parts[0] in (
                 "XC_MethodHook", "MethodHook", "XposedHook", "BaseHook", "XC_MethodReplacement"):
             continue
         return method
@@ -438,7 +537,7 @@ def _plugin_active(plugin_id):
         return True
 
 
-def run(entries, param, original):
+def _run_legacy(entries, param, original):
     host = _host()
     entries = sorted(entries, key=lambda e: -int(e.get("priority") or 0))
     done = []
@@ -487,6 +586,135 @@ def run(entries, param, original):
     return param._result
 
 
+def _ensure_engine_handle(engine, target_name, entry):
+    plugin = entry.get("plugin") or "unknown"
+    handler = entry["handler"]
+    priority = int(entry.get("priority") or 0)
+    entry_id = entry.get("id")
+    entry_key = str(entry_id) if entry_id else id(handler)
+    key = (target_name, entry_key, plugin)
+
+    with _ENGINE_LOCK:
+        existing = _ENGINE_HANDLES.get(key)
+        if existing is not None and getattr(existing, "is_active", False):
+            return entry_key
+
+        def _around(chain):
+            frame = _current_frame()
+            if frame is not None and entry_key not in frame[1]:
+                return chain.proceed()
+            if not _plugin_active(plugin):
+                return chain.proceed()
+
+            host = _host()
+            param = frame[0] if frame is not None else MethodHookParam(
+                chain.target, chain.this_object, chain.args)
+            replace = _callback(handler, "replace_hooked_method", "replaceHookedMethod")
+            before = _callback(handler, "before_hooked_method", "beforeHookedMethod")
+            after = _callback(handler, "after_hooked_method", "afterHookedMethod")
+            is_replace = callable(replace)
+            ran = False
+
+            try:
+                with host._plugin_context(plugin):
+                    if is_replace:
+                        ran = True
+                        value = replace(param)
+                        if value is not _SKIP:
+                            param.setResult(value)
+                    elif callable(before):
+                        ran = True
+                        before(param)
+            except Exception as e:
+                if is_replace:
+                    param.setThrowable(e)
+                    chain.set_throwable(e)
+                    raise
+                _log("[%s] %s before hook failed: %r" % (plugin, param.method, e))
+
+            if param.returnEarly:
+                if not is_replace or ran:
+                    if isinstance(param._throwable, BaseException):
+                        chain.set_throwable(param._throwable)
+                    else:
+                        chain.set_result(param._result)
+            else:
+                try:
+                    result = chain.proceed(*param.args)
+                    if not param.returnEarly and param._throwable is None:
+                        param._result = result
+                except Exception as e:
+                    param._throwable = e
+
+            if callable(after):
+                saved = (param._result, param._throwable)
+                try:
+                    with host._plugin_context(plugin):
+                        after(param)
+                except Exception as e:
+                    param._result, param._throwable = saved
+                    _log("[%s] %s after hook failed: %r" % (plugin, param.method, e))
+
+            if isinstance(param._throwable, BaseException):
+                chain.set_throwable(param._throwable)
+                return None
+            chain.set_result(param._result)
+            return param._result
+
+        handle = engine.register(
+            target_name,
+            _around,
+            kind="around",
+            priority=priority,
+            plugin_id=plugin,
+        )
+        _ENGINE_HANDLES[key] = handle
+        if entry_id:
+            _ENGINE_HOOK_IDS[str(entry_id)] = key
+        return entry_key
+
+
+def run(entries, param, original):
+    mh = _molten_hook()
+    if mh is None:
+        return _run_legacy(entries, param, original)
+
+    engine = mh.get_engine()
+    target_name = _target_name(param.method)
+    active_keys = set()
+    for entry in entries:
+        plugin = entry.get("plugin")
+        if not _plugin_active(plugin):
+            continue
+        active_keys.add(_ensure_engine_handle(engine, target_name, entry))
+
+    def _call_original(*args, **kwargs):
+        param.args = list(args)
+        try:
+            value = original(param)
+            param._result = value
+            return value
+        except Exception as e:
+            param._throwable = e
+            return None
+
+    stack = _param_stack()
+    stack.append((param, active_keys))
+    try:
+        engine.dispatch(
+            target_name,
+            _call_original,
+            *param.args,
+            this_object=param.thisObject,
+        )
+    finally:
+        stack.pop()
+
+    if isinstance(param._throwable, BaseException):
+        raise param._throwable
+    return param._result
+
+
 # Unhook
 
 class Unhook(str):
@@ -514,6 +742,15 @@ class Unhook(str):
 
 
 def _unhook_id(hook_id):
+    with _ENGINE_LOCK:
+        key = _ENGINE_HOOK_IDS.pop(str(hook_id), None)
+        if key is not None:
+            handle = _ENGINE_HANDLES.pop(key, None)
+            if handle is not None:
+                try:
+                    handle.unhook()
+                except Exception:
+                    pass
     if hook_id.startswith("exd_shim_"):
         import exd_java
         exd_java.unhook_shim(hook_id=hook_id)

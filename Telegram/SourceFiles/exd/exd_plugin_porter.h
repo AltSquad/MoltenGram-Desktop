@@ -33,6 +33,10 @@ struct Progress {
 	QString error;
 	QString path;
 	QJsonObject report;
+	bool offlineMoltenHook = false;
+	int translatedCount = 0;
+	int adaptedCount = 0;
+	int unsupportedCount = 0;
 };
 
 struct Info {
@@ -46,6 +50,7 @@ struct Info {
 struct Job;
 
 [[nodiscard]] bool Configured();
+[[nodiscard]] bool LlmConfigured();
 [[nodiscard]] bool ConfiguredFor(const QString &prefix);
 [[nodiscard]] QString ModelFor(const QString &prefix);
 void Complete(

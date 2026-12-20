@@ -5,6 +5,10 @@
 #include <QtCore/QJsonValue>
 #include <QtCore/QJsonObject>
 #include <QtCore/QJsonArray>
+#include <QtCore/QStringList>
+
+#include <utility>
+#include <vector>
 
 class History;
 class HistoryItem;
@@ -35,6 +39,47 @@ struct MenuItem {
 	QString id;
 	QString text;
 };
+
+struct MoltenHookStats {
+	int totalHooks = 0;
+	int activeHooks = 0;
+	int trippedHooks = 0;
+	int64 totalCalls = 0;
+	int64 totalErrors = 0;
+};
+
+struct MoltenHookEntry {
+	int line = 0;
+	QString androidSymbol;
+	QString desktopTarget;
+	QString kind;
+	QString status;
+	QString note;
+};
+
+struct MoltenHookReport {
+	QString pluginId;
+	bool isAndroid = false;
+	int translatedCount = 0;
+	int adaptedCount = 0;
+	int unsupportedCount = 0;
+	std::vector<MoltenHookEntry> entries;
+	QStringList warnings;
+};
+
+[[nodiscard]] MoltenHookStats HookStatsSnapshot();
+void FetchMoltenHookStats(Fn<void(MoltenHookStats)> done);
+void FetchMoltenHookReport(
+	const QString &pluginId,
+	Fn<void(MoltenHookReport)> done);
+void ResetMoltenHookBreaker(
+	const QString &pluginId,
+	const QString &hookId,
+	Fn<void(bool)> done);
+void TranslatePluginWithMoltenHook(
+	const QString &srcPath,
+	const QString &dstPath,
+	Fn<void(bool ok, const QString &dstPath, const MoltenHookReport &report)> done);
 
 void Start();
 void Shutdown();

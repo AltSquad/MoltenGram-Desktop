@@ -22,6 +22,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
+#include <QtCore/QUrl>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
@@ -170,7 +171,7 @@ struct Settings {
 		const Settings &settings,
 		const QString &system,
 		const QJsonArray &messages) {
-	auto request = QNetworkRequest(QUrl(settings.provider.endpoint));
+	auto request = QNetworkRequest{ QUrl(settings.provider.endpoint) };
 	request.setHeader(
 		QNetworkRequest::ContentTypeHeader,
 		u"application/json"_q);
@@ -273,6 +274,51 @@ struct Settings {
 	return result;
 }
 
+[[nodiscard]] QString BuildMoltenHookOutputPath(const QString &srcPath) {
+	const auto folder = cWorkingDir() + u"tdata/plugins/ported/"_q;
+	QDir().mkpath(folder);
+	const auto baseName = QFileInfo(srcPath).completeBaseName();
+	return folder + (baseName.isEmpty() ? u"plugin"_q : baseName)
+		+ u"_desktop.py"_q;
+}
+
+[[nodiscard]] QJsonObject BuildMoltenHookReportJson(
+		const Exd::Plugins::MoltenHookReport &report) {
+	auto kept = QJsonArray();
+	auto changed = QJsonArray();
+	auto dropped = QJsonArray();
+	for (const auto &entry : report.entries) {
+		const auto status = entry.status.toLower();
+		const auto arrow = entry.desktopTarget.isEmpty()
+			? entry.androidSymbol
+			: (entry.androidSymbol + u" -> "_q + entry.desktopTarget);
+		const auto line = entry.note.isEmpty()
+			? arrow
+			: (arrow + u" ("_q + entry.note + u")"_q);
+		if (status == u"mapped"_q || status == u"translated"_q) {
+			kept.push_back(line);
+		} else if (status == u"adapted"_q) {
+			changed.push_back(line);
+		} else {
+			dropped.push_back(line);
+		}
+	}
+	for (const auto &warning : report.warnings) {
+		dropped.push_back(warning);
+	}
+	return QJsonObject{
+		{ u"kept"_q, kept },
+		{ u"changed"_q, changed },
+		{ u"dropped"_q, dropped },
+		{ u"molten_hook"_q, QJsonObject{
+			{ u"is_android"_q, report.isAndroid },
+			{ u"translated_count"_q, report.translatedCount },
+			{ u"adapted_count"_q, report.adaptedCount },
+			{ u"unsupported_count"_q, report.unsupportedCount },
+		} },
+	};
+}
+
 } // namespace
 
 struct Job {
@@ -359,7 +405,7 @@ Info CurrentInfo() {
 	};
 }
 
-bool Configured() {
+bool LlmConfigured() {
 	const auto index = ProviderIndex();
 	if (!index) {
 		return false;
@@ -369,6 +415,11 @@ bool Configured() {
 		return false;
 	}
 	return settings.provider.local || !settings.key.isEmpty();
+}
+
+bool Configured() {
+	// Deterministic offline MoltenHook porting needs zero API key.
+	return Exd::Plugins::Started() || LlmConfigured();
 }
 
 bool ConfiguredFor(const QString &prefix) {
@@ -433,16 +484,153 @@ std::shared_ptr<Job> Run(
 		const QString &path,
 		Fn<void(const Progress&)> update,
 		QString *error) {
-	const auto prepared = Call(u"port_prepare"_q, QJsonObject{
-		{ u"path"_q, path },
+	// Stage 1: Deterministic offline MoltenHook translation FIRST (zero API key required).
+	auto hookOk = false;
+	auto hookDstPath = QString();
+	auto hookReport = Exd::Plugins::MoltenHookReport();
+	if (Exd::Plugins::Started()) {
+		const auto targetPath = BuildMoltenHookOutputPath(path);
+		Exd::Plugins::TranslatePluginWithMoltenHook(
+			path,
+			targetPath,
+			[&](
+					bool ok,
+					const QString &resolvedDst,
+					const Exd::Plugins::MoltenHookReport &report) {
+				hookOk = ok;
+				hookDstPath = resolvedDst;
+				hookReport = report;
+			});
+	}
+	const auto hookReportJson = hookOk
+		? BuildMoltenHookReportJson(hookReport)
+		: QJsonObject();
+	const auto llmReady = LlmConfigured();
+
+	// Complete purely offline when MoltenHook succeeded and either nothing
+	// unsupported remains or no optional LLM polish endpoint is configured.
+	if (hookOk && (hookReport.unsupportedCount <= 0 || !llmReady)) {
+		const auto job = std::make_shared<Job>();
+		job->settings = CurrentSettings();
+		job->progress.attempt = 1;
+		job->progress.attempts = 1;
+		job->progress.offlineMoltenHook = true;
+		job->progress.translatedCount = hookReport.translatedCount;
+		job->progress.adaptedCount = hookReport.adaptedCount;
+		job->progress.unsupportedCount = hookReport.unsupportedCount;
+		job->progress.path = hookDstPath;
+		job->progress.report = hookReportJson;
+		job->progress.hints = hookReport.warnings;
+		job->update = std::move(update);
+		job->started = crl::now();
+		StartLog(job, path);
+		const auto weak = std::weak_ptr<Job>(job);
+		crl::on_main([=] {
+			const auto strong = weak.lock();
+			if (!strong || strong->canceled) {
+				return;
+			}
+			strong->progress.stage = Progress::Stage::Done;
+			strong->progress.total = int(crl::now() - strong->started);
+			Log(strong, u"finish"_q, QJsonObject{
+				{ u"stage"_q, u"done"_q },
+				{ u"offline_molten_hook"_q, true },
+				{ u"translated_count"_q, strong->progress.translatedCount },
+				{ u"adapted_count"_q, strong->progress.adaptedCount },
+				{ u"unsupported_count"_q, strong->progress.unsupportedCount },
+				{ u"path"_q, strong->progress.path },
+				{ u"total_ms"_q, strong->progress.total },
+			});
+			if (const auto callback = strong->update) {
+				const auto progress = strong->progress;
+				callback(progress);
+			}
+		});
+		return job;
+	}
+
+	if (!llmReady) {
+		if (error) {
+			*error = u"not_configured"_q;
+		}
+		return nullptr;
+	}
+
+	// Stage 2: Optional LLM polish pass when unsupported commands remain
+	// (or offline translation was unavailable) and an LLM endpoint is configured.
+	const auto llmInputPath = hookOk ? hookDstPath : path;
+	auto prepared = Call(u"port_prepare"_q, QJsonObject{
+		{ u"path"_q, llmInputPath },
 	}).toObject();
+	if (prepared.isEmpty() && llmInputPath != path) {
+		prepared = Call(u"port_prepare"_q, QJsonObject{
+			{ u"path"_q, path },
+		}).toObject();
+	}
 	if (prepared.isEmpty()) {
-		*error = u"bad"_q;
+		if (hookOk) {
+			// Fall back cleanly to the offline MoltenHook output.
+			const auto job = std::make_shared<Job>();
+			job->settings = CurrentSettings();
+			job->progress.attempt = 1;
+			job->progress.attempts = 1;
+			job->progress.offlineMoltenHook = true;
+			job->progress.translatedCount = hookReport.translatedCount;
+			job->progress.adaptedCount = hookReport.adaptedCount;
+			job->progress.unsupportedCount = hookReport.unsupportedCount;
+			job->progress.path = hookDstPath;
+			job->progress.report = hookReportJson;
+			job->progress.hints = hookReport.warnings;
+			job->update = std::move(update);
+			job->started = crl::now();
+			const auto weak = std::weak_ptr<Job>(job);
+			crl::on_main([=] {
+				if (const auto strong = weak.lock(); strong && !strong->canceled) {
+					strong->progress.stage = Progress::Stage::Done;
+					strong->progress.total = int(crl::now() - strong->started);
+					if (const auto callback = strong->update) {
+						callback(strong->progress);
+					}
+				}
+			});
+			return job;
+		}
+		if (error) {
+			*error = u"bad"_q;
+		}
 		return nullptr;
 	}
 	if (const auto key = prepared.value(u"error"_q).toString();
 		!key.isEmpty()) {
-		*error = key;
+		if (hookOk) {
+			const auto job = std::make_shared<Job>();
+			job->settings = CurrentSettings();
+			job->progress.attempt = 1;
+			job->progress.attempts = 1;
+			job->progress.offlineMoltenHook = true;
+			job->progress.translatedCount = hookReport.translatedCount;
+			job->progress.adaptedCount = hookReport.adaptedCount;
+			job->progress.unsupportedCount = hookReport.unsupportedCount;
+			job->progress.path = hookDstPath;
+			job->progress.report = hookReportJson;
+			job->progress.hints = hookReport.warnings;
+			job->update = std::move(update);
+			job->started = crl::now();
+			const auto weak = std::weak_ptr<Job>(job);
+			crl::on_main([=] {
+				if (const auto strong = weak.lock(); strong && !strong->canceled) {
+					strong->progress.stage = Progress::Stage::Done;
+					strong->progress.total = int(crl::now() - strong->started);
+					if (const auto callback = strong->update) {
+						callback(strong->progress);
+					}
+				}
+			});
+			return job;
+		}
+		if (error) {
+			*error = key;
+		}
 		return nullptr;
 	}
 	const auto job = std::make_shared<Job>();
@@ -460,6 +648,12 @@ std::shared_ptr<Job> Run(
 	job->progress.sections = Strings(stripped.value(u"sections"_q).toArray());
 	job->progress.hints = Strings(stripped.value(u"hints"_q).toArray());
 	job->progress.library = stripped.value(u"library"_q).toBool();
+	if (hookOk) {
+		job->progress.offlineMoltenHook = true;
+		job->progress.translatedCount = hookReport.translatedCount;
+		job->progress.adaptedCount = hookReport.adaptedCount;
+		job->progress.unsupportedCount = hookReport.unsupportedCount;
+	}
 	job->update = std::move(update);
 	job->started = crl::now();
 	StartLog(job, path);

@@ -52,6 +52,84 @@ _unknown_allowed = False
 _trusted_cache = None
 _observers = {}
 _plugin_stack = []
+_translation_reports = {}
+
+
+def _molten_hook():
+    try:
+        import molten_hook
+        return molten_hook
+    except Exception:
+        return None
+
+
+def _empty_molten_stats():
+    return {
+        "total_hooks": 0,
+        "active_hooks": 0,
+        "tripped_hooks": 0,
+        "total_calls": 0,
+        "total_errors": 0,
+        "by_plugin": {},
+        "hooks": [],
+    }
+
+
+def _empty_molten_report(plugin_path=""):
+    return {
+        "plugin_path": str(plugin_path or ""),
+        "is_android": False,
+        "translated_count": 0,
+        "adapted_count": 0,
+        "unsupported_count": 0,
+        "entries": [],
+        "warnings": [],
+    }
+
+
+def _maybe_translate_source(plugin_id, source, filename):
+    mh = _molten_hook()
+    if mh is None or not source:
+        return source
+    try:
+        if not mh.detect_android_plugin(source):
+            _translation_reports.pop(plugin_id, None)
+            return source
+        translated, report = mh.translate_source(
+            source, plugin_id=plugin_id, filename=filename)
+        report_dict = report.to_dict() if hasattr(report, "to_dict") else _empty_molten_report(filename)
+        _translation_reports[plugin_id] = report_dict
+        mapped = int(report_dict.get("translated_count") or 0)
+        adapted = int(report_dict.get("adapted_count") or 0)
+        unsupported = int(report_dict.get("unsupported_count") or 0)
+        log(f"[{plugin_id}] MoltenHook translated Android plugin: "
+            f"{mapped} mapped, {adapted} adapted, {unsupported} unsupported")
+        if isinstance(translated, str) and translated.strip():
+            compile(translated, filename, "exec", dont_inherit=True)
+            return translated
+        return source
+    except Exception as e:
+        log(f"[{plugin_id}] MoltenHook translation skipped: {e}")
+        return source
+
+
+def _unhook_molten(plugin_id):
+    if not plugin_id:
+        return 0
+    removed = 0
+    mh = _molten_hook()
+    if mh is not None:
+        try:
+            removed = int(mh.get_engine().unhook_plugin(plugin_id) or 0)
+        except Exception:
+            pass
+    try:
+        import exd_xposed
+        if hasattr(exd_xposed, "unhook_plugin_handles"):
+            exd_xposed.unhook_plugin_handles(plugin_id)
+    except Exception:
+        pass
+    return removed
 
 
 # Log
@@ -361,6 +439,22 @@ def _set_enabled_state(plugin_id, enabled):
     _save_state(state)
 
 
+class _MoltenHookSourceLoader(importlib.machinery.SourceFileLoader):
+    def __init__(self, fullname, path, plugin_id):
+        super().__init__(fullname, path)
+        self._plugin_id = plugin_id
+
+    def get_code(self, fullname):
+        try:
+            source = self.get_source(fullname)
+        except Exception:
+            source = None
+        if source is None:
+            return super().get_code(fullname)
+        translated = _maybe_translate_source(self._plugin_id, source, self.path)
+        return compile(translated, self.path, "exec", dont_inherit=True)
+
+
 class _PluginModuleFinder(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         if path is not None or fullname in sys.modules:
@@ -370,7 +464,7 @@ class _PluginModuleFinder(importlib.abc.MetaPathFinder):
             return None
         import exd_runtime
         loader = exd_runtime.PluginLoader(
-            importlib.machinery.SourceFileLoader(fullname, record.path), record.id)
+            _MoltenHookSourceLoader(fullname, record.path, record.id), record.id)
         return importlib.util.spec_from_file_location(
             fullname, record.path, loader=loader)
 
@@ -548,6 +642,7 @@ def _activate_core_inner(record):
         if library and library.split(".")[0] in _LIBRARIES:
             record.error += "\n" + _library_text(library.split(".")[0])
         record.instance = None
+        _unhook_molten(record.id)
         _clear_plugin(record.id)
         log(f"plugin {record.id} failed:\n{record.error}")
 
@@ -619,6 +714,7 @@ def _deactivate_core(record):
         except Exception:
             log(f"plugin {record.id} cleanup failed:\n{traceback.format_exc(limit=4)}")
         instance.__dict__["initialized"] = False
+    _unhook_molten(record.id)
     _clear_plugin(record.id)
     record.instance = None
     record.module = None
@@ -2126,11 +2222,71 @@ def _port_save(args):
     return exd_porter.save(str(args.get("code") or ""), args.get("prepared") or {}, out_dir)
 
 
+def _molten_hook_stats(args):
+    mh = _molten_hook()
+    if mh is None:
+        return _empty_molten_stats()
+    return dict(mh.get_engine().stats())
+
+
+def _molten_hook_report(args):
+    plugin_id = str((args or {}).get("plugin_id") or "")
+    if plugin_id:
+        report = _translation_reports.get(plugin_id)
+        if report is not None:
+            return report
+        record = _records.get(plugin_id)
+        return _empty_molten_report(record.path if record is not None else "")
+    return dict(_translation_reports)
+
+
+def _molten_hook_reset_breaker(args):
+    mh = _molten_hook()
+    if mh is None:
+        return {"ok": False, "reset": 0}
+    plugin_id = (args or {}).get("plugin_id") or None
+    hook_id = (args or {}).get("hook_id") or None
+    count = int(mh.get_engine().reset_breaker(plugin_id=plugin_id, hook_id=hook_id) or 0)
+    return {"ok": True, "reset": count}
+
+
+def _molten_hook_translate_file(args):
+    mh = _molten_hook()
+    if mh is None:
+        return {"ok": False, "dst_path": "", "report": _empty_molten_report(),
+                "error": "MoltenHook engine is not available"}
+    src_path = str((args or {}).get("src_path") or "")
+    if not src_path or not os.path.isfile(src_path):
+        return {"ok": False, "dst_path": "", "report": _empty_molten_report(src_path),
+                "error": "source file not found"}
+    dst_path = str((args or {}).get("dst_path") or "")
+    if not dst_path:
+        base_name = os.path.splitext(os.path.basename(src_path))[0]
+        out_dir = os.path.join(os.path.dirname(PLUGINS_DIR), "ai_ports") if PLUGINS_DIR \
+            else os.path.dirname(os.path.abspath(src_path))
+        os.makedirs(out_dir, exist_ok=True)
+        dst_path = os.path.join(out_dir, base_name + "_molten.plugin")
+    try:
+        translated, report = mh.translate_file(src_path, dst_path)
+        report_dict = report.to_dict() if hasattr(report, "to_dict") else _empty_molten_report(src_path)
+        if not os.path.isfile(dst_path) and isinstance(translated, str):
+            os.makedirs(os.path.dirname(os.path.abspath(dst_path)), exist_ok=True)
+            with open(dst_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(translated)
+        return {"ok": True, "dst_path": dst_path, "report": report_dict}
+    except Exception as e:
+        return {"ok": False, "dst_path": "", "report": _empty_molten_report(src_path), "error": str(e)}
+
+
 _METHODS.update({
     "file_picked": _file_picked,
     "port_prepare": _port_prepare,
     "port_check": _port_check,
     "port_save": _port_save,
+    "molten_hook_stats": _molten_hook_stats,
+    "molten_hook_report": _molten_hook_report,
+    "molten_hook_reset_breaker": _molten_hook_reset_breaker,
+    "molten_hook_translate_file": _molten_hook_translate_file,
 })
 
 

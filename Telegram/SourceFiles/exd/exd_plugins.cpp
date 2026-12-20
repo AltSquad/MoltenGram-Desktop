@@ -3827,4 +3827,208 @@ bool InterceptLocalUrl(const QString &url) {
 	return blocked;
 }
 
+namespace {
+
+[[nodiscard]] MoltenHookStats ParseMoltenHookStats(const QJsonObject &obj) {
+	return MoltenHookStats{
+		.totalHooks = obj.value(u"total_hooks"_q).toInt(),
+		.activeHooks = obj.value(u"active_hooks"_q).toInt(),
+		.trippedHooks = obj.value(u"tripped_hooks"_q).toInt(),
+		.totalCalls = int64(obj.value(u"total_calls"_q).toDouble()),
+		.totalErrors = int64(obj.value(u"total_errors"_q).toDouble()),
+	};
+}
+
+[[nodiscard]] MoltenHookReport ParseSingleMoltenHookReport(
+		const QString &fallbackPluginId,
+		const QJsonObject &obj) {
+	auto report = MoltenHookReport();
+	const auto idField = obj.value(u"plugin_id"_q).toString();
+	const auto pathField = obj.value(u"plugin_path"_q).toString();
+	report.pluginId = !idField.isEmpty()
+		? idField
+		: !pathField.isEmpty()
+		? pathField
+		: fallbackPluginId;
+	report.isAndroid = obj.value(u"is_android"_q).toBool();
+	report.translatedCount = obj.value(u"translated_count"_q).toInt();
+	report.adaptedCount = obj.value(u"adapted_count"_q).toInt();
+	report.unsupportedCount = obj.value(u"unsupported_count"_q).toInt();
+	for (const auto &value : obj.value(u"entries"_q).toArray()) {
+		if (!value.isObject()) {
+			continue;
+		}
+		const auto entryObj = value.toObject();
+		report.entries.push_back(MoltenHookEntry{
+			.line = entryObj.value(u"lineno"_q).toInt(
+				entryObj.value(u"line"_q).toInt()),
+			.androidSymbol = entryObj.value(u"android_symbol"_q).toString(),
+			.desktopTarget = entryObj.value(u"desktop_target"_q).toString(),
+			.kind = entryObj.value(u"kind"_q).toString(),
+			.status = entryObj.value(u"status"_q).toString(),
+			.note = entryObj.value(u"note"_q).toString(),
+		});
+	}
+	for (const auto &value : obj.value(u"warnings"_q).toArray()) {
+		const auto text = value.toString();
+		if (!text.isEmpty()) {
+			report.warnings.push_back(text);
+		}
+	}
+	return report;
+}
+
+[[nodiscard]] MoltenHookReport ParseMoltenHookReport(
+		const QString &pluginId,
+		const QJsonObject &obj) {
+	if (obj.isEmpty()) {
+		return MoltenHookReport{ .pluginId = pluginId };
+	}
+	const auto looksLikeReport = obj.contains(u"entries"_q)
+		|| obj.contains(u"translated_count"_q)
+		|| obj.contains(u"adapted_count"_q)
+		|| obj.contains(u"unsupported_count"_q)
+		|| obj.contains(u"is_android"_q)
+		|| obj.contains(u"plugin_path"_q);
+	if (looksLikeReport || !pluginId.isEmpty()) {
+		return ParseSingleMoltenHookReport(pluginId, obj);
+	}
+	// Aggregate map { plugin_id: report_dict } when plugin_id was omitted.
+	auto combined = MoltenHookReport();
+	for (auto i = obj.constBegin(); i != obj.constEnd(); ++i) {
+		if (!i.value().isObject()) {
+			continue;
+		}
+		const auto sub = ParseSingleMoltenHookReport(
+			i.key(),
+			i.value().toObject());
+		combined.isAndroid = combined.isAndroid || sub.isAndroid;
+		combined.translatedCount += sub.translatedCount;
+		combined.adaptedCount += sub.adaptedCount;
+		combined.unsupportedCount += sub.unsupportedCount;
+		for (const auto &entry : sub.entries) {
+			auto copy = entry;
+			if (copy.note.isEmpty() && !i.key().isEmpty()) {
+				copy.note = i.key();
+			} else if (!i.key().isEmpty()
+				&& !copy.note.contains(i.key())) {
+				copy.note = i.key() + u" - "_q + copy.note;
+			}
+			combined.entries.push_back(std::move(copy));
+		}
+		for (const auto &warning : sub.warnings) {
+			combined.warnings.push_back(warning);
+		}
+	}
+	return combined;
+}
+
+} // namespace
+
+MoltenHookStats HookStatsSnapshot() {
+	if (!Started()) {
+		return {};
+	}
+	const auto result = Call(u"molten_hook_stats"_q);
+	if (!result.isObject()) {
+		return {};
+	}
+	return ParseMoltenHookStats(result.toObject());
+}
+
+void FetchMoltenHookStats(Fn<void(MoltenHookStats)> done) {
+	if (!done) {
+		return;
+	}
+	done(HookStatsSnapshot());
+}
+
+void FetchMoltenHookReport(
+		const QString &pluginId,
+		Fn<void(MoltenHookReport)> done) {
+	if (!done) {
+		return;
+	}
+	if (!Started()) {
+		done(MoltenHookReport{ .pluginId = pluginId });
+		return;
+	}
+	auto args = QJsonObject();
+	if (!pluginId.isEmpty()) {
+		args.insert(u"plugin_id"_q, pluginId);
+	}
+	const auto result = Call(u"molten_hook_report"_q, args);
+	if (!result.isObject()) {
+		done(MoltenHookReport{ .pluginId = pluginId });
+		return;
+	}
+	done(ParseMoltenHookReport(pluginId, result.toObject()));
+}
+
+void ResetMoltenHookBreaker(
+		const QString &pluginId,
+		const QString &hookId,
+		Fn<void(bool)> done) {
+	if (!Started()) {
+		if (done) {
+			done(false);
+		}
+		return;
+	}
+	auto args = QJsonObject();
+	if (!pluginId.isEmpty()) {
+		args.insert(u"plugin_id"_q, pluginId);
+	}
+	if (!hookId.isEmpty()) {
+		args.insert(u"hook_id"_q, hookId);
+	}
+	const auto result = Call(u"molten_hook_reset_breaker"_q, args);
+	auto ok = false;
+	if (result.isBool()) {
+		ok = result.toBool();
+	} else if (result.isDouble()) {
+		ok = (result.toInt() >= 0);
+	} else if (result.isObject()) {
+		ok = result.toObject().value(u"ok"_q).toBool(true);
+	}
+	if (done) {
+		done(ok);
+	}
+}
+
+void TranslatePluginWithMoltenHook(
+		const QString &srcPath,
+		const QString &dstPath,
+		Fn<void(
+			bool ok,
+			const QString &dstPath,
+			const MoltenHookReport &report)> done) {
+	if (!done) {
+		return;
+	}
+	if (!Started() || srcPath.isEmpty()) {
+		done(false, dstPath, MoltenHookReport{});
+		return;
+	}
+	auto args = QJsonObject{
+		{ u"src_path"_q, srcPath },
+	};
+	if (!dstPath.isEmpty()) {
+		args.insert(u"dst_path"_q, dstPath);
+	}
+	const auto result = Call(u"molten_hook_translate_file"_q, args);
+	if (!result.isObject()) {
+		done(false, dstPath, MoltenHookReport{});
+		return;
+	}
+	const auto obj = result.toObject();
+	const auto ok = obj.value(u"ok"_q).toBool();
+	const auto resolvedDst = obj.value(u"dst_path"_q).toString(dstPath);
+	const auto reportObj = obj.value(u"report"_q).toObject();
+	done(
+		ok,
+		resolvedDst,
+		ParseSingleMoltenHookReport(srcPath, reportObj));
+}
+
 } // namespace Exd::Plugins

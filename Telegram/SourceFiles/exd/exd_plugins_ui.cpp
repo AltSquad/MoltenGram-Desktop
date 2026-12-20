@@ -90,16 +90,406 @@
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
 #include <QtCore/QJsonObject>
+#include <QtCore/QLocale>
+
+#include <optional>
 
 namespace Exd::Plugins {
 namespace {
+
+void PwShowBox(
+	not_null<Window::SessionController*> controller,
+	object_ptr<Ui::BoxContent> box,
+	Ui::LayerOptions options = Ui::LayerOption::KeepOther);
+
+[[nodiscard]] bool MoltenHookIsRu() {
+	return Lang::LanguageIdOrDefault(
+		Lang::GetInstance().id()).left(2).toLower() == u"ru"_q;
+}
+
+[[nodiscard]] QString MoltenHookOutputPath(const QString &srcPath) {
+	const auto folder = cWorkingDir() + u"tdata/plugins/ported/"_q;
+	QDir().mkpath(folder);
+	const auto baseName = QFileInfo(srcPath).completeBaseName();
+	return folder + (baseName.isEmpty() ? u"plugin"_q : baseName)
+		+ u"_desktop.py"_q;
+}
+
+[[nodiscard]] QString MoltenHookStatusLabel(const QString &status, bool ru) {
+	const auto lower = status.toLower();
+	if (lower == u"mapped"_q || lower == u"translated"_q) {
+		return ru ? u"ПЕРЕВЕДЕНО"_q : u"MAPPED"_q;
+	} else if (lower == u"adapted"_q) {
+		return ru ? u"АДАПТИРОВАНО"_q : u"ADAPTED"_q;
+	}
+	return ru ? u"НЕ ПОДДЕРЖ."_q : u"UNSUPPORTED"_q;
+}
+
+[[nodiscard]] QColor MoltenHookStatusTint(
+		const QString &status,
+		const Exd::Md3::SurfaceTokens &surface) {
+	const auto lower = status.toLower();
+	const auto base = (lower == u"mapped"_q || lower == u"translated"_q)
+		? st::boxTextFgGood->c
+		: (lower == u"adapted"_q)
+		? st::windowActiveTextFg->c
+		: st::attentionButtonFg->c;
+	return Exd::Md3::EnsureWcagAaBody(base, surface.surfaceContainerHigh);
+}
+
+void ShowMoltenHookBoxImpl(
+		not_null<Window::SessionController*> controller,
+		const QString &pluginId,
+		std::optional<MoltenHookReport> overrideReport,
+		const QString &translatedPath) {
+	const auto ru = MoltenHookIsRu();
+	const auto weakController = base::make_weak(controller);
+	const auto started = Started();
+	const auto stats = HookStatsSnapshot();
+	auto report = MoltenHookReport{ .pluginId = pluginId };
+	if (overrideReport.has_value()) {
+		report = *overrideReport;
+	} else if (started) {
+		FetchMoltenHookReport(pluginId, [&](MoltenHookReport fetched) {
+			report = std::move(fetched);
+		});
+	}
+
+	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
+		const auto surface = Exd::Md3::CurrentSurfaceTokens();
+		const auto badgeBg = surface.surfaceContainerHigh;
+		const auto goodFg = Exd::Md3::EnsureWcagAaBody(
+			st::boxTextFgGood->c,
+			badgeBg);
+		const auto accentFg = Exd::Md3::EnsureWcagAaBody(
+			st::windowActiveTextFg->c,
+			badgeBg);
+		const auto badFg = Exd::Md3::EnsureWcagAaBody(
+			st::attentionButtonFg->c,
+			badgeBg);
+		const auto mutedFg = Exd::Md3::EnsureWcagAaBody(
+			surface.onSurfaceVariant,
+			badgeBg);
+
+		box->setWidth(Exd::Md3::BoxWidth());
+		box->setTitle(rpl::single(ru
+			? u"Движок MoltenHook"_q
+			: u"MoltenHook Engine"_q));
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+		const auto weakBox = base::make_weak(box.get());
+
+		const auto content = box->verticalLayout();
+		Exd::Md3::AddHeroHeader(
+			content,
+			ru ? u"Движок MoltenHook"_q : u"MoltenHook Engine"_q,
+			pluginId.isEmpty()
+				? (ru
+					? u"Единый движок хуков и офлайн-транслятор плагинов Android в Desktop"_q
+					: u"Unified hook engine and deterministic offline Android-to-Desktop plugin translator"_q)
+				: (ru
+					? (u"Отчёт трансляции: "_q + pluginId)
+					: (u"Translation report: "_q + pluginId)),
+			&st::exdIconPlugins,
+			u"HOOK"_q);
+
+		Exd::Md3::AddSectionLabel(
+			content,
+			ru ? u"Состояние движка"_q : u"Engine Status"_q);
+		const auto statusCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			statusCard,
+			ru ? u"Python-рантайм"_q : u"Python Runtime"_q,
+			started
+				? (ru
+					? u"Хуки и транслятор активны"_q
+					: u"Hook engine and offline translator ready"_q)
+				: (ru
+					? u"Движок плагинов не запущен"_q
+					: u"Plugin engine is not running yet"_q),
+			nullptr,
+			started
+				? (ru ? u"АКТИВЕН"_q : u"ACTIVE"_q)
+				: (ru ? u"ВЫКЛ"_q : u"OFFLINE"_q),
+			badgeBg,
+			started ? goodFg : mutedFg,
+			started);
+
+		Exd::Md3::AddCardRow(
+			statusCard,
+			ru ? u"Активные хуки"_q : u"Active Hooks"_q,
+			ru
+				? QString(u"Вызовов: %1  |  Ошибок: %2"_q)
+					.arg(stats.totalCalls)
+					.arg(stats.totalErrors)
+				: QString(u"Calls: %1  |  Errors: %2"_q)
+					.arg(stats.totalCalls)
+					.arg(stats.totalErrors),
+			nullptr,
+			QString(u"%1 / %2"_q)
+				.arg(stats.activeHooks)
+				.arg(stats.totalHooks),
+			badgeBg,
+			accentFg);
+
+		const auto hasTripped = (stats.trippedHooks > 0);
+		Exd::Md3::AddCardRow(
+			statusCard,
+			ru ? u"Сработавшие предохранители"_q : u"Tripped Circuit-Breakers"_q,
+			hasTripped
+				? (ru
+					? u"Нажмите, чтобы сбросить и вернуть хуки в работу"_q
+					: u"Click to reset tripped circuit-breakers"_q)
+				: (ru
+					? u"Все хуки работают штатно"_q
+					: u"All hooks operating normally"_q),
+			hasTripped ? Fn<void()>([=] {
+				ResetMoltenHookBreaker(pluginId, QString(), [=](bool ok) {
+					const auto strong = weakController.get();
+					if (!strong) {
+						return;
+					}
+					strong->showToast(ok
+						? (ru
+							? u"Предохранители MoltenHook сброшены"_q
+							: u"MoltenHook circuit-breakers reset"_q)
+						: (ru
+							? u"Не удалось сбросить предохранители"_q
+							: u"Failed to reset circuit-breakers"_q));
+					if (ok) {
+						if (const auto openBox = weakBox.get()) {
+							openBox->closeBox();
+						}
+						crl::on_main(strong, [=] {
+							ShowMoltenHookBoxImpl(
+								strong,
+								pluginId,
+								overrideReport,
+								translatedPath);
+						});
+					}
+				});
+			}) : nullptr,
+			hasTripped
+				? (ru
+					? (u"СБРОСИТЬ ("_q + QString::number(stats.trippedHooks) + u")"_q)
+					: (u"RESET ("_q + QString::number(stats.trippedHooks) + u")"_q))
+				: u"OK"_q,
+			badgeBg,
+			hasTripped ? badFg : goodFg,
+			hasTripped,
+			hasTripped ? &st::menuIconRestore : nullptr);
+
+		Exd::Md3::AddSectionLabel(
+			content,
+			ru ? u"Офлайн-перевод плагина"_q : u"Offline Translation"_q);
+		const auto toolsCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardRow(
+			toolsCard,
+			ru
+				? u"Перевести Android-плагин (.plugin / .py)"_q
+				: u"Translate Android Plugin (.plugin / .py)"_q,
+			ru
+				? u"Детерминированный перевод без API-ключа"_q
+				: u"Deterministic offline conversion with zero API key needed"_q,
+			[=] {
+				const auto strong = weakController.get();
+				if (!strong) {
+					return;
+				}
+				if (!Started()) {
+					strong->showToast(ru
+						? u"Запустите движок плагинов перед переводом"_q
+						: u"Start the plugin engine before translating"_q);
+					return;
+				}
+				FileDialog::GetOpenPath(
+					Core::App().getFileDialogParent(),
+					ru
+						? u"Выберите Android-плагин"_q
+						: u"Select Android Plugin"_q,
+					u"Android Plugin (*.plugin *.py);;All files (*)"_q,
+					[=](FileDialog::OpenResult &&result) {
+						if (result.paths.isEmpty()) {
+							return;
+						}
+						const auto srcPath = result.paths.front();
+						const auto dstPath = MoltenHookOutputPath(srcPath);
+						TranslatePluginWithMoltenHook(
+							srcPath,
+							dstPath,
+							[=](
+									bool ok,
+									const QString &resolvedDst,
+									const MoltenHookReport &newReport) {
+								const auto target = weakController.get();
+								if (!target) {
+									return;
+								}
+								if (!ok) {
+									target->showToast(ru
+										? u"Не удалось перевести плагин через MoltenHook"_q
+										: u"MoltenHook failed to translate plugin"_q);
+									return;
+								}
+								target->showToast(ru
+									? QString(u"Готово: %1 переведено, %2 адаптировано, %3 не поддерж."_q)
+										.arg(newReport.translatedCount)
+										.arg(newReport.adaptedCount)
+										.arg(newReport.unsupportedCount)
+									: QString(u"Translated: %1 mapped, %2 adapted, %3 unsupported"_q)
+										.arg(newReport.translatedCount)
+										.arg(newReport.adaptedCount)
+										.arg(newReport.unsupportedCount));
+								if (const auto openBox = weakBox.get()) {
+									openBox->closeBox();
+								}
+								crl::on_main(target, [=] {
+									ShowMoltenHookBoxImpl(
+										target,
+										QFileInfo(srcPath).fileName(),
+										newReport,
+										resolvedDst);
+								});
+							});
+					});
+			},
+			u"OFFLINE"_q,
+			badgeBg,
+			accentFg,
+			false,
+			&st::exdInstallTranslate);
+
+		if (!translatedPath.isEmpty()) {
+			Exd::Md3::AddCardRow(
+				toolsCard,
+				ru
+					? u"Установить переведённый плагин"_q
+					: u"Install Translated Plugin"_q,
+				QDir::toNativeSeparators(translatedPath),
+				[=] {
+					const auto target = weakController.get();
+					if (!target) {
+						return;
+					}
+					box->closeBox();
+					crl::on_main(target, [=] {
+						ShowInstallBox(target, translatedPath, false);
+					});
+				},
+				ru ? u"УСТАНОВИТЬ"_q : u"INSTALL"_q,
+				badgeBg,
+				goodFg,
+				true,
+				&st::menuIconDownload);
+		}
+
+		Exd::Md3::AddSectionLabel(
+			content,
+			ru
+				? u"Таблица команд (Android -> Desktop)"_q
+				: u"Command Translation Table (Android -> Desktop)"_q);
+		const auto tableCard = Exd::Md3::AddCard(content);
+		const auto summaryText = ru
+			? QString(u"Переведено: %1  |  Адаптировано: %2  |  Не поддерж.: %3"_q)
+				.arg(report.translatedCount)
+				.arg(report.adaptedCount)
+				.arg(report.unsupportedCount)
+			: QString(u"Mapped: %1  |  Adapted: %2  |  Unsupported: %3"_q)
+				.arg(report.translatedCount)
+				.arg(report.adaptedCount)
+				.arg(report.unsupportedCount);
+		Exd::Md3::AddCardRow(
+			tableCard,
+			ru ? u"Сводка"_q : u"Summary"_q,
+			summaryText,
+			nullptr,
+			report.isAndroid
+				? u"ANDROID"_q
+				: u"DESKTOP"_q,
+			badgeBg,
+			report.unsupportedCount > 0 ? badFg : goodFg);
+
+		if (report.entries.empty()) {
+			Exd::Md3::AddCardRow(
+				tableCard,
+				ru ? u"Нет записей трансляции"_q : u"No translation entries"_q,
+				started
+					? (ru
+						? u"Загрузите Android-плагин или нажмите «Перевести Android-плагин» выше"_q
+						: u"Load an Android plugin or click Translate Android Plugin above"_q)
+					: (ru
+						? u"Запустите движок плагинов для просмотра отчётов"_q
+						: u"Start the plugin engine to inspect live reports"_q),
+				nullptr);
+		} else {
+			constexpr auto kMaxVisibleEntries = 60;
+			const auto limit = std::min(
+				int(report.entries.size()),
+				kMaxVisibleEntries);
+			for (auto i = 0; i != limit; ++i) {
+				const auto &entry = report.entries[i];
+				const auto mapping = entry.desktopTarget.isEmpty()
+					? entry.androidSymbol
+					: (entry.androidSymbol + u" -> "_q + entry.desktopTarget);
+				const auto title = (entry.line > 0)
+					? QString(u"L%1: %2"_q).arg(entry.line).arg(mapping)
+					: mapping;
+				auto subParts = QStringList();
+				if (!entry.kind.isEmpty()) {
+					subParts.push_back(entry.kind);
+				}
+				if (!entry.note.isEmpty()) {
+					subParts.push_back(entry.note);
+				}
+				Exd::Md3::AddCardRow(
+					tableCard,
+					title,
+					subParts.join(u" - "_q),
+					nullptr,
+					MoltenHookStatusLabel(entry.status, ru),
+					badgeBg,
+					MoltenHookStatusTint(entry.status, surface));
+			}
+			if (int(report.entries.size()) > kMaxVisibleEntries) {
+				const auto moreCount = int(report.entries.size())
+					- kMaxVisibleEntries;
+				Exd::Md3::AddCardRow(
+					tableCard,
+					ru
+						? QString(u"И ещё %1 записей..."_q).arg(moreCount)
+						: QString(u"And %1 more entries..."_q).arg(moreCount),
+					QString(),
+					nullptr);
+			}
+		}
+
+		if (!report.warnings.isEmpty()) {
+			Exd::Md3::AddSectionLabel(
+				content,
+				ru ? u"Предупреждения"_q : u"Warnings"_q);
+			const auto warnCard = Exd::Md3::AddCard(content);
+			for (const auto &warning : report.warnings) {
+				Exd::Md3::AddCardRow(
+					warnCard,
+					warning,
+					QString(),
+					nullptr,
+					ru ? u"ВНИМ."_q : u"WARN"_q,
+					badgeBg,
+					badFg);
+			}
+		}
+
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
 
 std::weak_ptr<Ui::Show> PwShowOverride;
 
 void PwShowBox(
 		not_null<Window::SessionController*> controller,
 		object_ptr<Ui::BoxContent> box,
-		Ui::LayerOptions options = Ui::LayerOption::KeepOther) {
+		Ui::LayerOptions options) {
 	if (const auto show = PwShowOverride.lock()) {
 		show->showBox(std::move(box), options);
 	} else {
@@ -1410,6 +1800,93 @@ void FillPluginsList(
 		not_null<Window::SessionController*> controller) {
 	const auto fill = [=] {
 		container->clear();
+		{
+			const auto ru = MoltenHookIsRu();
+			const auto stats = HookStatsSnapshot();
+			auto combined = MoltenHookReport();
+			if (Started()) {
+				FetchMoltenHookReport(QString(), [&](MoltenHookReport r) {
+					combined = std::move(r);
+				});
+			}
+			const auto surface = Exd::Md3::CurrentSurfaceTokens();
+			const auto badgeBg = surface.surfaceContainerHigh;
+			const auto hasTripped = (stats.trippedHooks > 0);
+			const auto badgeFg = Exd::Md3::EnsureWcagAaBody(
+				hasTripped
+					? st::attentionButtonFg->c
+					: (Started()
+						? st::boxTextFgGood->c
+						: surface.onSurfaceVariant),
+				badgeBg);
+			const auto hookCard = Exd::Md3::AddCard(container);
+			const auto weakCtrl = base::make_weak(controller);
+			const auto subtitle = ru
+				? QString(u"Хуков: %1  |  Переведено команд: %2  |  Сбросов: %3"_q)
+					.arg(stats.activeHooks)
+					.arg(combined.translatedCount)
+					.arg(stats.trippedHooks)
+				: QString(u"Hooks: %1  |  Translated: %2  |  Tripped: %3"_q)
+					.arg(stats.activeHooks)
+					.arg(combined.translatedCount)
+					.arg(stats.trippedHooks);
+			Exd::Md3::AddCardRow(
+				hookCard,
+				ru ? u"Движок MoltenHook"_q : u"MoltenHook Engine"_q,
+				subtitle,
+				[=] {
+					if (const auto strong = weakCtrl.get()) {
+						ShowMoltenHookBox(strong);
+					}
+				},
+				hasTripped
+					? (ru
+						? (u"СБРОСИТЬ ("_q + QString::number(stats.trippedHooks) + u")"_q)
+						: (u"TRIPPED ("_q + QString::number(stats.trippedHooks) + u")"_q))
+					: (Started()
+						? (ru ? u"АКТИВЕН"_q : u"ACTIVE"_q)
+						: (ru ? u"ВЫКЛ"_q : u"OFF"_q)),
+				badgeBg,
+				badgeFg,
+				hasTripped,
+				&st::exdIconPlugins);
+			if (hasTripped) {
+				Exd::Md3::AddCardRow(
+					hookCard,
+					ru
+						? u"Сбросить предохранители"_q
+						: u"Reset Tripped Circuit-Breakers"_q,
+					ru
+						? u"Восстановить отключённые хуки в один клик"_q
+						: u"One-click recovery for tripped hooks"_q,
+					[=] {
+						ResetMoltenHookBreaker(
+							QString(),
+							QString(),
+							[=](bool ok) {
+								const auto strong = weakCtrl.get();
+								if (!strong) {
+									return;
+								}
+								strong->showToast(ok
+									? (ru
+										? u"Предохранители сброшены"_q
+										: u"Circuit-breakers reset"_q)
+									: (ru
+										? u"Не удалось сбросить предохранители"_q
+										: u"Failed to reset circuit-breakers"_q));
+								notifyListChanged();
+							});
+					},
+					ru ? u"СБРОС"_q : u"RESET"_q,
+					badgeBg,
+					Exd::Md3::EnsureWcagAaBody(
+						st::attentionButtonFg->c,
+						badgeBg),
+					false,
+					&st::menuIconRestore);
+			}
+		}
 		auto list = Call(u"list"_q).toArray().toVariantList();
 		const auto pinned = PinnedPlugins();
 		std::stable_sort(list.begin(), list.end(), [&](
@@ -1621,6 +2098,12 @@ void FillPluginsList(
 						Exd::PluginPorter::Start(controller, path);
 					}, &st::exdMenuIconAi);
 				}
+				raw->addAction(
+					MoltenHookIsRu()
+						? u"Отчёт MoltenHook"_q
+						: u"MoltenHook Report"_q,
+					[=] { ShowMoltenHookBox(controller, id); },
+					&st::exdInstallTranslate);
 				if (developer) {
 					raw->addAction(tr::lng_exd_plugin_reload(tr::now), [=] {
 						crl::on_main(controller, [=] {
@@ -4799,8 +5282,12 @@ void ShowPortResult(
 			lt_time,
 			PortSeconds(progress.total),
 			lt_model,
-			PortServiceName(info.provider)
-				+ (info.model.isEmpty() ? QString() : (u" / "_q + info.model)));
+			(progress.offlineMoltenHook && info.provider == 0)
+				? (MoltenHookIsRu()
+					? u"MoltenHook (офлайн)"_q
+					: u"MoltenHook (offline)"_q)
+				: (PortServiceName(info.provider)
+					+ (info.model.isEmpty() ? QString() : (u" / "_q + info.model))));
 		const auto list = [&](const QString &key) {
 			auto result = QStringList();
 			for (const auto &value : progress.report.value(key).toArray()) {
@@ -5342,6 +5829,8 @@ void ShowPortBox(
 			? tr::lng_exd_port_error_format(tr::now)
 			: (error == u"size"_q)
 			? tr::lng_exd_port_error_size(tr::now)
+			: (error == u"not_configured"_q)
+			? tr::lng_exd_port_not_configured(tr::now)
 			: tr::lng_exd_plugins_bad_file(tr::now));
 		return;
 	}
@@ -5535,7 +6024,9 @@ void ShowPortSetupBox(
 		box->addRow(
 			object_ptr<Ui::FlatLabel>(
 				box,
-				tr::lng_exd_port_setup_about(),
+				rpl::single(MoltenHookIsRu()
+					? u"MoltenHook сначала выполнит детерминированный офлайн-перевод без API-ключа. LLM используется только как опциональная доработка, если останутся неподдерживаемые команды."_q
+					: u"MoltenHook runs deterministically offline first with zero API key required. LLM settings are optional polish only when unsupported commands remain."_q),
 				st::exdInstallVersion),
 			st::exdInstallVersionPadding,
 			style::al_top);
@@ -5571,6 +6062,12 @@ void ShowPortSetupBox(
 			box->closeBox();
 		});
 	}));
+}
+
+void ShowMoltenHookBox(
+		not_null<Window::SessionController*> controller,
+		const QString &pluginId) {
+	ShowMoltenHookBoxImpl(controller, pluginId, std::nullopt, QString());
 }
 
 void ShowPermissionAlert(
@@ -7822,8 +8319,26 @@ void ShowPluginsWindow(
 				tr::lng_exd_kpm_nav(tr::now),
 				-1,
 				[=] { return state->catalogOpen; }),
+			style::margins(Px(12), 0, Px(12), Px(2)));
+		catalogNav->setGroup(false, false);
+		const auto hookStatsInitial = HookStatsSnapshot();
+		const auto hookNavBadge = (hookStatsInitial.trippedHooks > 0)
+			? hookStatsInitial.trippedHooks
+			: hookStatsInitial.activeHooks;
+		const auto moltenHookNav = sideInner->add(
+			object_ptr<PwNavButton>(
+				sideInner,
+				st::menuIconBotCommands,
+				MoltenHookIsRu()
+					? u"Движок MoltenHook"_q
+					: u"MoltenHook Engine"_q,
+				hookNavBadge > 0 ? hookNavBadge : -1,
+				[] { return false; }),
 			style::margins(Px(12), 0, Px(12), Px(4)));
-		catalogNav->setGroup(false, true);
+		moltenHookNav->setGroup(false, true);
+		moltenHookNav->setClickedCallback([=] {
+			ShowMoltenHookBox(controller);
+		});
 		sideInner->add(
 			object_ptr<Ui::FlatLabel>(
 				sideInner,
@@ -8818,6 +9333,14 @@ void ShowPluginsWindow(
 					QString(),
 					[=] { Exd::PluginPorter::Start(controller, path); });
 			}
+			addRow(
+				actions,
+				rpl::single(MoltenHookIsRu()
+					? u"Отчёт MoltenHook"_q
+					: u"MoltenHook Report"_q),
+				&st::exdInstallTranslate,
+				QString(),
+				[=] { ShowMoltenHookBox(controller, id); });
 			const auto remove = addRow(
 				actions,
 				tr::lng_exd_pw_delete(),

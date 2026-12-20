@@ -29,6 +29,7 @@ class X:
 
 
 __desktop__ = True
+MOLTEN_HOOK_VERSION = "1.0.0"
 
 
 def check_safemode():
