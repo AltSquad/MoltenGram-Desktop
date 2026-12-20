@@ -63,6 +63,7 @@ enum class UiStylePreset : int {
 	UiStylePreset preset,
 	bool isRu = false);
 void ApplyUiStylePreset(UiStylePreset preset);
+void SyncUiStylePresetKey();
 void ShowUiStylePresetBox(not_null<Window::SessionController*> controller);
 
 struct MonetPreset {
@@ -175,6 +176,9 @@ struct LiquidGlassStyle {
 	int vibrancy = 50;
 	QColor tint;
 	int tintAmount = 15;
+	int thickness = 50;
+	int previewLook = 0;
+	int outlineStyle = 0;
 };
 
 [[nodiscard]] LiquidGlassStyle CurrentLiquidGlassStyle();

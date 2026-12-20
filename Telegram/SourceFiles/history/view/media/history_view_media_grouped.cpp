@@ -357,8 +357,25 @@ void GroupedMedia::subscribeCarouselConfig() {
 	}
 	Exd::Config::Instance().changes(
 	) | rpl::filter([](const QString &key) {
-		return (key == u"md3_media_carousel"_q) || (key == u"md3"_q);
-	}) | rpl::on_next([=] {
+		return (key == u"md3_media_carousel"_q)
+			|| (key == u"md3"_q)
+			|| (key == u"carousel_scroll_mode"_q);
+	}) | rpl::on_next([=](const QString &key) {
+		if (key == u"carousel_scroll_mode"_q) {
+			const auto mode = Exd::MediaCarousel::CurrentScrollMode();
+			if (mode != Exd::MediaCarousel::ScrollMode::Wheel
+				&& _carouselGestureActive) {
+				_carouselGestureActive = false;
+				if (_carouselSnapTimer) {
+					_carouselSnapTimer->cancel();
+				}
+				setCarouselActiveIndex(_carouselState.activeIndex, true);
+			}
+			if (useCarousel()) {
+				repaint();
+			}
+			return;
+		}
 		const auto nextMode = computeUseCarousel();
 		if (nextMode == _carouselMode) {
 			return;
@@ -1262,6 +1279,9 @@ TextState GroupedMedia::getPartState(
 	if (useCarousel()) {
 		const auto count = int(_parts.size());
 		ensureCarouselLayout();
+		const auto scrollMode = Exd::MediaCarousel::CurrentScrollMode();
+		const auto wheelEnabled = (scrollMode == Exd::MediaCarousel::ScrollMode::Wheel);
+		const auto hoverEnabled = (scrollMode == Exd::MediaCarousel::ScrollMode::Hover);
 		const auto inBounds = QRect(0, 0, width(), height()).contains(point);
 		const auto activeIdx = std::clamp(
 			_carouselState.activeIndex,
@@ -1279,7 +1299,7 @@ TextState GroupedMedia::getPartState(
 			if (!prevRect.isEmpty() && prevRect.contains(point)) {
 				auto result = TextState(activeItem);
 				result.link = carouselPrevHandler();
-				result.horizontalScroll = true;
+				result.horizontalScroll = wheelEnabled;
 				return result;
 			}
 			const auto nextRect = _carouselLayout.nextHitRect.isEmpty()
@@ -1288,8 +1308,21 @@ TextState GroupedMedia::getPartState(
 			if (!nextRect.isEmpty() && nextRect.contains(point)) {
 				auto result = TextState(activeItem);
 				result.link = carouselNextHandler();
-				result.horizontalScroll = true;
+				result.horizontalScroll = wheelEnabled;
 				return result;
+			}
+		}
+		if (hoverEnabled
+			&& inBounds
+			&& !hideArrows
+			&& !request.onlyMessageText
+			&& count >= 2) {
+			const auto target = Exd::MediaCarousel::HoverTargetIndex(
+				_carouselLayout,
+				point.x(),
+				count);
+			if (target != _carouselState.activeIndex) {
+				setCarouselActiveIndex(target, true);
 			}
 		}
 		const auto viewport = _carouselLayout.viewport.isEmpty()
@@ -1316,7 +1349,7 @@ TextState GroupedMedia::getPartState(
 			if (!hitFocused && hitIndex != _carouselState.activeIndex) {
 				auto result = TextState(part.item);
 				result.link = carouselCardHandler(hitIndex);
-				result.horizontalScroll = true;
+				result.horizontalScroll = wheelEnabled;
 				return result;
 			}
 			const auto cardSides = isAnimating
@@ -1328,11 +1361,11 @@ TextState GroupedMedia::getPartState(
 				point,
 				request);
 			result.itemId = part.item->fullId();
-			result.horizontalScroll = true;
+			result.horizontalScroll = wheelEnabled;
 			return result;
 		}
 		auto result = TextState(_parent->data());
-		result.horizontalScroll = inBounds;
+		result.horizontalScroll = wheelEnabled && inBounds;
 		return result;
 	}
 	auto shift = 0;
@@ -1727,6 +1760,8 @@ bool GroupedMedia::canConsumeHorizontalScroll(
 		QPoint position,
 		int delta) const {
 	if (!useCarousel()
+		|| (Exd::MediaCarousel::CurrentScrollMode()
+			!= Exd::MediaCarousel::ScrollMode::Wheel)
 		|| !QRect(0, 0, width(), height()).contains(position)) {
 		return false;
 	}
@@ -1748,6 +1783,17 @@ bool GroupedMedia::consumeHorizontalScrollPhase(
 		int delta,
 		Qt::ScrollPhase phase) {
 	if (!useCarousel()) {
+		return false;
+	}
+	if (Exd::MediaCarousel::CurrentScrollMode()
+		!= Exd::MediaCarousel::ScrollMode::Wheel) {
+		if (_carouselGestureActive) {
+			_carouselGestureActive = false;
+			if (_carouselSnapTimer) {
+				_carouselSnapTimer->cancel();
+			}
+			setCarouselActiveIndex(_carouselState.activeIndex, true);
+		}
 		return false;
 	}
 	const auto count = int(_parts.size());

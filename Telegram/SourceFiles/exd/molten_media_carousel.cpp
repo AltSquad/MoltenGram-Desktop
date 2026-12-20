@@ -371,6 +371,30 @@ bool Enabled() {
 	return Config::Instance().boolValue(u"md3_media_carousel"_q);
 }
 
+ScrollMode CurrentScrollMode() {
+	const auto raw = Config::Instance().intValue(u"carousel_scroll_mode"_q);
+	return static_cast<ScrollMode>(std::clamp(
+		raw,
+		int(ScrollMode::Wheel),
+		int(ScrollMode::Hover)));
+}
+
+int HoverTargetIndex(
+		const Layout &layout,
+		int x,
+		int itemCount) {
+	if (itemCount <= 1 || layout.viewport.width() <= 0) {
+		return 0;
+	}
+	const auto stripLeft = float64(layout.viewport.left());
+	const auto stripWidth = float64(layout.viewport.width());
+	auto ratio = std::clamp((float64(x) - stripLeft) / stripWidth, 0.0, 1.0);
+	if (layout.rtl) {
+		ratio = 1.0 - ratio;
+	}
+	return std::clamp(int(ratio * float64(itemCount)), 0, itemCount - 1);
+}
+
 int OuterPadding() {
 	return style::ConvertScale(4);
 }

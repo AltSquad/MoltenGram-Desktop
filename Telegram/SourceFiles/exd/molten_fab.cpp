@@ -50,7 +50,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QApplication>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <unordered_map>
 
 namespace Exd::Fab {
 namespace {
@@ -128,11 +130,35 @@ constexpr ActionMeta kAllActions[] = {
 	return key;
 }
 
-[[nodiscard]] QStringList ActiveItemKeys() {
+[[nodiscard]] QString ActiveItemKeysString() {
 	auto raw = Exd::String(u"fab_items"_q).trimmed();
-	if (raw.isEmpty()) {
-		raw = DefaultItemsString();
+	return raw.isEmpty() ? DefaultItemsString() : raw;
+}
+
+[[nodiscard]] QColor ParseOptionalHex(const QString &raw) {
+	const auto t = raw.trimmed();
+	if (t.isEmpty()) {
+		return QColor();
 	}
+	const auto c = QColor(t.startsWith('#') ? t : (u"#"_q + t));
+	return c.isValid() ? c : QColor();
+}
+
+[[nodiscard]] QString ConfigStringOpt(const QString &key) {
+	const auto v = Exd::Config::Instance().valueOf(key);
+	return (v.isString()) ? v.toString().trimmed() : QString();
+}
+
+[[nodiscard]] int ConfigIntOpt(const QString &key, int fallback) {
+	const auto v = Exd::Config::Instance().valueOf(key);
+	if (v.isUndefined() || v.isNull()) {
+		return fallback;
+	}
+	return v.toInt(fallback);
+}
+
+[[nodiscard]] QStringList ActiveItemKeysImpl() {
+	const auto raw = ActiveItemKeysString();
 	QStringList result;
 	const auto parts = raw.split(u',', Qt::SkipEmptyParts);
 	for (const auto &part : parts) {
@@ -215,7 +241,8 @@ struct FabColors {
 		ItemStyle itemStyle,
 		bool md3Enabled,
 		bool useGlassPills = false,
-		bool useGlassFab = false) {
+		bool useGlassFab = false,
+		bool isActive = false) {
 	FabColors out;
 	if (!md3Enabled) {
 		out.bg = st::windowBgActive->c;
@@ -223,79 +250,99 @@ struct FabColors {
 		out.pillBg = st::windowBg->c;
 		out.pillFg = Exd::Md3::EnsureWcagAaBody(st::windowFg->c, out.pillBg);
 		out.pillIcon = Exd::Md3::EnsureWcagAaBody(st::windowBgActive->c, out.pillBg);
-		return out;
-	}
+	} else {
+		const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+		switch (style) {
+		case ColorStyle::PrimaryContainer:
+			out.bg = tokens.primaryContainer;
+			out.fg = Exd::Md3::EnsureWcagAaBody(tokens.onPrimaryContainer, out.bg);
+			break;
+		case ColorStyle::SecondaryContainer:
+			out.bg = tokens.secondaryContainer;
+			out.fg = Exd::Md3::EnsureWcagAaBody(tokens.onSecondaryContainer, out.bg);
+			break;
+		case ColorStyle::SurfaceHigh:
+			out.bg = tokens.surfaceContainerHighest;
+			out.fg = Exd::Md3::EnsureWcagAaBody(tokens.primary, out.bg);
+			break;
+		case ColorStyle::Primary:
+		default:
+			out.bg = tokens.primary;
+			out.fg = Exd::Md3::EnsureWcagAaBody(tokens.onPrimary, out.bg);
+			break;
+		}
 
-	const auto tokens = Exd::Md3::CurrentSurfaceTokens();
-	switch (style) {
-	case ColorStyle::PrimaryContainer:
-		out.bg = tokens.primaryContainer;
-		out.fg = Exd::Md3::EnsureWcagAaBody(tokens.onPrimaryContainer, out.bg);
-		break;
-	case ColorStyle::SecondaryContainer:
-		out.bg = tokens.secondaryContainer;
-		out.fg = Exd::Md3::EnsureWcagAaBody(tokens.onSecondaryContainer, out.bg);
-		break;
-	case ColorStyle::SurfaceHigh:
-		out.bg = tokens.surfaceContainerHighest;
-		out.fg = Exd::Md3::EnsureWcagAaBody(tokens.primary, out.bg);
-		break;
-	case ColorStyle::Primary:
-	default:
-		out.bg = tokens.primary;
-		out.fg = Exd::Md3::EnsureWcagAaBody(tokens.onPrimary, out.bg);
-		break;
-	}
-
-	switch (itemStyle) {
-	case ItemStyle::Card:
-		out.pillBg = tokens.surfaceContainerHigh;
-		out.pillFg = Exd::Md3::EnsureWcagAaBody(tokens.onSurface, out.pillBg);
-		out.pillIcon = Exd::Md3::EnsureWcagAaBody(tokens.primary, out.pillBg);
-		break;
-	case ItemStyle::FilledTonal:
-		out.pillBg = tokens.primaryContainer;
-		out.pillFg = Exd::Md3::EnsureWcagAaBody(tokens.onPrimaryContainer, out.pillBg);
-		out.pillIcon = out.pillFg;
-		break;
-	case ItemStyle::GlassOutline:
-		out.pillBg = tokens.surfaceContainerHighest;
-		out.pillFg = Exd::Md3::EnsureWcagAaBody(tokens.onSurface, out.pillBg);
-		out.pillIcon = Exd::Md3::EnsureWcagAaBody(tokens.primary, out.pillBg);
-		break;
-	case ItemStyle::Capsule:
-	default:
-		// Recording 1 reference: Speed-Dial pills match collapsed FAB tonal role
-		out.pillBg = out.bg;
-		out.pillFg = out.fg;
-		out.pillIcon = out.fg;
-		break;
-	}
-	if (md3Enabled && useGlassPills) {
-		const auto glassBackdropEstimate = BlendColor(
-			st::windowBg->c,
-			out.pillBg,
-			0.22);
-		out.pillFg = Exd::Md3::EnsureWcagAaBody(
-			tokens.onSurface,
-			glassBackdropEstimate);
-		out.pillIcon = out.pillFg;
-	}
-	if (md3Enabled && useGlassFab) {
-		const auto fabGlassEstimate = BlendColor(
-			st::windowBg->c,
-			out.bg,
-			0.34);
-		if (!Exd::Md3::MeetsWcagAaBody(out.fg, fabGlassEstimate)) {
-			out.fg = Exd::Md3::EnsureWcagAaBody(
+		switch (itemStyle) {
+		case ItemStyle::Card:
+			out.pillBg = tokens.surfaceContainerHigh;
+			out.pillFg = Exd::Md3::EnsureWcagAaBody(tokens.onSurface, out.pillBg);
+			out.pillIcon = Exd::Md3::EnsureWcagAaBody(tokens.primary, out.pillBg);
+			break;
+		case ItemStyle::FilledTonal:
+			out.pillBg = tokens.primaryContainer;
+			out.pillFg = Exd::Md3::EnsureWcagAaBody(tokens.onPrimaryContainer, out.pillBg);
+			out.pillIcon = out.pillFg;
+			break;
+		case ItemStyle::GlassOutline:
+			out.pillBg = tokens.surfaceContainerHighest;
+			out.pillFg = Exd::Md3::EnsureWcagAaBody(tokens.onSurface, out.pillBg);
+			out.pillIcon = Exd::Md3::EnsureWcagAaBody(tokens.primary, out.pillBg);
+			break;
+		case ItemStyle::Capsule:
+		default:
+			out.pillBg = out.bg;
+			out.pillFg = out.fg;
+			out.pillIcon = out.fg;
+			break;
+		}
+		if (useGlassPills) {
+			const auto glassBackdropEstimate = BlendColor(
+				st::windowBg->c,
+				out.pillBg,
+				0.22);
+			out.pillFg = Exd::Md3::EnsureWcagAaBody(
 				tokens.onSurface,
-				fabGlassEstimate);
+				glassBackdropEstimate);
+			out.pillIcon = out.pillFg;
+		}
+		if (useGlassFab) {
+			const auto fabGlassEstimate = BlendColor(
+				st::windowBg->c,
+				out.bg,
+				0.34);
+			if (!Exd::Md3::MeetsWcagAaBody(out.fg, fabGlassEstimate)) {
+				out.fg = Exd::Md3::EnsureWcagAaBody(
+					tokens.onSurface,
+					fabGlassEstimate);
+			}
+		}
+	}
+
+	// Custom color overrides (fab_color / fab_active_color / fab_icon_color / fab_active_icon_color)
+	const auto customBg = ParseOptionalHex(ConfigStringOpt(
+		isActive ? u"fab_active_color"_q : u"fab_color"_q));
+	if (customBg.isValid()) {
+		out.bg = customBg;
+		out.fg = Exd::Md3::EnsureWcagAaBody(out.fg, out.bg);
+		if (itemStyle == ItemStyle::Capsule && !isActive) {
+			out.pillBg = out.bg;
+			out.pillFg = out.fg;
+			out.pillIcon = out.fg;
+		}
+	}
+	const auto customFg = ParseOptionalHex(ConfigStringOpt(
+		isActive ? u"fab_active_icon_color"_q : u"fab_icon_color"_q));
+	if (customFg.isValid()) {
+		out.fg = customFg;
+		if (itemStyle == ItemStyle::Capsule && !isActive) {
+			out.pillFg = customFg;
+			out.pillIcon = customFg;
 		}
 	}
 	return out;
 }
 
-[[nodiscard]] QString SizeName(Size size, bool isRu) {
+[[nodiscard]] QString SizeNameImpl(Size size, bool isRu) {
 	switch (size) {
 	case Size::Compact:
 		return isRu ? u"\u041A\u043E\u043C\u043F\u0430\u043A\u0442\u043D\u044B\u0439 (48px)"_q : u"Compact (48px)"_q;
@@ -307,13 +354,13 @@ struct FabColors {
 	}
 }
 
-[[nodiscard]] QString AlignmentName(Alignment align, bool isRu) {
+[[nodiscard]] QString AlignmentNameImpl(Alignment align, bool isRu) {
 	return (align == Alignment::Left)
 		? (isRu ? u"\u0421\u043B\u0435\u0432\u0430"_q : u"Left"_q)
 		: (isRu ? u"\u0421\u043F\u0440\u0430\u0432\u0430"_q : u"Right"_q);
 }
 
-[[nodiscard]] QString ColorStyleName(ColorStyle style, bool isRu) {
+[[nodiscard]] QString ColorStyleNameImpl(ColorStyle style, bool isRu) {
 	switch (style) {
 	case ColorStyle::PrimaryContainer:
 		return isRu ? u"\u0422\u043E\u043D\u0430\u043B\u044C\u043D\u044B\u0439 (Primary Container)"_q : u"Tonal (Primary Container)"_q;
@@ -327,7 +374,7 @@ struct FabColors {
 	}
 }
 
-[[nodiscard]] QString ItemStyleName(ItemStyle style, bool isRu) {
+[[nodiscard]] QString ItemStyleNameImpl(ItemStyle style, bool isRu) {
 	switch (style) {
 	case ItemStyle::Card:
 		return isRu ? u"\u041A\u0430\u0440\u0442\u043E\u0447\u043A\u0430 (Card)"_q : u"Card"_q;
@@ -341,7 +388,7 @@ struct FabColors {
 	}
 }
 
-[[nodiscard]] QString AnimStyleName(int style, bool isRu) {
+[[nodiscard]] QString AnimStyleNameImpl(int style, bool isRu) {
 	switch (style) {
 	case 1:
 		return isRu ? u"\u041F\u043B\u0430\u0432\u043D\u0430\u044F (Cubic)"_q : u"Smooth (Cubic)"_q;
@@ -404,6 +451,159 @@ struct FabColors {
 	return target;
 }
 
+// Uniform polar ray-casting cache for smooth, twist-free morphing between any
+// pair of the 44+ MD3 shapes (including concave stars, clovers, cookies, hearts).
+inline constexpr int kMorphSamples = 96;
+using RadialProfile = std::array<float64, kMorphSamples>;
+
+[[nodiscard]] const RadialProfile &GetShapeRadialProfile(int shapeId) {
+	static std::unordered_map<int, RadialProfile> cache;
+	const auto it = cache.find(shapeId);
+	if (it != cache.end()) {
+		return it->second;
+	}
+	RadialProfile profile;
+	profile.fill(0.5);
+
+	const QRectF unit(0.0, 0.0, 1.0, 1.0);
+	const auto path = BuildShapePathById(unit, shapeId);
+	const auto polys = path.toSubpathPolygons();
+	const QPointF center(0.5, 0.5);
+
+	// Build segment list from flattened contour(s)
+	struct Seg {
+		QPointF a;
+		QPointF b;
+	};
+	std::vector<Seg> segs;
+	for (const auto &poly : polys) {
+		const auto n = poly.size();
+		if (n < 2) {
+			continue;
+		}
+		segs.reserve(segs.size() + n);
+		for (int i = 0; i < n; ++i) {
+			const auto &a = poly.at(i);
+			const auto &b = poly.at((i + 1) % n);
+			if (std::hypot(b.x() - a.x(), b.y() - a.y()) > 1e-6) {
+				segs.push_back({ a, b });
+			}
+		}
+	}
+
+	if (!segs.empty()) {
+		for (int i = 0; i < kMorphSamples; ++i) {
+			const auto angle = -kPi * 0.5 + (2.0 * kPi * double(i)) / double(kMorphSamples);
+			const auto dx = std::cos(angle);
+			const auto dy = std::sin(angle);
+			float64 bestT = 0.0;
+			bool hit = false;
+			for (const auto &s : segs) {
+				const auto px = s.a.x() - center.x();
+				const auto py = s.a.y() - center.y();
+				const auto sx = s.b.x() - s.a.x();
+				const auto sy = s.b.y() - s.a.y();
+				const auto denom = dx * sy - dy * sx;
+				if (std::abs(denom) < 1e-9) {
+					continue;
+				}
+				const auto t = (px * sy - py * sx) / denom;
+				const auto u = (px * dy - py * dx) / denom;
+				if (t > 0.0 && u >= -1e-5 && u <= 1.0 + 1e-5) {
+					if (!hit || t > bestT) {
+						bestT = t;
+						hit = true;
+					}
+				}
+			}
+			profile[i] = hit ? std::clamp(bestT, 0.15, 0.72) : 0.5;
+		}
+	}
+
+	const auto [inserted, _] = cache.emplace(shapeId, profile);
+	return inserted->second;
+}
+
+[[nodiscard]] RadialProfile BuildRoundedRectRadialProfile(float64 aspectW, float64 aspectH, float64 cornerFrac) {
+	RadialProfile profile;
+	const auto hx = 0.5;
+	const auto hy = 0.5;
+	const auto r = std::clamp(cornerFrac, 0.0, 0.5);
+	const auto cx = hx - r;
+	const auto cy = hy - r;
+	const auto minRatio = std::min(aspectW, aspectH);
+	const auto rx = r * (minRatio / std::max(0.01, aspectW));
+	const auto ry = r * (minRatio / std::max(0.01, aspectH));
+	Q_UNUSED(cx);
+	Q_UNUSED(cy);
+	Q_UNUSED(rx);
+	Q_UNUSED(ry);
+	const QRectF rect(0.0, 0.0, std::max(0.01, aspectW), std::max(0.01, aspectH));
+	const auto rad = std::min(rect.width(), rect.height()) * r;
+	QPainterPath p;
+	p.addRoundedRect(rect, rad, rad);
+	const auto poly = p.toFillPolygon();
+	const auto center = rect.center();
+	for (int i = 0; i < kMorphSamples; ++i) {
+		const auto angle = -kPi * 0.5 + (2.0 * kPi * double(i)) / double(kMorphSamples);
+		const auto dx = std::cos(angle);
+		const auto dy = std::sin(angle);
+		float64 bestT = 0.5;
+		bool hit = false;
+		const auto n = poly.size();
+		for (int k = 0; k < n; ++k) {
+			const auto &a = poly.at(k);
+			const auto &b = poly.at((k + 1) % n);
+			const auto px = a.x() - center.x();
+			const auto py = a.y() - center.y();
+			const auto sx = b.x() - a.x();
+			const auto sy = b.y() - a.y();
+			const auto denom = dx * sy - dy * sx;
+			if (std::abs(denom) < 1e-9) {
+				continue;
+			}
+			const auto t = (px * sy - py * sx) / denom;
+			const auto u = (px * dy - py * dx) / denom;
+			if (t > 0.0 && u >= -1e-5 && u <= 1.0 + 1e-5) {
+				if (!hit || t > bestT) {
+					bestT = t;
+					hit = true;
+				}
+			}
+		}
+		profile[i] = hit ? bestT : 0.5;
+	}
+	return profile;
+}
+
+[[nodiscard]] QPainterPath PathFromRadialProfile(
+		const QRectF &rect,
+		const RadialProfile &profile,
+		bool normalizedUnit) {
+	const auto center = rect.center();
+	std::array<QPointF, kMorphSamples> pts;
+	for (int i = 0; i < kMorphSamples; ++i) {
+		const auto angle = -kPi * 0.5 + (2.0 * kPi * double(i)) / double(kMorphSamples);
+		const auto rad = profile[i];
+		const auto sx = normalizedUnit ? rect.width() : 1.0;
+		const auto sy = normalizedUnit ? rect.height() : 1.0;
+		pts[i] = QPointF(
+			center.x() + std::cos(angle) * rad * sx,
+			center.y() + std::sin(angle) * rad * sy);
+	}
+	QPainterPath path;
+	const auto firstMid = (pts[kMorphSamples - 1] + pts[0]) * 0.5;
+	path.moveTo(firstMid);
+	for (int i = 0; i < kMorphSamples; ++i) {
+		const auto &cur = pts[i];
+		const auto &next = pts[(i + 1) % kMorphSamples];
+		const auto mid = (cur + next) * 0.5;
+		path.quadTo(cur, mid);
+	}
+	path.closeSubpath();
+	return path;
+}
+
 [[nodiscard]] float64 ComputeMorphCornerRadius(
 		const QRectF &rect,
 		int idleShapeId,
@@ -415,13 +615,19 @@ struct FabColors {
 	if (!md3Enabled) {
 		return minSide * 0.5;
 	}
+	const auto effectiveActive = (activeShapeId == idleShapeId)
+		? ((idleShapeId == 1) ? 0 : 1)
+		: activeShapeId;
 	const auto idleRadius = std::min(
 		minSide * 0.5,
 		(idleShapeId == 2)
 			? (minSide * 0.22)
 			: std::clamp(float64(style::ConvertScale(17)), minSide * 0.28, minSide * 0.34));
+	const auto activeRadius = (effectiveActive == 1)
+		? (minSide * 0.5)
+		: ((effectiveActive == 2) ? (minSide * 0.22) : idleRadius);
 	const auto r0 = (idleShapeId == 1 && !isExtended) ? (minSide * 0.5) : idleRadius;
-	const auto r1 = (activeShapeId == 1) ? (minSide * 0.5) : idleRadius;
+	const auto r1 = isExtended ? (minSide * 0.5) : activeRadius;
 	return r0 + (r1 - r0) * std::clamp(morphT, 0.0, 1.0);
 }
 
@@ -432,35 +638,16 @@ struct FabColors {
 		float64 morphT,
 		bool isExtended,
 		bool md3Enabled) {
-	if (!md3Enabled) {
-		QPainterPath circle;
-		circle.addEllipse(rect);
-		return circle;
-	}
-	const auto minSide = std::min(rect.width(), rect.height());
-	const auto simpleIdle = (idleShapeId == 0 || idleShapeId == 1 || idleShapeId == 2);
-	const auto simpleActive = (activeShapeId == 0 || activeShapeId == 1 || activeShapeId == 2);
-
-	if (isExtended || (simpleIdle && simpleActive)) {
-		const auto r = ComputeMorphCornerRadius(
-			rect,
-			idleShapeId,
-			activeShapeId,
-			morphT,
-			isExtended,
-			md3Enabled);
-		if (r >= minSide * 0.495 && std::abs(rect.width() - rect.height()) < 1.0) {
-			QPainterPath circle;
-			circle.addEllipse(rect);
-			return circle;
-		}
-		QPainterPath path;
-		path.addRoundedRect(rect, r, r);
-		return path;
-	}
-
-	const auto chosenShapeId = (morphT >= 0.5) ? activeShapeId : idleShapeId;
-	return BuildShapePathById(rect, chosenShapeId);
+	const auto expandFrac = isExtended
+		? std::clamp((rect.width() - rect.height()) / std::max(1.0, rect.height() * 0.8), 0.0, 1.0)
+		: 0.0;
+	return BuildBlendedShapePath(
+		rect,
+		idleShapeId,
+		activeShapeId,
+		morphT,
+		expandFrac,
+		md3Enabled);
 }
 
 void PaintRadialRipple(
@@ -637,7 +824,7 @@ void PaintComposeOrPlusIcon(
 	p.restore();
 }
 
-void ShowFabShapePickerBox(
+void ShowFabShapePickerBoxImpl(
 		not_null<Window::SessionController*> controller,
 		bool activeShape,
 		Fn<void(int)> onPicked) {
@@ -720,7 +907,7 @@ void ShowFabShapePickerBox(
 	}));
 }
 
-void ShowCustomActionsBox(not_null<Window::SessionController*> controller) {
+void ShowCustomActionsBoxImpl(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto isRu = IsRu();
 		box->setWidth(Exd::Md3::BoxWidth());
@@ -784,7 +971,7 @@ void ShowCustomActionsBox(not_null<Window::SessionController*> controller) {
 				list.push_back(std::move(act));
 				SaveCustomActions(list);
 				box->closeBox();
-				ShowCustomActionsBox(controller);
+				ShowCustomActionsBoxImpl(controller);
 			});
 
 		const auto existing = CustomActions();
@@ -806,7 +993,7 @@ void ShowCustomActionsBox(not_null<Window::SessionController*> controller) {
 							SaveCustomActions(list);
 						}
 						box->closeBox();
-						ShowCustomActionsBox(controller);
+						ShowCustomActionsBoxImpl(controller);
 					},
 					isRu ? u"\u0423\u0434\u0430\u043B\u0438\u0442\u044C"_q : u"Remove"_q);
 				if (i > 0) {
@@ -821,7 +1008,7 @@ void ShowCustomActionsBox(not_null<Window::SessionController*> controller) {
 								SaveCustomActions(list);
 							}
 							box->closeBox();
-							ShowCustomActionsBox(controller);
+							ShowCustomActionsBoxImpl(controller);
 						});
 				}
 			}
@@ -933,6 +1120,14 @@ int ButtonPixelSize(Size size) {
 	}
 }
 
+int ActiveButtonPixelSize() {
+	const auto raw = ConfigIntOpt(u"fab_active_size"_q, 0);
+	if (raw <= 0) {
+		return ButtonPixelSize(CurrentSize());
+	}
+	return style::ConvertScale(std::clamp(raw, 40, 76));
+}
+
 QPainterPath BuildShapePath(const QRectF &rect, Shape shape) {
 	return BuildShapePathById(rect, static_cast<int>(shape));
 }
@@ -964,6 +1159,274 @@ QPainterPath BuildShapePathById(const QRectF &rect, int shapeId) {
 	const auto r = std::min(rect.width(), rect.height()) * 0.30;
 	path.addRoundedRect(rect, r, r);
 	return path;
+}
+
+QPainterPath BuildBlendedShapePath(
+		const QRectF &rect,
+		int idleShapeId,
+		int activeShapeId,
+		float64 morphT,
+		float64 expandFrac,
+		bool md3Enabled) {
+	if (!md3Enabled) {
+		QPainterPath circle;
+		circle.addEllipse(rect);
+		return circle;
+	}
+	const auto t = std::clamp(morphT, 0.0, 1.0);
+	const auto e = std::clamp(expandFrac, 0.0, 1.0);
+	// When idle and active shapes are identical, morph toward a complementary
+	// organic shape on hover/active so hover shape morph is ALWAYS visible.
+	const auto effectiveActive = (activeShapeId == idleShapeId)
+		? ((idleShapeId == 1) ? 0 : 1)
+		: activeShapeId;
+
+	if (e <= 0.002) {
+		if (t <= 0.002) {
+			return BuildShapePathById(rect, idleShapeId);
+		}
+		if (t >= 0.998) {
+			return BuildShapePathById(rect, effectiveActive);
+		}
+		// Fast exact path for pure rounded-rect <-> circle transitions
+		const auto simpleIdle = (idleShapeId == 0 || idleShapeId == 1 || idleShapeId == 2);
+		const auto simpleActive = (effectiveActive == 0 || effectiveActive == 1 || effectiveActive == 2);
+		if (simpleIdle && simpleActive) {
+			const auto minSide = std::min(rect.width(), rect.height());
+			const auto rIdle = (idleShapeId == 1)
+				? (minSide * 0.5)
+				: ((idleShapeId == 2) ? (minSide * 0.22) : (minSide * 0.30));
+			const auto rAct = (effectiveActive == 1)
+				? (minSide * 0.5)
+				: ((effectiveActive == 2) ? (minSide * 0.22) : (minSide * 0.30));
+			const auto r = rIdle + (rAct - rIdle) * t;
+			QPainterPath path;
+			if (r >= minSide * 0.495 && std::abs(rect.width() - rect.height()) < 1.0) {
+				path.addEllipse(rect);
+			} else {
+				path.addRoundedRect(rect, r, r);
+			}
+			return path;
+		}
+		const auto &p0 = GetShapeRadialProfile(idleShapeId);
+		const auto &p1 = GetShapeRadialProfile(effectiveActive);
+		RadialProfile blended;
+		for (int i = 0; i < kMorphSamples; ++i) {
+			blended[i] = p0[i] + (p1[i] - p0[i]) * t;
+		}
+		return PathFromRadialProfile(rect, blended, true);
+	}
+
+	// Horizontally extending pill morph: smoothly relax from polygon/squircle
+	// into a clean pill capsule as expandFrac goes 0 -> 1.
+	const auto minSide = std::min(rect.width(), rect.height());
+	if (e >= 0.85) {
+		const auto pillR = minSide * 0.5;
+		QPainterPath path;
+		path.addRoundedRect(rect, pillR, pillR);
+		return path;
+	}
+	const auto simpleIdle = (idleShapeId == 0 || idleShapeId == 1 || idleShapeId == 2);
+	const auto simpleActive = (effectiveActive == 0 || effectiveActive == 1 || effectiveActive == 2);
+	if (simpleIdle && simpleActive) {
+		const auto r = ComputeMorphCornerRadius(rect, idleShapeId, effectiveActive, std::max(t, e), true, true);
+		QPainterPath path;
+		path.addRoundedRect(rect, r, r);
+		return path;
+	}
+	const auto &p0 = GetShapeRadialProfile(idleShapeId);
+	const auto &p1 = GetShapeRadialProfile(effectiveActive);
+	const auto targetPill = BuildRoundedRectRadialProfile(rect.width(), rect.height(), 0.5);
+	const auto w0 = std::max(1.0, rect.width());
+	const auto h0 = std::max(1.0, rect.height());
+	const auto relax = EaseOutCubic(e / 0.85);
+	RadialProfile blended;
+	for (int i = 0; i < kMorphSamples; ++i) {
+		const auto angle = -kPi * 0.5 + (2.0 * kPi * double(i)) / double(kMorphSamples);
+		const auto baseR = p0[i] + (p1[i] - p0[i]) * t;
+		const auto sx = std::cos(angle) * baseR * w0;
+		const auto sy = std::sin(angle) * baseR * h0;
+		const auto shapeDist = std::hypot(sx, sy);
+		blended[i] = shapeDist + (targetPill[i] - shapeDist) * relax;
+	}
+	return PathFromRadialProfile(rect, blended, false);
+}
+
+void PaintFabPreviewButton(
+		QPainter &p,
+		const QRectF &rect,
+		float64 morphT,
+		float64 expandFrac,
+		bool expanded,
+		bool pressed) {
+	const auto md3Enabled = Exd::Md3::Enabled();
+	const auto t = std::clamp(morphT, 0.0, 1.0);
+	const auto e = std::clamp(expandFrac, 0.0, 1.0);
+	const auto glassOn = GlassEnabled();
+	const auto idleColors = ResolveFabColors(
+		CurrentColorStyle(), CurrentItemStyle(), md3Enabled, false, glassOn, false);
+	const auto activeColors = ResolveFabColors(
+		CurrentActiveColorStyle(), CurrentItemStyle(), md3Enabled, false, glassOn, true);
+	auto bg = BlendColor(idleColors.bg, activeColors.bg, t);
+	auto fg = Exd::Md3::EnsureWcagAaBody(
+		BlendColor(idleColors.fg, activeColors.fg, t),
+		bg);
+
+	const auto path = BuildBlendedShapePath(
+		rect,
+		CurrentShapeId(),
+		CurrentActiveShapeId(),
+		t,
+		e,
+		md3Enabled);
+	const auto minSide = std::min(rect.width(), rect.height());
+	const auto glassRadius = std::min(
+		minSide * 0.5,
+		ComputeMorphCornerRadius(
+			rect,
+			CurrentShapeId(),
+			CurrentActiveShapeId(),
+			t,
+			e > 0.02,
+			md3Enabled));
+
+	p.save();
+	if (pressed) {
+		const auto c = rect.center();
+		p.translate(c);
+		p.scale(0.95, 0.95);
+		p.translate(-c);
+	}
+	PaintFabButtonSurface(
+		p,
+		rect,
+		path,
+		glassRadius,
+		bg,
+		fg,
+		glassOn,
+		md3Enabled,
+		expanded ? 0.0 : t,
+		pressed,
+		false,
+		QPointF(),
+		0.0);
+
+	const auto btnSide = std::min(rect.width(), rect.height());
+	const auto alignLeft = (CurrentAlignment() == Alignment::Left);
+	if (md3Enabled && e > 0.12 && !expanded) {
+		const auto alpha = std::clamp((e - 0.12) / 0.55, 0.0, 1.0);
+		p.save();
+		p.setClipPath(path, Qt::IntersectClip);
+		p.setOpacity(alpha);
+		p.setPen(fg);
+		p.setFont(st::semiboldFont);
+		const auto lbl = IsRu()
+			? QString::fromUtf8("\u041D\u043E\u0432\u043E\u0435")
+			: QStringLiteral("New");
+		const auto pad = style::ConvertScale(18);
+		const auto lblRect = alignLeft
+			? QRectF(rect.left() + btnSide, rect.top(), std::max(1.0, rect.width() - btnSide - pad), rect.height())
+			: QRectF(rect.left() + pad, rect.top(), std::max(1.0, rect.width() - btnSide - pad), rect.height());
+		p.drawText(lblRect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextDontClip, lbl);
+		p.restore();
+	}
+	const auto iconZone = alignLeft
+		? QRectF(rect.left(), rect.top(), btnSide, btnSide)
+		: QRectF(rect.right() - btnSide, rect.top(), btnSide, btnSide);
+	PaintComposeOrPlusIcon(p, iconZone, fg, SpeedDialEnabled(), expanded ? 1.0 : 0.0);
+	p.restore();
+}
+
+QString SizeName(Size size, bool isRu) {
+	return SizeNameImpl(size, isRu);
+}
+
+QString AlignmentName(Alignment align, bool isRu) {
+	return AlignmentNameImpl(align, isRu);
+}
+
+QString ColorStyleName(ColorStyle style, bool isRu) {
+	return ColorStyleNameImpl(style, isRu);
+}
+
+QString ItemStyleName(ItemStyle style, bool isRu) {
+	return ItemStyleNameImpl(style, isRu);
+}
+
+QString AnimStyleName(int style, bool isRu) {
+	return AnimStyleNameImpl(style, isRu);
+}
+
+QStringList BuiltinActionKeys() {
+	QStringList out;
+	out.reserve(std::size(kAllActions));
+	for (const auto &meta : kAllActions) {
+		out.push_back(QString::fromLatin1(meta.key));
+	}
+	return out;
+}
+
+QString BuiltinActionLabel(const QString &key, bool isRu) {
+	return ActionLabel(key, isRu);
+}
+
+QStringList ActiveItemKeys() {
+	return ActiveItemKeysImpl();
+}
+
+void SetActiveItemKeys(const QStringList &keys) {
+	QStringList cleaned;
+	for (const auto &k : keys) {
+		const auto t = k.trimmed();
+		if (!t.isEmpty() && !cleaned.contains(t)) {
+			cleaned.push_back(t);
+		}
+	}
+	if (cleaned.isEmpty()) {
+		cleaned.push_back(u"chat"_q);
+	}
+	Exd::Config::Instance().setString(u"fab_items"_q, cleaned.join(u','));
+}
+
+void ResetSettings() {
+	auto &cfg = Exd::Config::Instance();
+	cfg.setBool(u"fab_enabled"_q, true);
+	cfg.setBool(u"fab_speed_dial"_q, true);
+	cfg.setInt(u"fab_shape"_q, 0);
+	cfg.setInt(u"fab_size"_q, 1);
+	cfg.setInt(u"fab_active_size"_q, 0);
+	cfg.setInt(u"fab_alignment"_q, 1);
+	cfg.setInt(u"fab_color_style"_q, 0);
+	cfg.setInt(u"fab_item_style"_q, 0);
+	cfg.setString(u"fab_items"_q, DefaultItemsString());
+	cfg.setBool(u"glass_fab"_q, true);
+	cfg.setInt(u"fab_active_shape"_q, 1);
+	cfg.setInt(u"fab_active_color_style"_q, 1);
+	cfg.setString(u"fab_color"_q, QString());
+	cfg.setString(u"fab_active_color"_q, QString());
+	cfg.setString(u"fab_icon_color"_q, QString());
+	cfg.setString(u"fab_active_icon_color"_q, QString());
+	cfg.setInt(u"fab_anim_style"_q, 0);
+	cfg.setInt(u"fab_anim_speed"_q, 100);
+	cfg.setString(u"fab_custom_label"_q, QString());
+	cfg.setString(u"fab_custom_target"_q, QString());
+	cfg.setString(u"fab_custom_items"_q, u"[]"_q);
+	cfg.setBool(u"sub_fab_enabled"_q, false);
+	cfg.setString(u"sub_fab_action"_q, u"saved"_q);
+	cfg.setInt(u"sub_fab_shape"_q, 1);
+	cfg.setInt(u"sub_fab_size"_q, 0);
+}
+
+void ShowShapePickerBox(
+		not_null<Window::SessionController*> controller,
+		bool activeShape,
+		Fn<void(int)> onPicked) {
+	ShowFabShapePickerBoxImpl(controller, activeShape, std::move(onPicked));
+}
+
+void ShowCustomActionsBox(not_null<Window::SessionController*> controller) {
+	ShowCustomActionsBoxImpl(controller);
 }
 
 std::vector<CustomAction> CustomActions() {
@@ -1036,6 +1499,8 @@ Widget::Widget(QWidget *parent, Window::SessionController *controller)
 	const auto initialSize = float64(ButtonPixelSize(CurrentSize()));
 	_widthCurrent = initialSize;
 	_widthTarget = initialSize;
+	_sizeCurrent = initialSize;
+	_sizeTarget = initialSize;
 
 	_motionAnim.init([=](crl::time now) {
 		stepMotion(now);
@@ -1045,6 +1510,7 @@ Widget::Widget(QWidget *parent, Window::SessionController *controller)
 
 	Exd::Config::Instance().changes() | rpl::filter([](const QString &key) {
 		return key.startsWith(u"fab_"_q)
+			|| key.startsWith(u"sub_fab_"_q)
 			|| key == u"md3"_q
 			|| key == u"ui_style_preset"_q
 			|| key == u"glass_enabled"_q
@@ -1129,6 +1595,7 @@ void Widget::reloadConfig() {
 	_pillProgress.assign(_actions.size(), _expanded ? 1.0 : 0.0);
 
 	const auto btnSize = float64(ButtonPixelSize(CurrentSize()));
+	const auto activeBtnSize = float64(ActiveButtonPixelSize());
 	if (!SpeedDialEnabled() && _expanded) {
 		_expanded = false;
 		_morphProgress = 0.0;
@@ -1136,10 +1603,15 @@ void Widget::reloadConfig() {
 		_pillsAnimating = false;
 		removeOutsideFilter();
 	}
+	_sizeTarget = (_fabHovered || _expanded) ? activeBtnSize : btnSize;
+	if (!_motionAnim.animating()) {
+		_sizeCurrent = _sizeTarget;
+		_sizeVelocity = 0.0;
+	}
 	if (!supportsHoverExpand() || _expanded) {
-		_widthTarget = btnSize;
+		_widthTarget = (_expanded || _fabHovered) ? activeBtnSize : btnSize;
 		if (!_motionAnim.animating()) {
-			_widthCurrent = btnSize;
+			_widthCurrent = _widthTarget;
 			_widthVelocity = 0.0;
 		}
 	} else {
@@ -1196,10 +1668,13 @@ void Widget::startRipple(const QPointF &origin, bool onFab, int actionIdx) {
 
 void Widget::updateHoverTarget(bool hovered) {
 	const auto btnSize = ButtonPixelSize(CurrentSize());
+	const auto activeBtnSize = ActiveButtonPixelSize();
 	const auto targetW = (hovered && !_expanded && supportsHoverExpand())
 		? float64(extendedFabWidth(btnSize))
 		: float64(btnSize);
 	_widthTarget = targetW;
+	_hoverMorphTarget = (hovered && !_expanded) ? 1.0 : 0.0;
+	_sizeTarget = (hovered || _expanded) ? float64(activeBtnSize) : float64(btnSize);
 	ensureMotionRunning();
 }
 
@@ -1237,17 +1712,24 @@ void Widget::setExpanded(bool expanded, bool animated, bool fromFabClick) {
 	_pillsStartedAt = now;
 	_pillsOpening = _expanded;
 	_pillsAnimating = animated;
+	_hoverMorphTarget = (_fabHovered && !_expanded) ? 1.0 : 0.0;
+	const auto activeBtnSize = float64(ActiveButtonPixelSize());
+	_sizeTarget = (_expanded || _fabHovered) ? activeBtnSize : btnSize;
 
 	if (_expanded) {
-		_widthTarget = btnSize;
+		_widthTarget = activeBtnSize;
 	} else {
 		_widthTarget = (_fabHovered && supportsHoverExpand())
 			? float64(extendedFabWidth(int(btnSize)))
-			: btnSize;
+			: (_fabHovered ? activeBtnSize : btnSize);
 	}
 
 	if (!animated) {
 		_morphProgress = _morphTarget;
+		_hoverMorphCurrent = _hoverMorphTarget;
+		_hoverMorphVelocity = 0.0;
+		_sizeCurrent = _sizeTarget;
+		_sizeVelocity = 0.0;
 		_widthCurrent = _widthTarget;
 		_widthVelocity = 0.0;
 		_hoverAlpha = (_fabHovered && !_expanded) ? 1.0 : 0.0;
@@ -1312,6 +1794,41 @@ void Widget::stepMotion(crl::time now) {
 		needsMore = true;
 	} else {
 		_hoverAlpha = targetHover;
+	}
+
+	// 2b. Spring-interpolated hover shape morph (MD3 Expressive polygon/corner morph!)
+	{
+		const auto mStiffness = ((animStyle == 2) ? 920.0 : (animStyle == 1 ? 460.0 : 620.0)) * speedScale * speedScale;
+		const auto mDamping = ((animStyle == 2) ? 56.0 : (animStyle == 1 ? 43.0 : 34.0)) * speedScale;
+		for (int s = 0; s < subSteps; ++s) {
+			const auto force = -mStiffness * (_hoverMorphCurrent - _hoverMorphTarget) - mDamping * _hoverMorphVelocity;
+			_hoverMorphVelocity += force * h;
+			_hoverMorphCurrent += _hoverMorphVelocity * h;
+		}
+		_hoverMorphCurrent = std::clamp(_hoverMorphCurrent, -0.06, 1.08);
+		if (std::abs(_hoverMorphCurrent - _hoverMorphTarget) > 0.002 || std::abs(_hoverMorphVelocity) > 0.015) {
+			needsMore = true;
+		} else {
+			_hoverMorphCurrent = _hoverMorphTarget;
+			_hoverMorphVelocity = 0.0;
+		}
+	}
+
+	// 2c. Spring-interpolated button size (idle fab_size <-> fab_active_size)
+	{
+		const auto sStiffness = 620.0 * speedScale * speedScale;
+		const auto sDamping = 42.0 * speedScale;
+		for (int s = 0; s < subSteps; ++s) {
+			const auto force = -sStiffness * (_sizeCurrent - _sizeTarget) - sDamping * _sizeVelocity;
+			_sizeVelocity += force * h;
+			_sizeCurrent += _sizeVelocity * h;
+		}
+		if (std::abs(_sizeCurrent - _sizeTarget) > 0.2 || std::abs(_sizeVelocity) > 1.0) {
+			needsMore = true;
+		} else {
+			_sizeCurrent = _sizeTarget;
+			_sizeVelocity = 0.0;
+		}
 	}
 
 	// 3. Close FAB morph (180ms: circle radius, tonal inversion, + -> x rotation)
@@ -1407,11 +1924,16 @@ void Widget::relayout() {
 		return;
 	}
 
-	const auto btnSize = ButtonPixelSize(CurrentSize());
+	const auto baseBtnSize = ButtonPixelSize(CurrentSize());
+	const auto activeBtnSize = ActiveButtonPixelSize();
+	const auto btnSize = std::max(
+		style::ConvertScale(40),
+		int(std::round((_sizeCurrent > 1.0) ? _sizeCurrent : float64(baseBtnSize))));
 	// Exact Rec 1 spec: 20px scaled inset from host pane inner edges
 	const auto margin = style::ConvertScale(20);
 	const auto alignLeft = (CurrentAlignment() == Alignment::Left);
 	const auto rightInset = alignLeft ? margin : (margin + _rightScrollbarInset);
+	Q_UNUSED(activeBtnSize);
 
 	// Check whether any pill is visible
 	bool anyPillVisible = _expanded;
@@ -1683,15 +2205,19 @@ void Widget::paintEvent(QPaintEvent *e) {
 		&& glassMasterEnabled
 		&& (glass || itemStyle == ItemStyle::GlassOutline);
 	const auto morphT = SpeedDialEnabled() ? std::clamp(_morphProgress, 0.0, 1.0) : 0.0;
-	const auto idleColors = ResolveFabColors(CurrentColorStyle(), itemStyle, md3Enabled, useGlassPills, glass);
-	const auto activeColors = ResolveFabColors(CurrentActiveColorStyle(), itemStyle, md3Enabled, useGlassPills, glass);
+	const auto hoverMorphT = std::clamp(_hoverMorphCurrent, 0.0, 1.0);
+	const auto pressMorphBoost = _fabPressed ? 0.55 : 0.0;
+	const auto shapeMorphT = std::clamp(std::max({ morphT, hoverMorphT, pressMorphBoost }), 0.0, 1.0);
+	const auto idleColors = ResolveFabColors(CurrentColorStyle(), itemStyle, md3Enabled, useGlassPills, glass, false);
+	const auto activeColors = ResolveFabColors(CurrentActiveColorStyle(), itemStyle, md3Enabled, useGlassPills, glass, true);
 
 	auto fabBg = idleColors.bg;
 	auto fabFg = idleColors.fg;
-	if (morphT > 0.001) {
-		fabBg = BlendColor(idleColors.bg, activeColors.bg, morphT);
+	const auto colorMorphT = std::clamp(std::max(morphT, hoverMorphT * 0.45), 0.0, 1.0);
+	if (colorMorphT > 0.001) {
+		fabBg = BlendColor(idleColors.bg, activeColors.bg, colorMorphT);
 		fabFg = Exd::Md3::EnsureWcagAaBody(
-			BlendColor(idleColors.fg, activeColors.fg, morphT),
+			BlendColor(idleColors.fg, activeColors.fg, colorMorphT),
 			fabBg);
 	}
 
@@ -1818,25 +2344,25 @@ void Widget::paintEvent(QPaintEvent *e) {
 		}
 	}
 
-	// 2. Primary / Morphing FAB
+	// 2. Primary / Morphing FAB (smooth spring shape morph on hover, press & expand!)
 	const auto fabRectF = QRectF(_fabRect);
 	const auto extW = extendedFabWidth(btnSize);
 	const auto extSpan = std::max(1.0, float64(extW - btnSize));
 	const auto expandFrac = std::clamp((fabRectF.width() - float64(btnSize)) / extSpan, 0.0, 1.0);
 	const auto isExtended = (expandFrac > 0.02);
 
-	const auto fabPath = BuildMorphFabPath(
+	const auto fabPath = BuildBlendedShapePath(
 		fabRectF,
 		CurrentShapeId(),
 		CurrentActiveShapeId(),
-		morphT,
-		isExtended,
+		shapeMorphT,
+		expandFrac,
 		md3Enabled);
 	const auto glassRadius = ComputeMorphCornerRadius(
 		fabRectF,
 		CurrentShapeId(),
 		CurrentActiveShapeId(),
-		morphT,
+		shapeMorphT,
 		isExtended,
 		md3Enabled);
 	const auto fabRippleOrigin = (alignLeft
@@ -1844,10 +2370,13 @@ void Widget::paintEvent(QPaintEvent *e) {
 		: fabRectF.bottomRight()) + _rippleOrigin;
 
 	p.save();
-	if (_fabPressed) {
+	if (_fabPressed || hoverMorphT > 0.005) {
+		const auto scale = _fabPressed
+			? 0.95
+			: (1.0 + 0.035 * hoverMorphT * (1.0 - morphT));
 		const auto fabCenter = fabRectF.center();
 		p.translate(fabCenter);
-		p.scale(0.96, 0.96);
+		p.scale(scale, scale);
 		p.translate(-fabCenter);
 	}
 
@@ -2252,7 +2781,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			}),
 			st::settingsButtonNoIcon
 		)->setClickedCallback([=] {
-			ShowFabShapePickerBox(controller, false, [](int id) {
+			ShowShapePickerBox(controller, false, [](int id) {
 				Exd::Config::Instance().setInt(u"fab_shape"_q, id);
 			});
 		});
@@ -2265,7 +2794,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			}),
 			st::settingsButtonNoIcon
 		)->setClickedCallback([=] {
-			ShowFabShapePickerBox(controller, true, [](int id) {
+			ShowShapePickerBox(controller, true, [](int id) {
 				Exd::Config::Instance().setInt(u"fab_active_shape"_q, id);
 			});
 		});
@@ -2406,23 +2935,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 
 		Ui::AddSkip(content);
 		box->addLeftButton(rpl::single(isRu ? u"\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C"_q : u"Reset"_q), [=] {
-			auto &cfg = Exd::Config::Instance();
-			cfg.setBool(u"fab_enabled"_q, true);
-			cfg.setBool(u"fab_speed_dial"_q, true);
-			cfg.setInt(u"fab_shape"_q, 0);
-			cfg.setInt(u"fab_size"_q, 1);
-			cfg.setInt(u"fab_alignment"_q, 1);
-			cfg.setInt(u"fab_color_style"_q, 0);
-			cfg.setInt(u"fab_item_style"_q, 0);
-			cfg.setString(u"fab_items"_q, DefaultItemsString());
-			cfg.setBool(u"glass_fab"_q, true);
-			cfg.setInt(u"fab_active_shape"_q, 1);
-			cfg.setInt(u"fab_active_color_style"_q, 1);
-			cfg.setInt(u"fab_anim_style"_q, 0);
-			cfg.setInt(u"fab_anim_speed"_q, 100);
-			cfg.setString(u"fab_custom_label"_q, QString());
-			cfg.setString(u"fab_custom_target"_q, QString());
-			cfg.setString(u"fab_custom_items"_q, u"[]"_q);
+			ResetSettings();
 			box->closeBox();
 			ShowSettingsBox(controller);
 		});

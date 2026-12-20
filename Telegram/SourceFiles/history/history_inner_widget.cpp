@@ -6737,19 +6737,25 @@ void HistoryInner::onParentGeometryChanged() {
 }
 
 bool HistoryInner::consumeScrollAction(QPoint delta, Qt::ScrollPhase phase) {
-	const auto horizontal = (std::abs(delta.x()) > std::abs(delta.y()));
-	if (((phase == Qt::NoScrollPhase) && !horizontal)
-		|| !_acceptsHorizontalScroll
-		|| !Element::Moused()) {
+	const auto moused = Element::Moused();
+	if (!_acceptsHorizontalScroll || !moused) {
 		return false;
 	}
+	const auto horizontal = (std::abs(delta.x()) > std::abs(delta.y()));
 	const auto position = mapPointToItem(
 		mapFromGlobal(_mousePosition),
-		Element::Moused());
-	return Element::Moused()->consumeHorizontalScroll(
-		position,
-		delta.x(),
-		phase);
+		moused);
+	if (horizontal) {
+		return moused->consumeHorizontalScroll(position, delta.x(), phase);
+	}
+	if (phase == Qt::NoScrollPhase) {
+		const auto scrollDelta = delta.y();
+		return (scrollDelta != 0)
+			&& moused->data()->groupId()
+			&& moused->canConsumeHorizontalScroll(position, scrollDelta)
+			&& moused->consumeHorizontalScroll(position, scrollDelta, phase);
+	}
+	return moused->consumeHorizontalScroll(position, delta.x(), phase);
 }
 
 Fn<HistoryView::ElementDelegate*()> HistoryInner::elementDelegateFactory(

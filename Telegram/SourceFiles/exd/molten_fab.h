@@ -102,8 +102,38 @@ struct ActionItem {
 [[nodiscard]] int ShapesCount();
 [[nodiscard]] QString ShapeIdName(int shapeId, bool isRu = false);
 [[nodiscard]] int ButtonPixelSize(Size size);
+[[nodiscard]] int ActiveButtonPixelSize();
 [[nodiscard]] QPainterPath BuildShapePath(const QRectF &rect, Shape shape);
 [[nodiscard]] QPainterPath BuildShapePathById(const QRectF &rect, int shapeId);
+[[nodiscard]] QPainterPath BuildBlendedShapePath(
+	const QRectF &rect,
+	int idleShapeId,
+	int activeShapeId,
+	float64 morphT,
+	float64 expandFrac = 0.0,
+	bool md3Enabled = true);
+void PaintFabPreviewButton(
+	QPainter &p,
+	const QRectF &rect,
+	float64 morphT,
+	float64 expandFrac,
+	bool expanded,
+	bool pressed = false);
+[[nodiscard]] QString SizeName(Size size, bool isRu);
+[[nodiscard]] QString AlignmentName(Alignment align, bool isRu);
+[[nodiscard]] QString ColorStyleName(ColorStyle style, bool isRu);
+[[nodiscard]] QString ItemStyleName(ItemStyle style, bool isRu);
+[[nodiscard]] QString AnimStyleName(int style, bool isRu);
+[[nodiscard]] QStringList BuiltinActionKeys();
+[[nodiscard]] QString BuiltinActionLabel(const QString &key, bool isRu);
+[[nodiscard]] QStringList ActiveItemKeys();
+void SetActiveItemKeys(const QStringList &keys);
+void ResetSettings();
+void ShowShapePickerBox(
+	not_null<Window::SessionController*> controller,
+	bool activeShape,
+	Fn<void(int)> onPicked);
+void ShowCustomActionsBox(not_null<Window::SessionController*> controller);
 [[nodiscard]] std::vector<CustomAction> CustomActions();
 void SaveCustomActions(const std::vector<CustomAction> &actions);
 
@@ -174,7 +204,13 @@ private:
 	float64 _widthCurrent = 0.;
 	float64 _widthVelocity = 0.;
 	float64 _widthTarget = 0.;
+	float64 _sizeCurrent = 0.;
+	float64 _sizeVelocity = 0.;
+	float64 _sizeTarget = 0.;
 	float64 _hoverAlpha = 0.;
+	float64 _hoverMorphCurrent = 0.;
+	float64 _hoverMorphVelocity = 0.;
+	float64 _hoverMorphTarget = 0.;
 	float64 _morphProgress = 0.;
 	float64 _morphStart = 0.;
 	float64 _morphTarget = 0.;

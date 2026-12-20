@@ -56,7 +56,22 @@ struct State {
 	std::vector<float64> slotVelocities;
 };
 
+enum class ScrollMode {
+	Wheel = 0,
+	Hover = 1,
+};
+
 [[nodiscard]] bool Enabled();
+
+[[nodiscard]] ScrollMode CurrentScrollMode();
+
+// Maps cursor X relative to the invariant carousel viewport [left, right]
+// into a target item index in [0, itemCount - 1] (RTL-aware).
+// Avoids feedback oscillation caused by cards resizing under the cursor.
+[[nodiscard]] int HoverTargetIndex(
+	const Layout &layout,
+	int x,
+	int itemCount);
 
 [[nodiscard]] int OuterPadding();
 

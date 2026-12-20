@@ -2567,17 +2567,24 @@ bool ListWidget::consumeScrollAction(
 		Qt::ScrollPhase phase,
 		std::optional<QPoint> globalPosition) {
 	const auto horizontal = (std::abs(delta.x()) > std::abs(delta.y()));
-	if ((phase == Qt::NoScrollPhase) && !horizontal) {
-		return false;
-	}
 	const auto position = mapFromGlobal(
 		globalPosition.value_or(_mousePosition));
 	const auto view = lookupItemByY(position.y());
-	return view
-		&& view->consumeHorizontalScroll(
-			mapPointToItem(position, view),
-			delta.x(),
-			phase);
+	if (!view) {
+		return false;
+	}
+	const auto local = mapPointToItem(position, view);
+	if (horizontal) {
+		return view->consumeHorizontalScroll(local, delta.x(), phase);
+	}
+	if (phase == Qt::NoScrollPhase) {
+		const auto scrollDelta = delta.y();
+		return (scrollDelta != 0)
+			&& view->data()->groupId()
+			&& view->canConsumeHorizontalScroll(local, scrollDelta)
+			&& view->consumeHorizontalScroll(local, scrollDelta, phase);
+	}
+	return view->consumeHorizontalScroll(local, delta.x(), phase);
 }
 
 auto ListWidget::findViewForPinnedTracking(int top) const

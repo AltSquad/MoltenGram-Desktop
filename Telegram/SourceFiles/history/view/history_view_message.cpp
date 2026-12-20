@@ -5153,26 +5153,41 @@ bool Message::consumeHorizontalScroll(
 		QPoint position,
 		int delta,
 		Qt::ScrollPhase phase) {
-	const auto rich = richpage();
-	auto trect = QRect();
-	if (!rich || !prepareRichPageTextRect(trect)) {
-		return false;
+	if (const auto rich = richpage()) {
+		auto trect = QRect();
+		if (prepareRichPageTextRect(trect)
+			&& rich->article.consumeHorizontalScroll(
+				prepareRichPageStateRect(position, trect),
+				delta,
+				phase)) {
+			return true;
+		}
 	}
-	return rich->article.consumeHorizontalScroll(
-		prepareRichPageStateRect(position, trect),
-		delta,
-		phase);
+	if (const auto media = this->media(); media && media->isDisplayed()) {
+		return media->consumeHorizontalScrollPhase(
+			position - _lastMediaPosition,
+			delta,
+			phase);
+	}
+	return false;
 }
 
 bool Message::canConsumeHorizontalScroll(QPoint position, int delta) const {
-	const auto rich = richpage();
-	auto trect = QRect();
-	if (!rich || !prepareRichPageTextRect(trect)) {
-		return false;
+	if (const auto rich = richpage()) {
+		auto trect = QRect();
+		if (prepareRichPageTextRect(trect)
+			&& rich->article.canConsumeHorizontalScroll(
+				prepareRichPageStateRect(position, trect),
+				delta)) {
+			return true;
+		}
 	}
-	return rich->article.canConsumeHorizontalScroll(
-		prepareRichPageStateRect(position, trect),
-		delta);
+	if (const auto media = this->media(); media && media->isDisplayed()) {
+		return media->canConsumeHorizontalScroll(
+			position - _lastMediaPosition,
+			delta);
+	}
+	return false;
 }
 
 MessageSelection Message::selectionFromStates(
