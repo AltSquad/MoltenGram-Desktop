@@ -625,12 +625,12 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 	} else {
 		const auto barRect = QRect(0, 0, width(), st::topBarHeight);
 		if (glassHeader) {
-			auto barGlass = glass;
-			barGlass.blur = 0;
-			barGlass.shadow = 0;
-			barGlass.refraction = 0;
-			barGlass.dispersion = 0;
-			Exd::Md3::PaintLiquidGlass(p, QRectF(barRect), 0., barGlass);
+			Exd::Md3::PaintLiquidGlassDockedBar(
+				p,
+				QRectF(barRect),
+				glass,
+				st::topBarBg->c,
+				Qt::BottomEdge);
 		} else {
 			p.fillRect(barRect, st::topBarBg);
 		}

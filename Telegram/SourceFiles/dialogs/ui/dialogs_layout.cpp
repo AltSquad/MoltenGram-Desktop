@@ -635,15 +635,55 @@ void PaintRow(
 		geometry.marginsRemoved(st::dialogsRowActiveMargins));
 	const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
 	const auto glassDialogs = glass.enabled && Exd::Bool(u"glass_dialogs"_q);
+	const auto rowGlassBg = glassDialogs
+		? Exd::Md3::LiquidGlassPanelBaseColor(glass, st::dialogsBg->c)
+		: QColor();
 	const auto paintGlassRowBase = [&] {
-		auto rowGlass = glass;
-		rowGlass.blur = 0;
-		rowGlass.shadow = 0;
-		rowGlass.refraction = 0;
-		rowGlass.dispersion = 0;
-		rowGlass.rim = 0;
-		rowGlass.highlight = 0;
-		Exd::Md3::PaintLiquidGlass(p, QRectF(geometry), 0., rowGlass);
+		p.fillRect(geometry, rowGlassBg);
+	};
+	const auto paintGlassActivePill = [&](const QRectF &targetRect, float64 rad) {
+		auto hq = PainterHighQualityEnabler(p);
+		const auto activeBg = st::dialogsBgActive->c;
+		constexpr auto kBlend = 0.90;
+		const auto fill = QColor(
+			int(rowGlassBg.red() + (activeBg.red() - rowGlassBg.red()) * kBlend),
+			int(rowGlassBg.green() + (activeBg.green() - rowGlassBg.green()) * kBlend),
+			int(rowGlassBg.blue() + (activeBg.blue() - rowGlassBg.blue()) * kBlend),
+			255);
+		auto pillPath = QPainterPath();
+		if (rad > 0.5) {
+			pillPath.addRoundedRect(targetRect, rad, rad);
+		} else {
+			pillPath.addRect(targetRect);
+		}
+		p.setPen(Qt::NoPen);
+		p.fillPath(pillPath, fill);
+		const auto dark = (Exd::Md3::RelativeLuminance(st::windowBg->c) < 0.1791);
+		if (glass.highlight > 0) {
+			const auto hlK = glass.highlight / 100.;
+			QLinearGradient sheen(
+				targetRect.topLeft(),
+				QPointF(targetRect.left(), targetRect.bottom()));
+			auto topWhite = QColor(255, 255, 255);
+			topWhite.setAlphaF((dark ? 0.08 : 0.14) * hlK);
+			auto zero = QColor(255, 255, 255, 0);
+			sheen.setColorAt(0.0, topWhite);
+			sheen.setColorAt(0.55, zero);
+			p.fillPath(pillPath, sheen);
+		}
+		if (rad > 0.5 && glass.rim > 0) {
+			const auto rimK = glass.rim / 100.;
+			const auto penW = style::ConvertScaleExact(1.0);
+			const auto inset = penW * 0.5;
+			auto rim = QColor(255, 255, 255);
+			rim.setAlphaF((dark ? 0.16 : 0.45) * rimK);
+			p.setPen(QPen(rim, penW));
+			p.setBrush(Qt::NoBrush);
+			p.drawRoundedRect(
+				targetRect.adjusted(inset, inset, -inset, -inset),
+				std::max(0., rad - inset),
+				std::max(0., rad - inset));
+		}
 	};
 	if (activeRadius > 0) {
 		if (glassDialogs) {
@@ -661,17 +701,7 @@ void PaintRow(
 		if (exdOpacity > 0.) {
 			const auto glassActive = context.active && glassDialogs;
 			if (glassActive) {
-				auto pillGlass = glass;
-				pillGlass.blur = 0;
-				pillGlass.shadow = 0;
-				pillGlass.opacity = std::min(pillGlass.opacity, 42);
-				pillGlass.tint = st::dialogsBgActive->c;
-				pillGlass.tintAmount = 48;
-				Exd::Md3::PaintLiquidGlass(
-					p,
-					highlight,
-					float64(activeRadius),
-					pillGlass);
+				paintGlassActivePill(highlight, float64(activeRadius));
 			} else {
 				auto hq = PainterHighQualityEnabler(p);
 				p.setPen(Qt::NoPen);
@@ -684,13 +714,7 @@ void PaintRow(
 	} else if (glassDialogs) {
 		paintGlassRowBase();
 		if (context.active) {
-			auto pillGlass = glass;
-			pillGlass.blur = 0;
-			pillGlass.shadow = 0;
-			pillGlass.opacity = std::min(pillGlass.opacity, 42);
-			pillGlass.tint = st::dialogsBgActive->c;
-			pillGlass.tintAmount = 48;
-			Exd::Md3::PaintLiquidGlass(p, QRectF(geometry), 0., pillGlass);
+			paintGlassActivePill(QRectF(geometry), 0.);
 		}
 	} else {
 		p.fillRect(geometry, bg);

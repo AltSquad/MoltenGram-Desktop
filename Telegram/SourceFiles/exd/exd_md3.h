@@ -178,6 +178,15 @@ struct LiquidGlassStyle {
 };
 
 [[nodiscard]] LiquidGlassStyle CurrentLiquidGlassStyle();
+[[nodiscard]] QColor LiquidGlassPanelBaseColor(
+	const LiquidGlassStyle &style,
+	const QColor &baseColor = QColor());
+void PaintLiquidGlassDockedBar(
+	QPainter &p,
+	const QRectF &rect,
+	const LiquidGlassStyle &style,
+	const QColor &baseColor,
+	Qt::Edges dividerEdges = {});
 [[nodiscard]] QImage BlurBackdrop(
 	const QImage &source,
 	int blurRadius,

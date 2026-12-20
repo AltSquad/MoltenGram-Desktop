@@ -1428,7 +1428,20 @@ void Widget::updateCommunityAddChatButton() {
 		const auto fadeHeight = st::communityAddChatButtonMargin.top()
 			+ st::communityAddChatButton.height
 			+ st::communityAddChatButtonMargin.bottom();
-		PaintBottomFade(p, entity->width(), fadeHeight, st::dialogsBg);
+		const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+		if (glass.enabled && Exd::Bool(u"glass_dialogs"_q)) {
+			const auto solid = Exd::Md3::LiquidGlassPanelBaseColor(
+				glass,
+				st::dialogsBg->c);
+			auto transparent = solid;
+			transparent.setAlpha(0);
+			QLinearGradient grad(0., 0., 0., float64(fadeHeight));
+			grad.setColorAt(0., transparent);
+			grad.setColorAt(1., solid);
+			p.fillRect(0, 0, entity->width(), fadeHeight, grad);
+		} else {
+			PaintBottomFade(p, entity->width(), fadeHeight, st::dialogsBg);
+		}
 	});
 
 	_communityAddChat.reset(wrap.release());
@@ -1439,22 +1452,10 @@ void Widget::updateCommunityAddChatButton() {
 	const auto placeholder = _communityAddChatPlaceholder.get();
 	placeholder->paintOn([placeholder](QPainter &p) {
 		const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
-		if (glass.enabled && Exd::Bool(u"glass_dialogs"_q)) {
-			auto panelGlass = glass;
-			panelGlass.blur = 0;
-			panelGlass.shadow = 0;
-			panelGlass.refraction = 0;
-			panelGlass.dispersion = 0;
-			panelGlass.rim = 0;
-			panelGlass.highlight = 0;
-			Exd::Md3::PaintLiquidGlass(
-				p,
-				QRectF(placeholder->rect()),
-				0.,
-				panelGlass);
-		} else {
-			p.fillRect(placeholder->rect(), st::dialogsBg);
-		}
+		const auto bg = (glass.enabled && Exd::Bool(u"glass_dialogs"_q))
+			? Exd::Md3::LiquidGlassPanelBaseColor(glass, st::dialogsBg->c)
+			: st::dialogsBg->c;
+		p.fillRect(placeholder->rect(), bg);
 	});
 
 	raw->setParent(_scroll);
@@ -2798,10 +2799,14 @@ QPixmap Widget::grabForChatsFilterSlide() {
 	if (!hidden) {
 		_scrollToTop->hide();
 	}
+	const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+	const auto slideBg = (glass.enabled && Exd::Bool(u"glass_dialogs"_q))
+		? Exd::Md3::LiquidGlassPanelBaseColor(glass, st::dialogsBg->c)
+		: st::dialogsBg->c;
 	auto result = Ui::GrabOpaque(
 		_scroll.data(),
 		_scroll->rect(),
-		st::dialogsBg->c);
+		slideBg);
 	if (!hidden) {
 		_scrollToTop->show();
 	}
@@ -2827,7 +2832,11 @@ void Widget::startChatsFilterSlide(
 	animation->setPixmaps(std::move(wasCache), std::move(nowCache));
 	animation->setDuration(duration);
 	canvas->paintOn([=](QPainter &p) {
-		p.fillRect(canvas->rect(), st::dialogsBg);
+		const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+		const auto slideBg = (glass.enabled && Exd::Bool(u"glass_dialogs"_q))
+			? Exd::Md3::LiquidGlassPanelBaseColor(glass, st::dialogsBg->c)
+			: st::dialogsBg->c;
+		p.fillRect(canvas->rect(), slideBg);
 		animation->paintContents(p);
 	});
 	canvas->show();
@@ -5395,30 +5404,20 @@ void Widget::paintEvent(QPaintEvent *e) {
 		_showAnimation->paintContents(p);
 		return;
 	}
-	const auto bg = anim::brush(
+	const auto bgColor = anim::color(
 		st::dialogsBg,
 		st::dialogsBgOver,
 		_childListShown.current());
 	const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
 	const auto glassDialogs = glass.enabled && Exd::Bool(u"glass_dialogs"_q);
+	const auto unifiedBg = glassDialogs
+		? Exd::Md3::LiquidGlassPanelBaseColor(glass, bgColor)
+		: bgColor;
 	const auto paintBg = [&](const QRect &area) {
 		if (area.isEmpty()) {
 			return;
 		}
-		if (glassDialogs) {
-			auto panelGlass = glass;
-			panelGlass.blur = 0;
-			panelGlass.shadow = 0;
-			panelGlass.refraction = 0;
-			panelGlass.dispersion = 0;
-			panelGlass.rim = 0;
-			p.save();
-			p.setClipRect(area, Qt::IntersectClip);
-			Exd::Md3::PaintLiquidGlass(p, QRectF(rect()), 0., panelGlass);
-			p.restore();
-		} else {
-			p.fillRect(area, bg);
-		}
+		p.fillRect(area, unifiedBg);
 	};
 	auto above = QRect(0, 0, width(), _scroll->y());
 	if (above.intersects(r)) {

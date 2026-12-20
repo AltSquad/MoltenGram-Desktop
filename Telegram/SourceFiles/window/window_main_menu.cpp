@@ -511,17 +511,11 @@ MainMenu::MainMenu(
 				auto p = QPainter(snowRaw);
 				const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
 				if (glass.enabled && Exd::Bool(u"glass_menus"_q)) {
-					auto coverGlass = glass;
-					coverGlass.blur = 0;
-					coverGlass.shadow = 0;
-					coverGlass.refraction = 0;
-					coverGlass.dispersion = 0;
-					coverGlass.rim = 0;
-					Exd::Md3::PaintLiquidGlass(
+					Exd::Md3::PaintLiquidGlassDockedBar(
 						p,
 						QRectF(snowRaw->rect()),
-						0.,
-						coverGlass);
+						glass,
+						st::mainMenuBg->c);
 				} else {
 					p.fillRect(r, st::mainMenuBg);
 				}
@@ -1263,26 +1257,25 @@ void MainMenu::paintEvent(QPaintEvent *e) {
 			radius,
 			radius);
 		if (glassMenu) {
-			auto drawerGlass = glass;
-			drawerGlass.blur = 0;
-			drawerGlass.shadow = 0;
 			p.save();
 			p.setClipPath(path);
-			Exd::Md3::PaintLiquidGlass(
+			Exd::Md3::PaintLiquidGlassDockedBar(
 				p,
 				QRectF(rect()),
-				0.,
-				drawerGlass);
+				glass,
+				st::mainMenuBg->c);
 			p.restore();
 		} else {
 			auto hq = PainterHighQualityEnabler(p);
 			p.fillPath(path, st::mainMenuBg);
 		}
 	} else if (glassMenu) {
-		auto drawerGlass = glass;
-		drawerGlass.blur = 0;
-		drawerGlass.shadow = 0;
-		Exd::Md3::PaintLiquidGlass(p, QRectF(rect()), 0., drawerGlass);
+		Exd::Md3::PaintLiquidGlassDockedBar(
+			p,
+			QRectF(rect()),
+			glass,
+			st::mainMenuBg->c,
+			style::RightToLeft() ? Qt::LeftEdge : Qt::RightEdge);
 	} else {
 		p.fillRect(clip, st::mainMenuBg);
 	}

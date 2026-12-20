@@ -514,11 +514,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 			.marginsRemoved(st::exdMediaPlayerPlaqueMargins);
 		const auto radius = plaque.height() / 2.;
 		if (glassPlayer) {
-			auto outer = QPainterPath();
-			outer.addRect(QRectF(fill));
-			auto inner = QPainterPath();
-			inner.addRoundedRect(QRectF(plaque), radius, radius);
-			p.fillPath(outer.subtracted(inner), st::windowBg);
+			p.fillRect(fill, st::windowBg);
 			auto barGlass = glass;
 			barGlass.shadow = 0;
 			Exd::Md3::PaintLiquidGlass(p, QRectF(plaque), radius, barGlass);
@@ -562,13 +558,12 @@ void Widget::paintEvent(QPaintEvent *e) {
 		}
 		return;
 	} else if (glassPlayer) {
-		auto barGlass = glass;
-		barGlass.shadow = 0;
-		Exd::Md3::PaintLiquidGlass(
+		Exd::Md3::PaintLiquidGlassDockedBar(
 			p,
 			QRectF(0, 0, width(), st::mediaPlayerHeight),
-			0.,
-			barGlass);
+			glass,
+			st::mediaPlayerBg->c,
+			Qt::TopEdge);
 		return;
 	}
 	p.fillRect(fill, st::mediaPlayerBg);

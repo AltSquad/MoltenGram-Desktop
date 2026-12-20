@@ -148,13 +148,12 @@ void FiltersMenu::setup() {
 		auto p = QPainter(&_outer);
 		const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
 		if (glass.enabled && Exd::Bool(u"glass_dialogs"_q)) {
-			auto railGlass = glass;
-			railGlass.blur = 0;
-			railGlass.shadow = 0;
-			railGlass.refraction = 0;
-			railGlass.dispersion = 0;
-			railGlass.rim = 0;
-			Exd::Md3::PaintLiquidGlass(p, QRectF(_outer.rect()), 0., railGlass);
+			Exd::Md3::PaintLiquidGlassDockedBar(
+				p,
+				QRectF(_outer.rect()),
+				glass,
+				st::windowFiltersButton.textBg->c,
+				Qt::RightEdge);
 		} else {
 			p.setPen(Qt::NoPen);
 			p.setBrush(st::windowFiltersButton.textBg);

@@ -1245,6 +1245,34 @@ void PaintCustomSeekbar(
 }
 
 LiquidGlassStyle CurrentLiquidGlassStyle() {
+	struct Cache {
+		bool valid = false;
+		bool subscribed = false;
+		bool usesDefaultTint = false;
+		QRgb accentRgba = 0;
+		LiquidGlassStyle style;
+	};
+	static Cache cache;
+	auto &config = Config::Instance();
+	static rpl::lifetime subscription;
+	if (!cache.subscribed) {
+		cache.subscribed = true;
+		config.changes(
+		) | rpl::filter([](const QString &key) {
+			return key.startsWith(u"glass_"_q);
+		}) | rpl::on_next([](const QString &) {
+			cache.valid = false;
+		}, subscription);
+	}
+	const auto accent = st::windowBgActive->c;
+	const auto accentRgba = accent.rgba();
+	if (cache.valid) {
+		if (cache.usesDefaultTint && cache.accentRgba != accentRgba) {
+			cache.style.tint = accent;
+			cache.accentRgba = accentRgba;
+		}
+		return cache.style;
+	}
 	LiquidGlassStyle s;
 	s.enabled = ConfigBoolDef(u"glass_enabled"_q, false);
 	s.opacity = ClampedConfigInt(u"glass_opacity"_q, 65, 10, 95);
@@ -1258,6 +1286,7 @@ LiquidGlassStyle CurrentLiquidGlassStyle() {
 	s.vibrancy = ClampedConfigInt(u"glass_vibrancy"_q, 50, 0, 100);
 	s.tintAmount = ClampedConfigInt(u"glass_tint_amount"_q, 15, 0, 80);
 	const auto tintHex = String(u"glass_tint_color"_q);
+	auto usesDefaultTint = false;
 	if (!tintHex.isEmpty()) {
 		const auto parsed = QColor(tintHex);
 		if (parsed.isValid()) {
@@ -1265,9 +1294,69 @@ LiquidGlassStyle CurrentLiquidGlassStyle() {
 		}
 	}
 	if (!s.tint.isValid()) {
-		s.tint = st::windowBgActive->c;
+		s.tint = accent;
+		usesDefaultTint = true;
 	}
-	return s;
+	cache.style = s;
+	cache.usesDefaultTint = usesDefaultTint;
+	cache.accentRgba = accentRgba;
+	cache.valid = true;
+	return cache.style;
+}
+
+QColor LiquidGlassPanelBaseColor(
+		const LiquidGlassStyle &style,
+		const QColor &baseColor) {
+	const auto base = baseColor.isValid() ? baseColor : st::windowBg->c;
+	if (!style.enabled) {
+		return base;
+	}
+	const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
+	const auto opNorm = std::clamp(style.opacity / 100., 0.0, 1.0);
+	const auto fillAlpha = dark
+		? std::clamp(0.56 + opNorm * 0.22, 0.56, 0.78)
+		: std::clamp(0.66 + opNorm * 0.20, 0.66, 0.86);
+	auto out = Mix(base, st::windowBg->c, fillAlpha);
+	if (style.tintAmount > 0 && style.tint.isValid()) {
+		const auto tintAlpha = (style.tintAmount / 100.) * 0.32;
+		out = Mix(out, style.tint, tintAlpha);
+	}
+	out.setAlpha(255);
+	return out;
+}
+
+void PaintLiquidGlassDockedBar(
+		QPainter &p,
+		const QRectF &rect,
+		const LiquidGlassStyle &style,
+		const QColor &baseColor,
+		Qt::Edges dividerEdges) {
+	if (rect.width() <= 0. || rect.height() <= 0.) {
+		return;
+	}
+	const auto surface = LiquidGlassPanelBaseColor(style, baseColor);
+	p.fillRect(rect, surface);
+	if (dividerEdges == Qt::Edges{}) {
+		return;
+	}
+	const auto line = float64(std::max(1, st::lineWidth));
+	auto divider = st::shadowFg->c;
+	if (divider.alpha() <= 0) {
+		divider = st::windowFg->c;
+		divider.setAlphaF(0.10);
+	}
+	if (dividerEdges & Qt::TopEdge) {
+		p.fillRect(QRectF(rect.left(), rect.top(), rect.width(), line), divider);
+	}
+	if (dividerEdges & Qt::BottomEdge) {
+		p.fillRect(QRectF(rect.left(), rect.bottom() - line, rect.width(), line), divider);
+	}
+	if (dividerEdges & Qt::LeftEdge) {
+		p.fillRect(QRectF(rect.left(), rect.top(), line, rect.height()), divider);
+	}
+	if (dividerEdges & Qt::RightEdge) {
+		p.fillRect(QRectF(rect.right() - line, rect.top(), line, rect.height()), divider);
+	}
 }
 
 namespace {
@@ -1429,126 +1518,6 @@ QImage BlurBackdrop(
 }
 
 
-struct GlassBackdropCacheEntry {
-	QRect devRect;
-	int blurRadius = 0;
-	int vibrancyPct = 50;
-	QRgb themeBg = 0;
-	qint64 timestampMs = 0;
-	QImage image;
-};
-
-[[nodiscard]] QImage CaptureLiveBackdrop(
-		QPainter &p,
-		const QRectF &logicalRect,
-		int blurRadius,
-		int vibrancyPct) {
-	if (blurRadius <= 0) {
-		return QImage();
-	}
-	const auto &xf = p.deviceTransform();
-	if (xf.type() > QTransform::TxScale) {
-		return QImage();
-	}
-	const auto engine = p.paintEngine();
-	const auto device = engine ? engine->paintDevice() : nullptr;
-	if (!device) {
-		return QImage();
-	}
-	const auto devType = device->devType();
-	if (devType != QInternal::Image && devType != QInternal::Pixmap) {
-		return QImage();
-	}
-	QImage surface;
-	if (devType == QInternal::Image) {
-		const auto img = static_cast<const QImage*>(device);
-		if (img->depth() == 32) {
-			surface = QImage(
-				img->constBits(),
-				img->width(),
-				img->height(),
-				img->bytesPerLine(),
-				img->format());
-		}
-	} else if (devType == QInternal::Pixmap) {
-		surface = static_cast<const QPixmap*>(device)->toImage();
-		surface.setDevicePixelRatio(1.0);
-		if (surface.depth() != 32) {
-			surface = QImage();
-		}
-	}
-	if (surface.isNull()) {
-		return QImage();
-	}
-	const auto devRect = xf.mapRect(logicalRect).toAlignedRect()
-		.intersected(surface.rect());
-	if (devRect.width() < 2 || devRect.height() < 2) {
-		return QImage();
-	}
-
-	static auto kClock = [] {
-		QElapsedTimer t;
-		t.start();
-		return t;
-	}();
-	static std::vector<GlassBackdropCacheEntry> kCache;
-	constexpr auto kMaxCacheEntries = std::size_t(16);
-	constexpr auto kCacheTtlMs = qint64(33);
-
-	const auto nowMs = kClock.elapsed();
-	const auto themeBg = st::windowBg->c.rgba();
-	for (auto it = kCache.begin(); it != kCache.end(); ++it) {
-		if (it->devRect == devRect
-			&& it->blurRadius == blurRadius
-			&& it->vibrancyPct == vibrancyPct
-			&& it->themeBg == themeBg
-			&& (nowMs - it->timestampMs) < kCacheTtlMs) {
-			return it->image;
-		}
-	}
-
-	auto crop = surface.copy(devRect);
-	crop.setDevicePixelRatio(1.0);
-	auto blurred = BlurBackdrop(crop, blurRadius, vibrancyPct);
-
-	for (auto &entry : kCache) {
-		if (entry.devRect == devRect
-			&& entry.blurRadius == blurRadius
-			&& entry.vibrancyPct == vibrancyPct
-			&& entry.themeBg == themeBg) {
-			entry.timestampMs = nowMs;
-			entry.image = blurred;
-			return blurred;
-		}
-	}
-	if (kCache.size() >= kMaxCacheEntries) {
-		auto oldest = kCache.begin();
-		for (auto it = kCache.begin() + 1; it != kCache.end(); ++it) {
-			if (it->timestampMs < oldest->timestampMs) {
-				oldest = it;
-			}
-		}
-		*oldest = GlassBackdropCacheEntry{
-			devRect,
-			blurRadius,
-			vibrancyPct,
-			themeBg,
-			nowMs,
-			blurred,
-		};
-	} else {
-		kCache.push_back(GlassBackdropCacheEntry{
-			devRect,
-			blurRadius,
-			vibrancyPct,
-			themeBg,
-			nowMs,
-			blurred,
-		});
-	}
-	return blurred;
-}
-
 void PaintLiquidGlass(
 		QPainter &p,
 		const QRectF &rect,
@@ -1564,19 +1533,23 @@ void PaintLiquidGlass(
 	const auto clampedRadius = std::min(
 		radius,
 		std::min(rect.width(), rect.height()) / 2.);
+	const auto isFloating = (clampedRadius > 0.5);
 	auto path = QPainterPath();
 	path.addRoundedRect(rect, clampedRadius, clampedRadius);
 
-	if (style.shadow > 0 && clampedRadius > 0.5) {
+	if (isFloating && style.shadow > 0) {
 		const auto shadowK = style.shadow / 100.;
+		const auto yOff1 = style::ConvertScaleExact(1.5);
+		const auto yOff2 = style::ConvertScaleExact(2.5);
+		const auto shadowBase = st::shadowFg->c;
 		for (auto i = 3; i >= 1; --i) {
-			const auto spread = i * 2.2;
+			const auto spread = i * style::ConvertScaleExact(2.2);
 			auto shadowPath = QPainterPath();
 			shadowPath.addRoundedRect(
-				rect.adjusted(-spread, -spread + 1.5, spread, spread + 2.5),
+				rect.adjusted(-spread, -spread + yOff1, spread, spread + yOff2),
 				clampedRadius + spread,
 				clampedRadius + spread);
-			auto sc = QColor(0, 0, 0);
+			auto sc = shadowBase;
 			sc.setAlphaF(0.055 * shadowK * (4 - i) / 3.);
 			p.fillPath(shadowPath, sc);
 		}
@@ -1585,15 +1558,6 @@ void PaintLiquidGlass(
 	p.save();
 	p.setClipPath(path, Qt::IntersectClip);
 
-	QImage liveBackdrop;
-	if ((!backdrop || backdrop->isNull() || backdropRegion.isEmpty())
-		&& style.blur > 0) {
-		liveBackdrop = CaptureLiveBackdrop(p, rect, style.blur, style.vibrancy);
-		if (!liveBackdrop.isNull()) {
-			backdrop = &liveBackdrop;
-			backdropRegion = liveBackdrop.rect();
-		}
-	}
 	const auto hasBackdrop = backdrop && !backdrop->isNull()
 		&& !backdropRegion.isEmpty();
 	if (hasBackdrop) {
@@ -1621,7 +1585,7 @@ void PaintLiquidGlass(
 	const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
 	const auto opNorm = std::clamp(style.opacity / 100., 0.0, 1.0);
 	auto baseColor = st::windowBg->c;
-	auto specularBase = st::activeButtonFg->c;
+	const auto specularWhite = QColor(255, 255, 255);
 	if (hasBackdrop) {
 		const auto veilAlpha = std::clamp(
 			0.10 + opNorm * (dark ? 0.14 : 0.16),
@@ -1630,25 +1594,26 @@ void PaintLiquidGlass(
 		baseColor.setAlphaF(veilAlpha);
 		p.fillPath(path, baseColor);
 	} else {
-		// Clean frosted-glass fallback for OpenGL / QInternal::Widget surfaces (e.g. macOS)
-		// or non-blurred glass pills: crisp translucent frost with subtle diagonal luminance.
+		// Deterministic theme-tinted frosted glass surface (no paintDevice scrape).
 		const auto fillAlpha = dark
 			? std::clamp(0.56 + opNorm * 0.22, 0.56, 0.78)
 			: std::clamp(0.66 + opNorm * 0.20, 0.66, 0.86);
 		baseColor.setAlphaF(fillAlpha);
 		p.fillPath(path, baseColor);
 
-		QLinearGradient innerLum(rect.topLeft(), rect.bottomRight());
-		auto topLum = specularBase;
-		topLum.setAlphaF(dark ? 0.12 : 0.34);
-		auto midLum = specularBase;
-		midLum.setAlphaF(dark ? 0.03 : 0.08);
-		auto botLum = specularBase;
-		botLum.setAlphaF(dark ? 0.06 : 0.14);
-		innerLum.setColorAt(0.0, topLum);
-		innerLum.setColorAt(0.48, midLum);
-		innerLum.setColorAt(1.0, botLum);
-		p.fillPath(path, innerLum);
+		if (style.highlight <= 0) {
+			QLinearGradient innerLum(rect.topLeft(), rect.bottomRight());
+			auto topLum = specularWhite;
+			topLum.setAlphaF(dark ? 0.08 : 0.22);
+			auto midLum = specularWhite;
+			midLum.setAlphaF(dark ? 0.02 : 0.06);
+			auto botLum = specularWhite;
+			botLum.setAlphaF(dark ? 0.04 : 0.10);
+			innerLum.setColorAt(0.0, topLum);
+			innerLum.setColorAt(0.48, midLum);
+			innerLum.setColorAt(1.0, botLum);
+			p.fillPath(path, innerLum);
+		}
 	}
 
 	if (style.tintAmount > 0 && style.tint.isValid()) {
@@ -1657,16 +1622,16 @@ void PaintLiquidGlass(
 		p.fillPath(path, tintColor);
 	}
 
-	if (style.refraction > 0) {
+	if (isFloating && style.refraction > 0) {
 		const auto refrK = style.refraction / 100.;
 		const auto rimWidth = style::ConvertScaleExact(1.25);
 		const auto inset = rimWidth * 0.5;
 		QLinearGradient refrGrad(rect.topLeft(), rect.bottomRight());
-		auto edgeLight = QColor(255, 255, 255);
-		edgeLight.setAlphaF(dark ? (0.38 + 0.17 * refrK) : (0.45 + 0.25 * refrK));
+		auto edgeLight = specularWhite;
+		edgeLight.setAlphaF(dark ? (0.12 + 0.08 * refrK) : (0.38 + 0.20 * refrK));
 		auto edgeClear = QColor(255, 255, 255, 0);
-		auto bottomRefr = QColor(255, 255, 255);
-		bottomRefr.setAlphaF(dark ? (0.14 + 0.08 * refrK) : (0.12 + 0.10 * refrK));
+		auto bottomRefr = specularWhite;
+		bottomRefr.setAlphaF(dark ? (0.06 + 0.04 * refrK) : (0.12 + 0.08 * refrK));
 		refrGrad.setColorAt(0.0, edgeLight);
 		refrGrad.setColorAt(0.42, edgeClear);
 		refrGrad.setColorAt(0.68, edgeClear);
@@ -1679,12 +1644,13 @@ void PaintLiquidGlass(
 			std::max(0.0, clampedRadius - inset));
 	}
 
-	if (style.dispersion > 0) {
+	if (isFloating && style.dispersion > 0) {
 		const auto dispK = style.dispersion / 100.;
-		const auto offset = 0.7 + dispK * 1.1;
+		const auto offset = style::ConvertScaleExact(0.7 + dispK * 1.1);
+		const auto dispPen = style::ConvertScaleExact(1.0);
 		auto warm = QColor(255, 110, 110);
 		warm.setAlphaF(0.10 * dispK);
-		p.setPen(QPen(warm, 1.0));
+		p.setPen(QPen(warm, dispPen));
 		p.setBrush(Qt::NoBrush);
 		p.drawRoundedRect(
 			rect.adjusted(offset, offset * 0.6, -offset * 0.4, -offset * 0.4),
@@ -1692,7 +1658,7 @@ void PaintLiquidGlass(
 			clampedRadius);
 		auto cool = QColor(90, 225, 245);
 		cool.setAlphaF(0.10 * dispK);
-		p.setPen(QPen(cool, 1.0));
+		p.setPen(QPen(cool, dispPen));
 		p.drawRoundedRect(
 			rect.adjusted(-offset * 0.4, -offset * 0.4, -offset, -offset * 0.6),
 			clampedRadius,
@@ -1702,27 +1668,29 @@ void PaintLiquidGlass(
 	if (style.highlight > 0) {
 		const auto hlK = style.highlight / 100.;
 		QLinearGradient sheen(rect.topLeft(), QPointF(rect.left(), rect.bottom()));
-		auto topWhite = QColor(255, 255, 255);
-		topWhite.setAlphaF((dark ? 0.16 : 0.34) * hlK);
-		auto midWhite = QColor(255, 255, 255);
-		midWhite.setAlphaF((dark ? 0.03 : 0.08) * hlK);
+		auto topWhite = specularWhite;
+		topWhite.setAlphaF((dark ? 0.12 : 0.24) * hlK);
+		auto midWhite = specularWhite;
+		midWhite.setAlphaF((dark ? 0.03 : 0.06) * hlK);
 		auto zero = QColor(255, 255, 255, 0);
 		sheen.setColorAt(0.0, topWhite);
 		sheen.setColorAt(0.32, midWhite);
-		sheen.setColorAt(0.60, zero);
+		sheen.setColorAt(0.58, zero);
 		p.fillPath(path, sheen);
 	}
 
 	p.restore();
-	if (style.rim > 0) {
+	if (isFloating && style.rim > 0) {
 		const auto rimK = style.rim / 100.;
 		QLinearGradient rimGrad(rect.topLeft(), rect.bottomRight());
-		auto c1 = QColor(255, 255, 255);
-		c1.setAlphaF((dark ? 0.45 : 0.72) * rimK);
-		auto c2 = dark ? QColor(255, 255, 255) : Mix(QColor(255, 255, 255), st::windowFg->c, 0.22);
-		c2.setAlphaF((dark ? 0.10 : 0.20) * rimK);
-		auto c3 = style.tint.isValid() ? style.tint : QColor(255, 255, 255);
-		c3.setAlphaF((dark ? 0.30 : 0.45) * rimK);
+		auto c1 = specularWhite;
+		c1.setAlphaF((dark ? 0.18 : 0.62) * rimK);
+		auto c2 = specularWhite;
+		c2.setAlphaF((dark ? 0.06 : 0.20) * rimK);
+		auto c3 = style.tint.isValid()
+			? Mix(specularWhite, style.tint, 0.35)
+			: specularWhite;
+		c3.setAlphaF((dark ? 0.12 : 0.45) * rimK);
 		rimGrad.setColorAt(0.0, c1);
 		rimGrad.setColorAt(0.5, c2);
 		rimGrad.setColorAt(1.0, c3);
@@ -3097,9 +3065,9 @@ void ShowMonetColorBox(not_null<Window::SessionController*> controller) {
 		AddSectionLabel(
 			container,
 			isRu ? u"Поверхности и контраст"_q : u"Surfaces & Contrast"_q);
-		const auto surfCard = AddCard(container, 8);
-		const auto amoledBtn = surfCard->add(object_ptr<Ui::SettingsButton>(
-			surfCard,
+		const auto amoledCard = AddCard(container, 0);
+		const auto amoledBtn = amoledCard->add(object_ptr<Ui::SettingsButton>(
+			amoledCard,
 			rpl::single(isRu ? u"True AMOLED (чистый #000000 в тёмной теме)"_q : u"True AMOLED (pure #000000 in dark theme)"_q),
 			st::settingsButtonNoIcon));
 		amoledBtn->setAllowTextLines();
@@ -3112,6 +3080,8 @@ void ShowMonetColorBox(not_null<Window::SessionController*> controller) {
 			SetMonetTrueAmoled(value);
 		}, amoledBtn->lifetime());
 
+		Ui::AddSkip(container, style::ConvertScale(6));
+		const auto surfCard = AddCard(container, 8);
 		surfCard->add(
 			object_ptr<Ui::FlatLabel>(
 				surfCard,
@@ -4809,7 +4779,12 @@ not_null<Ui::AbstractButton*> AddCardRow(
 
 namespace {
 
-[[nodiscard]] QColor M3Tone(QColor top, QColor bottom, float lightness) {
+[[nodiscard]] QColor M3Tone(
+		QColor top,
+		QColor bottom,
+		float minSat,
+		float maxSat,
+		float lightness) {
 	const auto b = bottom.isValid() ? bottom : top;
 	const auto blended = QColor(
 		(top.red() + b.red()) / 2,
@@ -4828,7 +4803,7 @@ namespace {
 	if (h < HslFloat(0)) {
 		h = HslFloat(0);
 	}
-	s = std::clamp(s, HslFloat(0.55), HslFloat(1.0));
+	s = std::clamp(s, HslFloat(minSat), HslFloat(maxSat));
 	return QColor::fromHslF(h, s, HslFloat(lightness), HslFloat(1.0));
 }
 
@@ -4839,11 +4814,17 @@ bool M3ListItemsEnabled() {
 }
 
 QColor M3TonalBackground(QColor top, QColor bottom) {
-	return M3Tone(top, bottom, 0.82f);
+	const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
+	return dark
+		? M3Tone(top, bottom, 0.35f, 0.55f, 0.26f)
+		: M3Tone(top, bottom, 0.45f, 0.75f, 0.88f);
 }
 
 QColor M3TonalForeground(QColor top, QColor bottom) {
-	return M3Tone(top, bottom, 0.32f);
+	const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
+	return dark
+		? M3Tone(top, bottom, 0.45f, 0.75f, 0.85f)
+		: M3Tone(top, bottom, 0.55f, 0.90f, 0.31f);
 }
 
 void RepaintAll() {

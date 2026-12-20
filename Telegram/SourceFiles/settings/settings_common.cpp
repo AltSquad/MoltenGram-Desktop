@@ -438,7 +438,7 @@ void Icon::paint(QPainter &p, int x, int y) const {
 		const auto rect = QRect(x, y, sz.width(), sz.height());
 		const auto circleSide = std::min(
 			std::min(sz.width(), sz.height()),
-			style::ConvertScale(32));
+			style::ConvertScale(28));
 		const auto circleRect = QRectF(
 			x + (sz.width() - circleSide) * 0.5,
 			y + (sz.height() - circleSide) * 0.5,
@@ -491,9 +491,9 @@ QSize Icon::size() const {
 		const auto side = std::max(
 			rawSide,
 			std::clamp(
-				rawSide + style::ConvertScale(8),
-				style::ConvertScale(30),
-				style::ConvertScale(32)));
+				rawSide + style::ConvertScale(6),
+				style::ConvertScale(26),
+				style::ConvertScale(28)));
 		return QSize(side, side);
 	}
 	return _icon->size();

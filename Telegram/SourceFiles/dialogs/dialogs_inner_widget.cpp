@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/style/style_core.h"
 #include "dialogs/dialogs_inner_widget.h"
 
+#include "exd/exd_config.h"
+#include "exd/exd_md3.h"
 #include "exd/exd_streamer.h"
 #include "api/api_chat_filters.h"
 #include "api/api_feed_events.h"
@@ -427,6 +429,14 @@ InnerWidget::InnerWidget(
 	})) {
 	setAttribute(Qt::WA_OpaquePaintEvent, true);
 	setAccessibleName(tr::lng_recent_chats(tr::now));
+
+	Exd::Config::Instance().changes(
+	) | rpl::filter([](const QString &key) {
+		return key.startsWith(u"glass_"_q);
+	}) | rpl::on_next([=](const QString &) {
+		_cachedRows.clear();
+		update();
+	}, lifetime());
 
 	_communityViewable.setRepaint([=] { update(); });
 
@@ -1478,10 +1488,10 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 							row->userpicView())
 						: std::pair<uint64, uint64>();
 					if (!cached.badge.isEmpty()) {
-						q.fillRect(cached.badge, st::dialogsBg);
+						q.fillRect(cached.badge, context.currentBg);
 					}
 					if (!cached.exd.isEmpty()) {
-						q.fillRect(cached.exd, st::dialogsBg);
+						q.fillRect(cached.exd, context.currentBg);
 					}
 					_cachedRows[cacheKey] = std::move(cached);
 				});
@@ -1791,7 +1801,10 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		}
 
 		if (!_peerSearchResults.empty()) {
-			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, (style::Md3Enabled() ? st::dialogsBg : st::searchedBarBg));
+			const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+			const auto useUnifiedBar = style::Md3Enabled()
+				|| (glass.enabled && Exd::Bool(u"glass_dialogs"_q));
+			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, (useUnifiedBar ? currentBg() : QBrush(st::searchedBarBg->c)));
 			p.setFont(st::searchedBarFont);
 			p.setPen(st::searchedBarFg);
 			Ui::DrawTextLeft(
@@ -1863,7 +1876,10 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		if (_previewResults.empty() && _searchResults.empty()) {
 			if (_loadingAnimation) {
 				const auto text = tr::lng_contacts_loading(tr::now);
-				p.fillRect(0, 0, fullWidth, st::searchedBarHeight, (style::Md3Enabled() ? st::dialogsBg : st::searchedBarBg));
+				const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+				const auto useUnifiedBar = style::Md3Enabled()
+					|| (glass.enabled && Exd::Bool(u"glass_dialogs"_q));
+				p.fillRect(0, 0, fullWidth, st::searchedBarHeight, (useUnifiedBar ? currentBg() : QBrush(st::searchedBarBg->c)));
 				p.setFont(st::searchedBarFont);
 				p.setPen(st::searchedBarFg);
 				Ui::DrawTextLeft(
@@ -1878,7 +1894,10 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		}
 		if (!_previewResults.empty()) {
 			const auto text = tr::lng_search_tab_public_posts(tr::now);
-			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, (style::Md3Enabled() ? st::dialogsBg : st::searchedBarBg));
+			const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+			const auto useUnifiedBar = style::Md3Enabled()
+				|| (glass.enabled && Exd::Bool(u"glass_dialogs"_q));
+			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, (useUnifiedBar ? currentBg() : QBrush(st::searchedBarBg->c)));
 			p.setFont(st::searchedBarFont);
 			p.setPen(st::searchedBarFg);
 			Ui::DrawTextLeft(
@@ -1966,7 +1985,10 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			const auto searchLowerText = (_searchHashOrCashtag == HashOrCashtag::None)
 				? _searchState.query.toLower()
 				: QString();
-			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, (style::Md3Enabled() ? st::dialogsBg : st::searchedBarBg));
+			const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+			const auto useUnifiedBar = style::Md3Enabled()
+				|| (glass.enabled && Exd::Bool(u"glass_dialogs"_q));
+			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, (useUnifiedBar ? currentBg() : QBrush(st::searchedBarBg->c)));
 			p.setFont(st::searchedBarFont);
 			p.setPen(st::searchedBarFg);
 			Ui::DrawTextLeft(
@@ -2317,10 +2339,15 @@ void InnerWidget::paintPeerSearchResult(
 }
 
 QBrush InnerWidget::currentBg() const {
-	return anim::brush(
+	const auto base = anim::color(
 		st::dialogsBg,
 		st::dialogsBgOver,
 		_childListShown.current().shown);
+	const auto glass = Exd::Md3::CurrentLiquidGlassStyle();
+	if (glass.enabled && Exd::Bool(u"glass_dialogs"_q)) {
+		return Exd::Md3::LiquidGlassPanelBaseColor(glass, base);
+	}
+	return base;
 }
 
 void InnerWidget::paintSearchTags(
@@ -3639,7 +3666,7 @@ void InnerWidget::prepareRemovedRowSlide(not_null<Row*> row) {
 		Ui::GrabWidgetToImage(
 			this,
 			QRect(0, top, width(), row->height()),
-			st::dialogsBg->c));
+			currentBg().color()));
 	Ui::PostponeCall(this, [=] { _removedRowSlide.clearPending(); });
 }
 
@@ -4152,7 +4179,7 @@ void InnerWidget::paintAnimatedPreview(
 	}
 	if (cached.bandDirty) {
 		cached.bandDirty = false;
-		cached.band.fill(st::dialogsBg->c);
+		cached.band.fill(currentBg().color());
 		auto q = QPainter(&cached.band);
 		q.translate(-geometry.topLeft());
 		view->paint(q, geometry, context);
