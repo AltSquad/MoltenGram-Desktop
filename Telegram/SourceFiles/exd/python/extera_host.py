@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import threading
+import time
 import traceback
 import uuid
 
@@ -53,6 +54,8 @@ _trusted_cache = None
 _observers = {}
 _plugin_stack = []
 _translation_reports = {}
+_toast_callbacks = {}
+_toast_counter = 0
 
 
 def _molten_hook():
@@ -308,11 +311,54 @@ def notify_file_handler_registered(plugin_id, ext):
     pass
 
 
+def _prune_toast_callbacks(now=None):
+    now = time.monotonic() if now is None else now
+    expired = [cid for cid, entry in _toast_callbacks.items() if entry[2] <= now]
+    for cid in expired:
+        _toast_callbacks.pop(cid, None)
+    if len(_toast_callbacks) > 128:
+        for cid in list(_toast_callbacks.keys())[:len(_toast_callbacks) - 128]:
+            _toast_callbacks.pop(cid, None)
+
+
+def register_toast_callback(callback, duration_ms=0):
+    global _toast_counter
+    if not callable(callback):
+        return ""
+    ttl = max(5.0, (float(duration_ms or 0) / 1000.0) + 5.0)
+    owner = owner_now()
+    with _lock:
+        now = time.monotonic()
+        _prune_toast_callbacks(now)
+        _toast_counter += 1
+        cb_id = f"t{_toast_counter}"
+        _toast_callbacks[cb_id] = (owner, callback, now + ttl)
+    return cb_id
+
+
+def _toast_click(args):
+    cb_id = str((args or {}).get("id") or "")
+    if not cb_id:
+        return False
+    with _lock:
+        _prune_toast_callbacks()
+        entry = _toast_callbacks.pop(cb_id, None)
+    if entry is None:
+        return False
+    owner, callback, _ = entry
+    from android_utils import safe_call
+    with owner_scope(owner):
+        safe_call(callback)
+    return True
+
+
 def _clear_plugin(plugin_id):
     remove_send_hook(plugin_id)
     _request_hooks.pop(plugin_id, None)
     for item_id in [k for k, v in _menu_items.items() if v[0] == plugin_id]:
         del _menu_items[item_id]
+    for cb_id in [k for k, v in list(_toast_callbacks.items()) if v[0] == plugin_id]:
+        _toast_callbacks.pop(cb_id, None)
     for bucket in _observers.values():
         for delegate in [d for d in bucket
                          if _delegate_owner(d) == plugin_id]:
@@ -670,7 +716,7 @@ def _install_requirements(record, requirements):
     def work():
         import requirements_installer
         try:
-            problems = requirements_installer.ensure(requirements)
+            problems = requirements_installer.ensure(requirements, plugin_id=record.id)
         except Exception as e:
             problems = [repr(e)]
 
@@ -1615,7 +1661,6 @@ def _event(args):
                          "MessagesController.deleteMessages",
                          [exd_java.ArrayList([int(update.get("id") or 0)]), int(update.get("dialog_id") or 0)],
                          account=account)
-            return True
         if name == "updateNewMessage" and isinstance(update, dict):
             _virtual_incoming(account, update)
             try:
@@ -1710,6 +1755,22 @@ def _event(args):
     return False
 
 
+def _json_safe(value):
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    to_dict = getattr(value, "to_dict", None)
+    if callable(to_dict):
+        try:
+            return _json_safe(to_dict())
+        except Exception:
+            pass
+    return str(value)
+
+
 def _request_hook_dispatch(args):
     import client_utils
     base = _base()
@@ -1719,6 +1780,8 @@ def _request_hook_dispatch(args):
     payload = args.get("payload") or {}
     ordered = _matching_request_plugins(name)
     if stage == "pre":
+        modified = False
+        final = False
         for plugin_id in ordered:
             record = _records.get(plugin_id)
             if not record or not record.instance:
@@ -1738,11 +1801,24 @@ def _request_hook_dispatch(args):
             strategy = getattr(result, "strategy", base.HookStrategy.DEFAULT)
             if strategy == base.HookStrategy.CANCEL:
                 return {"strategy": "cancel"}
-            if strategy in (base.HookStrategy.MODIFY, base.HookStrategy.MODIFY_FINAL) \
-                    and getattr(result, "request", None) is not None:
-                return {"strategy": "modify", "request": result.request}
+            if strategy in (base.HookStrategy.MODIFY, base.HookStrategy.MODIFY_FINAL):
+                if getattr(result, "request", None) is not None:
+                    payload = result.request
+                modified = True
+                if strategy == base.HookStrategy.MODIFY_FINAL:
+                    final = True
+                    break
+        if modified:
+            return {
+                "strategy": "modify_final" if final else "modify",
+                "request": _json_safe(payload),
+            }
         return {"strategy": "continue"}
     if stage == "post":
+        response = args.get("response")
+        error = args.get("error")
+        modified = False
+        final = False
         for plugin_id in ordered:
             record = _records.get(plugin_id)
             if not record or not record.instance:
@@ -1753,10 +1829,31 @@ def _request_hook_dispatch(args):
             try:
                 with client_utils.hook_scope(account):
                     with _plugin_context(plugin_id):
-                        record.instance.post_request_hook(
-                            name, account, args.get("response"), args.get("error"))
+                        result = record.instance.post_request_hook(
+                            name, account, response, error)
             except Exception:
                 log(f"[{plugin_id}] post_request_hook failed:\n{traceback.format_exc(limit=4)}")
+                continue
+            if result is None:
+                continue
+            strategy = getattr(result, "strategy", base.HookStrategy.DEFAULT)
+            if strategy == base.HookStrategy.CANCEL:
+                return {"strategy": "cancel"}
+            if strategy in (base.HookStrategy.MODIFY, base.HookStrategy.MODIFY_FINAL):
+                if getattr(result, "response", None) is not None:
+                    response = result.response
+                if getattr(result, "error", None) is not None:
+                    error = result.error
+                modified = True
+                if strategy == base.HookStrategy.MODIFY_FINAL:
+                    final = True
+                    break
+        if modified:
+            return {
+                "strategy": "modify_final" if final else "modify",
+                "response": _json_safe(response),
+                "error": _json_safe(error),
+            }
         return {"strategy": "continue"}
     return {"strategy": "continue"}
 
@@ -1839,6 +1936,12 @@ def _delete(args):
         os.remove(record.path)
     except Exception:
         pass
+    try:
+        import requirements_installer
+        if hasattr(requirements_installer, "uninstall"):
+            requirements_installer.uninstall(record.id)
+    except Exception as e:
+        log(f"uninstall requirements failed for {record.id}: {e}")
     return True
 
 
@@ -2113,15 +2216,125 @@ def _reload(args):
     record = _records.get(args["id"])
     if not record:
         return False
+    _digests.pop(record.path, None)
     _deactivate(record)
+    try:
+        if os.path.isfile(record.path):
+            record.meta = read_metadata(record.path)
+            record.capabilities = None
+    except Exception as e:
+        log(f"reload metadata failed for {record.id}: {e}")
     if is_enabled(record.id) and not _safe_mode:
         _activate(record)
     return record.info()
 
 
+def _reload_by_path(path):
+    if not path:
+        return False
+    target = os.path.abspath(str(path))
+    for record in list(_records.values()):
+        if os.path.abspath(record.path) == target:
+            return _reload({"id": record.id})
+    if os.path.isfile(target) and os.path.splitext(target)[1].lower() in (".plugin", ".py", ".elyx", ".eaf"):
+        try:
+            return _install({"path": target})
+        except Exception as e:
+            log(f"auto-install on reload_path failed for {target}: {e}")
+    return False
+
+
+def _reload_path(args):
+    return _reload_by_path((args or {}).get("path"))
+
+
+def _write_plugin_from_dev(path, _req=None):
+    target = os.path.abspath(str(path or ""))
+    res = _reload_by_path(target)
+    if not res and os.path.isfile(target):
+        res = _install({"path": target})
+    if isinstance(res, dict):
+        installed_path = str(res.get("path") or "")
+        plugins_root = os.path.realpath(PLUGINS_DIR)
+        real_target = os.path.realpath(target)
+        real_installed = os.path.realpath(installed_path) if installed_path else ""
+        if (real_installed and real_target != real_installed
+                and real_target.startswith(plugins_root + os.sep)
+                and os.path.isfile(target)):
+            try:
+                os.remove(target)
+            except OSError:
+                pass
+    return res
+
+
+def _remove_plugin_target(target, _req=None):
+    value = str(target or "")
+    if not value:
+        return False
+    if value in _records:
+        return _delete({"id": value})
+    abs_target = os.path.abspath(value)
+    stem = os.path.splitext(os.path.basename(abs_target))[0]
+    for record in list(_records.values()):
+        if os.path.abspath(record.path) == abs_target:
+            return _delete({"id": record.id})
+    if os.path.dirname(abs_target) == os.path.abspath(PLUGINS_DIR) and stem in _records:
+        return _delete({"id": stem})
+    return False
+
+
+def _dev_server_callbacks():
+    return {
+        "get_plugins": lambda: [r.info() for r in _records.values()],
+        "list_plugins": lambda: [r.info() for r in _records.values()],
+        "enable_plugin": lambda plugin_id: _set_enabled({"id": str(plugin_id), "enabled": True}),
+        "disable_plugin": lambda plugin_id: _set_enabled({"id": str(plugin_id), "enabled": False}),
+        "reload_plugin": lambda plugin_id: _reload({"id": str(plugin_id)}),
+        "install_plugin": lambda path, _req=None: _install({"path": str(path)}),
+        "write_plugin": _write_plugin_from_dev,
+        "remove_plugin": _remove_plugin_target,
+    }
+
+
+def start_dev_server(host="127.0.0.1", port=42690):
+    import dev_server
+    return dev_server.start(
+        plugins_dir=PLUGINS_DIR,
+        callbacks=_dev_server_callbacks(),
+        host=host,
+        port=int(port),
+    )
+
+
+def stop_dev_server():
+    try:
+        import dev_server
+        was_running = bool(dev_server.is_running())
+        dev_server.stop()
+        return was_running
+    except Exception:
+        return False
+
+
+def _dev_server_start(args):
+    args = args or {}
+    return start_dev_server(
+        host=str(args.get("host") or "127.0.0.1"),
+        port=int(args.get("port") or 42690),
+    )
+
+
+def _dev_server_stop(args):
+    return stop_dev_server()
+
+
 def _shutdown(args):
+    stop_dev_server()
     for record in list(_records.values()):
         _deactivate(record)
+    with _lock:
+        _toast_callbacks.clear()
     return True
 
 
@@ -2143,6 +2356,10 @@ _METHODS = {
     "setting_changed": _setting_changed,
     "setting_click": _setting_click,
     "alert_click": _alert_click,
+    "toast_click": _toast_click,
+    "reload_path": _reload_path,
+    "dev_server_start": _dev_server_start,
+    "dev_server_stop": _dev_server_stop,
     "open_url_hook": _open_url_hook,
     "send_menu": _send_menu,
     "send_menu_click": _send_menu_click,

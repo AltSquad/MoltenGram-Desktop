@@ -90,6 +90,10 @@ _ANDROID_MODULE_PREFIXES = (
     "androidx.",
     "com.exteragram.",
     "app.exteraless.",
+    "elyx.",
+    "elyxcore.",
+    "elyx_runtime.",
+    "org.json.",
     "dalvik.",
     "java.",
     "javax.",
@@ -100,10 +104,223 @@ _ANDROID_SDK_MODULES = (
     "hook_utils",
     "android_utils",
     "base_plugin",
+    "file_utils",
+    "markdown_utils",
+    "intents",
+    "log_utils",
+    "text_formatting",
+    "extera_utils",
     "ui.bulletin",
     "ui.alert",
     "ui.settings",
+    "ui.webapp",
+    "ui.dialogs",
 )
+
+# Snapshot of java.*/javax.* classes registered by exd_java._CLASSES on Desktop.
+# Dynamically merged with live exd_java._CLASSES when running inside the host.
+_STATIC_KNOWN_JAVA_CLASSES = frozenset((
+    "java.chaquopy.JavaClass",
+    "java.chaquopy.JavaObject",
+    "java.io.BufferedInputStream",
+    "java.io.BufferedOutputStream",
+    "java.io.BufferedReader",
+    "java.io.BufferedWriter",
+    "java.io.ByteArrayInputStream",
+    "java.io.ByteArrayOutputStream",
+    "java.io.File",
+    "java.io.FileInputStream",
+    "java.io.FileOutputStream",
+    "java.io.FileReader",
+    "java.io.FileWriter",
+    "java.io.InputStreamReader",
+    "java.io.OutputStreamWriter",
+    "java.io.PrintWriter",
+    "java.io.StringReader",
+    "java.io.StringWriter",
+    "java.lang.Boolean",
+    "java.lang.Byte",
+    "java.lang.CharSequence",
+    "java.lang.Character",
+    "java.lang.Class",
+    "java.lang.ClassLoader",
+    "java.lang.ClassNotFoundException",
+    "java.lang.Double",
+    "java.lang.Exception",
+    "java.lang.Float",
+    "java.lang.IllegalArgumentException",
+    "java.lang.IllegalStateException",
+    "java.lang.IndexOutOfBoundsException",
+    "java.lang.Integer",
+    "java.lang.InterruptedException",
+    "java.lang.Iterable",
+    "java.lang.Long",
+    "java.lang.Math",
+    "java.lang.NoSuchFieldException",
+    "java.lang.NoSuchMethodException",
+    "java.lang.NullPointerException",
+    "java.lang.Number",
+    "java.lang.NumberFormatException",
+    "java.lang.Object",
+    "java.lang.Runnable",
+    "java.lang.Runtime",
+    "java.lang.RuntimeException",
+    "java.lang.SecurityException",
+    "java.lang.Short",
+    "java.lang.String",
+    "java.lang.StringBuilder",
+    "java.lang.System",
+    "java.lang.Thread",
+    "java.lang.Throwable",
+    "java.lang.UnsupportedOperationException",
+    "java.lang.ref.WeakReference",
+    "java.lang.reflect.Array",
+    "java.lang.reflect.Constructor",
+    "java.lang.reflect.Field",
+    "java.lang.reflect.Member",
+    "java.lang.reflect.Method",
+    "java.lang.reflect.Modifier",
+    "java.net.HttpURLConnection",
+    "java.net.URL",
+    "java.net.URLDecoder",
+    "java.net.URLEncoder",
+    "java.nio.ByteBuffer",
+    "java.nio.ByteOrder",
+    "java.nio.file.Files",
+    "java.security.SecureRandom",
+    "java.text.SimpleDateFormat",
+    "java.util.ArrayList",
+    "java.util.Arrays",
+    "java.util.Calendar",
+    "java.util.Collections",
+    "java.util.Date",
+    "java.util.GregorianCalendar",
+    "java.util.HashMap",
+    "java.util.HashSet",
+    "java.util.Hashtable",
+    "java.util.LinkedHashMap",
+    "java.util.LinkedHashSet",
+    "java.util.LinkedList",
+    "java.util.List",
+    "java.util.Locale",
+    "java.util.Map",
+    "java.util.Objects",
+    "java.util.Random",
+    "java.util.Scanner",
+    "java.util.Set",
+    "java.util.TimeZone",
+    "java.util.TreeMap",
+    "java.util.TreeSet",
+    "java.util.UUID",
+    "java.util.Vector",
+    "java.util.WeakHashMap",
+    "java.util.concurrent.ConcurrentHashMap",
+    "java.util.concurrent.CopyOnWriteArrayList",
+    "java.util.concurrent.CountDownLatch",
+    "java.util.concurrent.ExecutorService",
+    "java.util.concurrent.Executors",
+    "java.util.concurrent.Future",
+    "java.util.concurrent.TimeUnit",
+    "java.util.concurrent.atomic.AtomicBoolean",
+    "java.util.concurrent.atomic.AtomicInteger",
+    "java.util.concurrent.atomic.AtomicLong",
+    "java.util.concurrent.atomic.AtomicReference",
+    "java.util.function.Consumer",
+    "java.util.zip.ZipEntry",
+    "java.util.zip.ZipInputStream",
+    "java.util.zip.ZipOutputStream",
+    "javax.crypto.Cipher",
+    "javax.crypto.KeyGenerator",
+    "javax.crypto.spec.GCMParameterSpec",
+    "javax.crypto.spec.IvParameterSpec",
+    "javax.crypto.spec.SecretKeySpec",
+    "javax.net.ssl.HttpsURLConnection",
+))
+
+_UNSUPPORTED_JAVA_PREFIXES = (
+    "java.awt.",
+    "javax.swing.",
+    "java.sql.",
+    "java.rmi.",
+    "java.lang.instrument.",
+    "javax.naming.",
+    "javax.sound.",
+    "javax.print.",
+)
+
+_STDLIB_JAVA_ADAPTERS: Dict[str, str] = {
+    "java.util.regex.Pattern": "molten_hook.adapters.Pattern",
+    "java.util.regex.Matcher": "molten_hook.adapters.Matcher",
+    "java.util.UUID": "molten_hook.adapters.UUID",
+    "java.util.ArrayList": "molten_hook.adapters.ArrayList",
+    "java.util.HashMap": "molten_hook.adapters.HashMap",
+    "java.util.HashSet": "molten_hook.adapters.HashSet",
+    "java.util.LinkedHashMap": "molten_hook.adapters.LinkedHashMap",
+    "java.util.Locale": "molten_hook.adapters.Locale",
+    "java.text.SimpleDateFormat": "molten_hook.adapters.SimpleDateFormat",
+}
+
+_PARTIAL_HOOK_SPECS: Dict[str, Tuple[str, str, str]] = {
+    "hook_call_site": (
+        "base_plugin.BasePlugin.hook_call_site",
+        "adapted",
+        "Approximated as callee after-hook on Desktop; in_method and occurrence are ignored.",
+    ),
+    "hook_return_value": (
+        "base_plugin.BasePlugin.hook_return_value",
+        "adapted",
+        "Approximated as after-hook on target method on Desktop; occurrence is ignored.",
+    ),
+    "hook_field_read": (
+        "molten_hook.adapters.unsupported_call",
+        "unsupported",
+        "Bytecode field-read hooking is unavailable without ART/DEX runtime.",
+    ),
+    "hook_field_write": (
+        "molten_hook.adapters.unsupported_call",
+        "unsupported",
+        "Bytecode field-write hooking is unavailable without ART/DEX runtime.",
+    ),
+    "hook_string_constant": (
+        "molten_hook.adapters.unsupported_call",
+        "unsupported",
+        "Bytecode string-constant hooking is unavailable without ART/DEX runtime.",
+    ),
+}
+
+_CLASS_ARG_FUNCTIONS = frozenset((
+    "find_class",
+    "findClass",
+    "findClassIfExists",
+    "findAndHookMethod",
+    "findAndHookConstructor",
+    "jclass",
+    "java_class",
+    "get_static_private_field",
+    "set_static_private_field",
+    "hook_all_methods",
+    "hook_all_constructors",
+    "get_method",
+    "get_constructor",
+    "get_field",
+    "forName",
+))
+
+_JAVA_CLASSES_CACHE: Optional[set] = None
+
+
+def _get_known_java_classes() -> set:
+    global _JAVA_CLASSES_CACHE
+    known = set(_STATIC_KNOWN_JAVA_CLASSES)
+    exd_java = adapters._try_import("exd_java")
+    if exd_java is not None:
+        raw_classes = getattr(exd_java, "_CLASSES", None)
+        if isinstance(raw_classes, dict):
+            for key in raw_classes.keys():
+                if isinstance(key, str) and key.startswith(("java.", "javax.")):
+                    known.add(key)
+    _JAVA_CLASSES_CACHE = known
+    return known
 
 _ANDROID_REGEX = re.compile(
     r"(?:\b(?:org\.telegram|de\.robv\.android\.xposed|com\.exteragram|app\.exteraless|"
@@ -142,7 +359,12 @@ _DIRECT_DESKTOP_TARGETS: Dict[str, Tuple[str, str]] = {
     "org.telegram.messenger.ApplicationLoader": ("molten_hook.adapters", "ApplicationLoader"),
     "org.telegram.messenger.LocaleController": ("molten_hook.adapters", "LocaleController"),
     "org.telegram.messenger.MessageObject": ("molten_hook.adapters", "MessageObject"),
+    "org.telegram.messenger.Browser": ("molten_hook.adapters", "Browser"),
     "org.telegram.messenger.browser.Browser": ("molten_hook.adapters", "Browser"),
+    "org.telegram.messenger.LiteMode": ("exd_misc", "LiteMode"),
+    "org.telegram.messenger.R": ("exd_android", "R"),
+    "org.telegram.messenger.MessagesStorage$TopicKey": ("exd_pickers", "TopicKey"),
+    "org.telegram.messenger.utils.ViewOutlineProviderImpl": ("exd_misc", "ViewOutlineProviderImpl"),
     "org.telegram.tgnet.ConnectionsManager": ("tgnet_bridge", "ConnectionsManager"),
     "org.telegram.tgnet.RequestDelegate": ("tgnet_bridge", "RequestDelegate"),
     "org.telegram.tgnet.TLRPC": ("molten_hook.adapters", "TLRPC"),
@@ -156,6 +378,7 @@ _DIRECT_DESKTOP_TARGETS: Dict[str, Tuple[str, str]] = {
     "org.telegram.ui.Components.ChatActivityEnterView": ("exd_player", "ChatActivityEnterView"),
     "org.telegram.ui.Cells.DialogCell": ("exd_player", "DialogCell"),
     "org.telegram.ui.Cells.TextDetailCell": ("exd_profile", "TextDetailCell"),
+    "org.telegram.ui.Cells.TextCheckCell2": ("exd_misc", "TextCheckCell2"),
     "org.telegram.ui.ActionBar.ActionBarMenuItem": ("exd_player", "ActionBarMenuItem"),
     "org.telegram.ui.ActionBar.ActionBarMenuSubItem": ("exd_player", "ActionBarMenuSubItem"),
     "org.telegram.ui.ActionBar.AlertDialog": ("ui.alert", "AlertDialogBuilder"),
@@ -164,6 +387,10 @@ _DIRECT_DESKTOP_TARGETS: Dict[str, Tuple[str, str]] = {
     "org.telegram.ui.Components.BulletinFactory": ("ui.bulletin", "BulletinHelper"),
     "org.telegram.ui.Components.LayoutHelper": ("android_views", "LayoutHelper"),
     "org.telegram.ui.GroupCreateActivity": ("exd_pickers", "GroupCreateActivity"),
+    "org.telegram.ui.GroupCreateActivity$GroupCreateActivityDelegate": ("exd_pickers", "GroupCreateActivityDelegate"),
+    "org.telegram.ui.GroupCreateActivity$GroupCreateAdapter": ("exd_pickers", "GroupCreateAdapter"),
+    "org.telegram.ui.DialogsActivity$DialogsActivityDelegate": ("exd_pickers", "DialogsActivityDelegate"),
+    "org.telegram.ui.ProfileActivity$ListAdapter": ("exd_profile", "ListAdapter"),
     "com.exteragram.messenger.ExteraConfig": ("exd_android", "ExteraConfig"),
     "com.exteragram.messenger.plugins.Plugin": ("exd_android", "Plugin"),
     "com.exteragram.messenger.plugins.PluginsController": ("exd_android", "PluginsController"),
@@ -173,13 +400,33 @@ _DIRECT_DESKTOP_TARGETS: Dict[str, Tuple[str, str]] = {
     "com.exteragram.messenger.plugins.xposed.PyMethodHook": ("exd_xposed", "PyMethodHook"),
     "com.exteragram.messenger.plugins.xposed.PyMethodReplacement": ("exd_xposed", "PyMethodReplacement"),
     "com.exteragram.messenger.plugins.ui.components.InstallPluginBottomSheet": ("exd_android", "InstallPluginBottomSheet"),
+    "app.exteraless.ExteraConfig": ("exd_android", "ExteraConfig"),
     "app.exteraless.plugins.Plugin": ("exd_android", "Plugin"),
     "app.exteraless.plugins.PluginsController": ("exd_android", "PluginsController"),
     "app.exteraless.plugins.PythonPluginsEngine": ("exd_android", "PythonPluginsEngine"),
     "app.exteraless.plugins.BasePlugin": ("base_plugin", "BasePlugin"),
+    "app.exteraless.plugins.AppEvent": ("base_plugin", "AppEvent"),
+    "app.exteraless.plugins.PluginsConstants": ("base_plugin", "PluginsConstants"),
     "app.exteraless.plugins.xposed.PyMethodHook": ("exd_xposed", "PyMethodHook"),
     "app.exteraless.plugins.xposed.PyMethodReplacement": ("exd_xposed", "PyMethodReplacement"),
     "app.exteraless.plugins.xposed.HookFilter": ("exd_xposed", "HookFilter"),
+    "app.exteraless.plugins.xposed.XposedHooks": ("exd_xposed", "XposedHelpers"),
+    "app.exteraless.plugins.hooks.HookFilter": ("exd_xposed", "HookFilter"),
+    "elyx.Assets": ("exd_elyx", "Assets"),
+    "elyx.Strings": ("exd_elyx", "Strings"),
+    "elyx.SettingsController": ("exd_elyx", "SettingsController"),
+    "elyx.LazyDict": ("exd_elyx", "LazyDict"),
+    "elyx.Asset": ("exd_elyx", "Asset"),
+    "elyx.ElyxPlugin": ("exd_elyx", "ElyxPlugin"),
+    "elyx.ElyxEngine": ("exd_elyx", "ElyxEngine"),
+    "elyxcore.Assets": ("exd_elyx", "Assets"),
+    "elyxcore.Strings": ("exd_elyx", "Strings"),
+    "elyxcore.SettingsController": ("exd_elyx", "SettingsController"),
+    "elyx_runtime.Assets": ("exd_elyx", "Assets"),
+    "elyx_runtime.Strings": ("exd_elyx", "Strings"),
+    "elyx_runtime.SettingsController": ("exd_elyx", "SettingsController"),
+    "org.json.JSONObject": ("molten_hook.adapters", "JSONObject"),
+    "org.json.JSONArray": ("molten_hook.adapters", "JSONArray"),
     "android.content.ClipData": ("exd_android", "ClipData"),
     "android.content.ClipboardManager": ("exd_android", "ClipboardManager"),
     "android.content.DialogInterface": ("exd_android", "DialogInterface"),
@@ -206,7 +453,12 @@ _DIRECT_DESKTOP_TARGETS: Dict[str, Tuple[str, str]] = {
     "android.os.Build": ("molten_hook.adapters", "Build"),
     "android.util.DisplayMetrics": ("exd_context", "DisplayMetrics"),
     "android.util.Log": ("molten_hook.adapters", "Log"),
+    "android.util.Base64": ("molten_hook.adapters", "Base64"),
+    "android.util.TypedValue": ("molten_hook.adapters", "TypedValue"),
     "android.text.InputType": ("exd_android", "InputType"),
+    "android.text.SpannableStringBuilder": ("molten_hook.adapters", "SpannableStringBuilder"),
+    "android.graphics.Color": ("molten_hook.adapters", "Color"),
+    "android.graphics.Rect": ("molten_hook.adapters", "Rect"),
     "android.graphics.BitmapFactory": ("exd_android", "BitmapFactory"),
     "android.graphics.PorterDuff": ("exd_android", "PorterDuff"),
     "android.graphics.PorterDuffColorFilter": ("exd_android", "PorterDuffColorFilter"),
@@ -227,6 +479,8 @@ _DIRECT_DESKTOP_TARGETS: Dict[str, Tuple[str, str]] = {
     "android.view.Gravity": ("android_views", "Gravity"),
     "android.view.View": ("android_views", "View"),
     "android.view.ViewGroup": ("android_views", "ViewGroup"),
+    "android.view.ViewGroup$LayoutParams": ("android_views", "LayoutParams"),
+    "android.view.View$OnClickListener": ("android_utils", "OnClickListener"),
     "android.view.inputmethod.InputMethodManager": ("exd_context", "InputMethodManager"),
     "android.widget.Toast": ("molten_hook.adapters", "Toast"),
     "android.widget.LinearLayout": ("android_views", "LinearLayout"),
@@ -235,6 +489,7 @@ _DIRECT_DESKTOP_TARGETS: Dict[str, Tuple[str, str]] = {
     "android.widget.TextView": ("android_views", "TextView"),
     "android.widget.EditText": ("android_views", "EditText"),
     "android.widget.Button": ("android_views", "Button"),
+    "android.widget.CompoundButton": ("android_views", "CompoundButton"),
     "android.widget.CheckBox": ("android_views", "CheckBox"),
     "android.widget.Switch": ("android_views", "Switch"),
     "android.widget.SeekBar": ("android_views", "SeekBar"),
@@ -243,6 +498,7 @@ _DIRECT_DESKTOP_TARGETS: Dict[str, Tuple[str, str]] = {
     "android.webkit.WebView": ("exd_webview", "WebView"),
     "android.webkit.WebSettings": ("exd_webview", "WebSettings"),
     "android.webkit.ValueCallback": ("exd_webview", "ValueCallback"),
+    "android.webkit.WebChromeClient": ("exd_misc", "WebChromeClient"),
     "android.R": ("exd_android", "R"),
 }
 
@@ -250,7 +506,13 @@ _TRACKED_CALL_NAMES = {
     "find_class": "hook_utils.find_class",
     "hook_method": "hook_utils.hook_method",
     "hook_all_methods": "hook_utils.hook_all_methods",
+    "hook_all_constructors": "hook_utils.hook_all_constructors",
     "replace_method": "hook_utils.replace_method",
+    "unhook": "hook_utils.unhook",
+    "get_static_private_field": "hook_utils.get_static_private_field",
+    "set_static_private_field": "hook_utils.set_static_private_field",
+    "get_private_field": "hook_utils.get_private_field",
+    "set_private_field": "hook_utils.set_private_field",
     "run_on_ui_thread": "android_utils.run_on_ui_thread",
     "run_on_queue": "client_utils.run_on_queue",
     "send_message": "client_utils.send_message",
@@ -264,18 +526,44 @@ _TRACKED_CALL_NAMES = {
     "AlertDialogBuilder": "ui.alert.AlertDialogBuilder",
     "MenuItemData": "base_plugin.MenuItemData",
     "getSharedPreferences": "getSharedPreferences",
+    "parse_markdown": "markdown_utils.parse_markdown",
+    "parse_html": "markdown_utils.parse_html",
+    "parse_text": "text_formatting.parse_text",
+    "get_logger": "log_utils.get_logger",
+    "show_html": "ui.webapp.show_html",
+    "show_url": "ui.webapp.show_url",
 }
 
 _TRACKED_ATTR_PREFIXES = (
     "client_utils.",
     "hook_utils.",
     "android_utils.",
+    "file_utils.",
+    "markdown_utils.",
+    "log_utils.",
+    "intents.",
+    "elyx.",
+    "elyxcore.",
     "BulletinHelper.",
     "XposedHelpers.",
     "XposedBridge.",
     "Toast.",
     "AndroidUtilities.",
+    "LocaleController.",
+    "FileLog.",
+    "Browser.",
+    "Theme.",
+    "ConnectionsManager.",
+    "MessagesController.",
+    "SendMessagesHelper.",
+    "UserConfig.",
+    "NotificationCenter.",
+    "Color.",
+    "Base64.",
+    "TypedValue.",
     "TLRPC.",
+    "FilesController.",
+    "IntentsManager.",
 )
 
 
@@ -329,6 +617,71 @@ def _build_parent_map(tree: ast.AST) -> Dict[int, ast.AST]:
         for child in ast.iter_child_nodes(parent):
             parents[id(child)] = parent
     return parents
+
+
+def _guarded_import_ids(tree: ast.AST) -> set:
+    """Return node ids for imports inside try/except ImportError/ModuleNotFoundError/Exception blocks."""
+    guarded: set = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Try):
+            continue
+        catches_import = False
+        for handler in node.handlers:
+            if handler.type is None:
+                catches_import = True
+                break
+            if isinstance(handler.type, ast.Name) and handler.type.id in (
+                "ImportError",
+                "ModuleNotFoundError",
+                "Exception",
+                "BaseException",
+            ):
+                catches_import = True
+                break
+            if isinstance(handler.type, ast.Tuple):
+                for elt in handler.type.elts:
+                    if isinstance(elt, ast.Name) and elt.id in (
+                        "ImportError",
+                        "ModuleNotFoundError",
+                        "Exception",
+                        "BaseException",
+                    ):
+                        catches_import = True
+                        break
+        if catches_import:
+            for stmt in node.body:
+                if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                    guarded.add(id(stmt))
+    return guarded
+
+
+def _line_has_only_indent(lines: Sequence[str], lineno: int, col_byte: int) -> bool:
+    idx = lineno - 1
+    if idx < 0 or idx >= len(lines):
+        return False
+    prefix = lines[idx].encode("utf-8")[: max(0, col_byte)].decode("utf-8", errors="ignore")
+    return prefix.strip() == ""
+
+
+def _classify_java_symbol(fqn: str, known_java: set) -> Tuple[str, str, str]:
+    """Classify a java.*/javax.* symbol against exd_java._CLASSES and pure-stdlib adapters."""
+    if fqn in known_java:
+        short = fqn.rsplit(".", 1)[-1]
+        return f"exd_java.{short}", "mapped", "Backed by Desktop exd_java runtime shim."
+    adapter_target = _STDLIB_JAVA_ADAPTERS.get(fqn)
+    if adapter_target is not None:
+        return adapter_target, "adapted", "Backed by MoltenHook pure-stdlib Desktop adapter."
+    if any(fqn.startswith(prefix) for prefix in _UNSUPPORTED_JAVA_PREFIXES):
+        return (
+            "molten_hook.adapters.unsupported_call",
+            "unsupported",
+            "Desktop JVM/GUI/SQL/hardware Java package is not available on Desktop.",
+        )
+    return (
+        f"exd_java.{fqn.rsplit('.', 1)[-1]}",
+        "adapted",
+        "Not listed in exd_java._CLASSES; relies on lenient runtime shim (verify on Desktop).",
+    )
 
 
 def detect_android_plugin(source: str) -> bool:
@@ -455,6 +808,8 @@ def translate_source(
     lines = source.splitlines(keepends=True)
     offsets = _build_line_offsets(source)
     parents = _build_parent_map(tree)
+    guarded_imports = _guarded_import_ids(tree)
+    known_java = _get_known_java_classes()
     edits: List[Tuple[int, int, str]] = []
     needed_helpers: set = set()
     plugin_tag = plugin_id or os.path.splitext(os.path.basename(filename))[0] or "default"
@@ -495,6 +850,8 @@ def translate_source(
 
             if mod.startswith(_ANDROID_MODULE_PREFIXES) and not mod.startswith(("java.", "javax.")):
                 indent = " " * node.col_offset
+                is_guarded = id(node) in guarded_imports
+                guard_note = " [guarded by try/except]" if is_guarded else ""
                 groups: Dict[str, List[str]] = {}
                 unsupported_lines: List[str] = []
                 unchanged_names: List[str] = []
@@ -506,12 +863,12 @@ def translate_source(
                     if imported == "*":
                         mapping = reg.resolve(mod + ".")
                         if mapping is not None and mapping.status == "unsupported":
-                            record(node.lineno, f"{mod}.*", mapping.desktop_target, "import", "unsupported", mapping.note)
-                            warnings.append(f"Line {node.lineno}: unsupported wildcard import {mod}.*")
+                            record(node.lineno, f"{mod}.*", mapping.desktop_target, "import", "unsupported", (mapping.note + guard_note).strip())
+                            warnings.append(f"Line {node.lineno}: unsupported wildcard import {mod}.*{guard_note}")
                             unchanged_names.append("*")
                         else:
                             target = mapping.desktop_target if mapping else mod
-                            record(node.lineno, f"{mod}.*", target, "import", "adapted", "Wildcard import kept for runtime shim resolution.")
+                            record(node.lineno, f"{mod}.*", target, "import", "adapted", f"Wildcard import kept for runtime shim resolution.{guard_note}")
                             unchanged_names.append("*")
                         continue
 
@@ -520,8 +877,8 @@ def translate_source(
                     mapping = reg.resolve(fqn)
 
                     if mapping is not None and mapping.status == "unsupported":
-                        record(node.lineno, fqn, mapping.desktop_target, "import", "unsupported", mapping.note)
-                        warnings.append(f"Line {node.lineno}: {fqn} is unsupported on Desktop; bound safe placeholder.")
+                        record(node.lineno, fqn, mapping.desktop_target, "import", "unsupported", (mapping.note + guard_note).strip())
+                        warnings.append(f"Line {node.lineno}: {fqn} is unsupported on Desktop; bound safe placeholder.{guard_note}")
                         needed_helpers.add("unsupported_symbol")
                         unsupported_lines.append(f"{bound} = _mh_unsupported({fqn!r})")
                         changed_any = True
@@ -536,15 +893,15 @@ def translate_source(
                             groups.setdefault(dst_mod, []).append(item_expr)
                             changed_any = True
                         status = mapping.status if mapping is not None else "mapped"
-                        note = mapping.note if mapping is not None else ""
+                        note = ((mapping.note if mapping is not None else "") + guard_note).strip()
                         record(node.lineno, fqn, f"{dst_mod}.{dst_sym}", "import", status, note)
                     elif mapping is not None:
-                        record(node.lineno, fqn, mapping.desktop_target, "import", mapping.status, mapping.note)
+                        record(node.lineno, fqn, mapping.desktop_target, "import", mapping.status, (mapping.note + guard_note).strip())
                         unchanged_names.append(
                             f"{imported} as {alias.asname}" if alias.asname else imported
                         )
                     else:
-                        record(node.lineno, fqn, fqn, "import", "adapted", "Left for runtime compatibility shim.")
+                        record(node.lineno, fqn, fqn, "import", "adapted", f"Left for runtime compatibility shim.{guard_note}")
                         unchanged_names.append(
                             f"{imported} as {alias.asname}" if alias.asname else imported
                         )
@@ -558,22 +915,62 @@ def translate_source(
                     new_stmts.extend(unsupported_lines)
                     # Only rewrite when single-statement replacement stays syntactically valid.
                     parent = parents.get(id(node))
-                    can_multiline = isinstance(parent, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.If, ast.Try, ast.For, ast.While, ast.With))
+                    can_multiline = (
+                        isinstance(
+                            parent,
+                            (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.If, ast.Try, ast.For, ast.While, ast.With),
+                        )
+                        and _line_has_only_indent(lines, node.lineno, node.col_offset)
+                    )
                     if can_multiline:
                         replacement = f"\n{indent}".join(new_stmts)
                         add_edit(node, replacement)
                     else:
                         warnings.append(f"Line {node.lineno}: kept import {mod} unchanged due to compound context.")
 
-            elif mod in _ANDROID_SDK_MODULES or mod.startswith("ui."):
+            elif mod.startswith(("java.", "javax.")):
+                is_guarded = id(node) in guarded_imports
+                guard_note = " [guarded by try/except]" if is_guarded else ""
                 for alias in node.names:
+                    imported = alias.name
+                    if imported == "*":
+                        if any(f"{mod}.".startswith(p) for p in _UNSUPPORTED_JAVA_PREFIXES):
+                            record(node.lineno, f"{mod}.*", "molten_hook.adapters.unsupported_call", "import", "unsupported", f"Unsupported Java package wildcard.{guard_note}")
+                            warnings.append(f"Line {node.lineno}: unsupported wildcard import {mod}.*{guard_note}")
+                        else:
+                            record(node.lineno, f"{mod}.*", f"exd_java.{mod}.*", "import", "adapted", f"Wildcard java.* import kept for runtime exd_java shim resolution.{guard_note}")
+                        continue
+                    fqn = f"{mod}.{imported}"
+                    target, status, note = _classify_java_symbol(fqn, known_java)
+                    record(node.lineno, fqn, target, "import", status, (note + guard_note).strip())
+                    if status == "unsupported":
+                        warnings.append(f"Line {node.lineno}: {fqn} is unsupported on Desktop.{guard_note}")
+                    elif status == "adapted" and fqn not in _STDLIB_JAVA_ADAPTERS:
+                        warnings.append(f"Line {node.lineno}: {fqn} not in exd_java._CLASSES; verify runtime shim.{guard_note}")
+
+            elif mod == "java":
+                for alias in node.names:
+                    record(node.lineno, f"java.{alias.name}", f"exd_java.{alias.name}", "import", "mapped", "Chaquopy java helper backed by exd_java.")
+
+            elif mod in _ANDROID_SDK_MODULES or mod.startswith("ui."):
+                is_guarded = id(node) in guarded_imports
+                guard_note = " [guarded by try/except]" if is_guarded else ""
+                for alias in node.names:
+                    if alias.name == "*":
+                        mapping = reg.resolve(mod + ".")
+                        target = mapping.desktop_target if mapping else mod
+                        status = mapping.status if mapping else "adapted"
+                        record(node.lineno, f"{mod}.*", target, "import", status, f"Wildcard SDK import.{guard_note}")
+                        continue
                     fqn = f"{mod}.{alias.name}"
                     mapping = reg.resolve(fqn)
                     if mapping is not None:
-                        record(node.lineno, fqn, mapping.desktop_target, "import", mapping.status, mapping.note)
+                        record(node.lineno, fqn, mapping.desktop_target, "import", mapping.status, (mapping.note + guard_note).strip())
 
         elif isinstance(node, ast.Import):
             indent = " " * node.col_offset
+            is_guarded = id(node) in guarded_imports
+            guard_note = " [guarded by try/except]" if is_guarded else ""
             new_lines: List[str] = []
             changed_any = False
             for alias in node.names:
@@ -583,8 +980,8 @@ def translate_source(
                     mapping = reg.resolve(name)
                     direct = _DIRECT_DESKTOP_TARGETS.get(name)
                     if mapping is not None and mapping.status == "unsupported":
-                        record(node.lineno, name, mapping.desktop_target, "import", "unsupported", mapping.note)
-                        warnings.append(f"Line {node.lineno}: {name} is unsupported on Desktop.")
+                        record(node.lineno, name, mapping.desktop_target, "import", "unsupported", (mapping.note + guard_note).strip())
+                        warnings.append(f"Line {node.lineno}: {name} is unsupported on Desktop.{guard_note}")
                         if bound:
                             needed_helpers.add("unsupported_symbol")
                             new_lines.append(f"{bound} = _mh_unsupported({name!r})")
@@ -602,23 +999,41 @@ def translate_source(
                             f"{dst_mod}.{dst_sym}",
                             "import",
                             mapping.status if mapping else "mapped",
-                            mapping.note if mapping else "",
+                            ((mapping.note if mapping else "") + guard_note).strip(),
                         )
                     elif mapping is not None:
-                        record(node.lineno, name, mapping.desktop_target, "import", mapping.status, mapping.note)
+                        record(node.lineno, name, mapping.desktop_target, "import", mapping.status, (mapping.note + guard_note).strip())
                         new_lines.append(f"import {name} as {bound}" if bound else f"import {name}")
+                elif name.startswith(("java.", "javax.")):
+                    target, status, note = _classify_java_symbol(name, known_java)
+                    record(node.lineno, name, target, "import", status, (note + guard_note).strip())
+                    if status == "unsupported":
+                        warnings.append(f"Line {node.lineno}: {name} is unsupported on Desktop.{guard_note}")
+                    elif status == "adapted" and name not in _STDLIB_JAVA_ADAPTERS:
+                        warnings.append(f"Line {node.lineno}: {name} not in exd_java._CLASSES; verify runtime shim.{guard_note}")
+                    new_lines.append(f"import {name} as {bound}" if bound else f"import {name}")
                 elif name in _ANDROID_SDK_MODULES or name.startswith("ui."):
                     mapping = reg.resolve(name)
                     if mapping is not None:
-                        record(node.lineno, name, mapping.desktop_target, "import", mapping.status, mapping.note)
+                        record(node.lineno, name, mapping.desktop_target, "import", mapping.status, (mapping.note + guard_note).strip())
                     new_lines.append(f"import {name} as {bound}" if bound else f"import {name}")
 
-            if changed_any and len(new_lines) == len(node.names):
+            if changed_any and len(new_lines) == len(node.names) and _line_has_only_indent(lines, node.lineno, node.col_offset):
                 add_edit(node, f"\n{indent}".join(new_lines))
 
         elif isinstance(node, ast.Call):
             dotted = _attr_dotted_name(node.func)
             if not dotted:
+                continue
+
+            # Partial hook diagnostics (adapted approximations vs unsupported bytecode hooks).
+            short_fn = dotted.rsplit(".", 1)[-1]
+            partial_spec = _PARTIAL_HOOK_SPECS.get(short_fn)
+            if partial_spec is not None:
+                p_target, p_status, p_note = partial_spec
+                record(node.lineno, dotted, p_target, "hook", p_status, p_note)
+                if p_status == "unsupported":
+                    warnings.append(f"Line {node.lineno}: {dotted} is unsupported on Desktop ({p_note})")
                 continue
 
             # Track calls on known Android/SDK functions and hooks.
@@ -637,31 +1052,49 @@ def translate_source(
                     lookup_name = f"de.robv.android.xposed.{dotted}"
                 elif dotted.startswith("Toast."):
                     lookup_name = f"android.widget.{dotted}"
-                elif dotted.startswith("AndroidUtilities."):
-                    lookup_name = f"org.telegram.messenger.{dotted}"
+                elif dotted.startswith(("AndroidUtilities.", "LocaleController.", "FileLog.", "Browser.", "ConnectionsManager.", "MessagesController.", "SendMessagesHelper.", "UserConfig.", "NotificationCenter.")):
+                    if dotted.startswith("ConnectionsManager."):
+                        lookup_name = f"org.telegram.tgnet.{dotted}"
+                    else:
+                        lookup_name = f"org.telegram.messenger.{dotted}"
+                elif dotted.startswith("Theme."):
+                    lookup_name = f"org.telegram.ui.ActionBar.{dotted}"
+                elif dotted.startswith("Color."):
+                    lookup_name = f"android.graphics.{dotted}"
+                elif dotted.startswith(("Base64.", "TypedValue.")):
+                    lookup_name = f"android.util.{dotted}"
                 elif dotted.startswith("TLRPC."):
                     lookup_name = f"org.telegram.tgnet.{dotted}"
+                elif dotted.startswith("FilesController."):
+                    lookup_name = f"file_utils.{dotted}"
+                elif dotted.startswith("IntentsManager."):
+                    lookup_name = f"intents.{dotted}"
                 mapping = reg.resolve(lookup_name)
                 if mapping is not None:
                     record(node.lineno, dotted, mapping.desktop_target, mapping.kind, mapping.status, mapping.note)
 
-            # Inspect class string literal passed to find_class / findClass / findAndHookMethod / jclass.
-            short_fn = dotted.rsplit(".", 1)[-1]
-            if short_fn in ("find_class", "findClass", "findClassIfExists", "findAndHookMethod", "jclass"):
+            # Inspect class string literal passed to reflection/hook helpers.
+            if short_fn in _CLASS_ARG_FUNCTIONS:
                 if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                     class_name = node.args[0].value
-                    cls_mapping = reg.resolve(class_name)
-                    if cls_mapping is not None:
-                        record(
-                            node.args[0].lineno,
-                            class_name,
-                            cls_mapping.desktop_target,
-                            "class",
-                            cls_mapping.status,
-                            cls_mapping.note,
-                        )
-                        if cls_mapping.status == "unsupported":
+                    if class_name.startswith(("java.", "javax.")):
+                        j_target, j_status, j_note = _classify_java_symbol(class_name, known_java)
+                        record(node.args[0].lineno, class_name, j_target, "class", j_status, j_note)
+                        if j_status == "unsupported":
                             warnings.append(f"Line {node.args[0].lineno}: class {class_name} is unsupported on Desktop.")
+                    else:
+                        cls_mapping = reg.resolve(class_name)
+                        if cls_mapping is not None:
+                            record(
+                                node.args[0].lineno,
+                                class_name,
+                                cls_mapping.desktop_target,
+                                "class",
+                                cls_mapping.status,
+                                cls_mapping.note,
+                            )
+                            if cls_mapping.status == "unsupported":
+                                warnings.append(f"Line {node.args[0].lineno}: class {class_name} is unsupported on Desktop.")
 
             # Rewrite direct android.widget.Toast.makeText(...) references when safe.
             if dotted == "Toast.makeText" or dotted == "android.widget.Toast.makeText":

@@ -14,6 +14,7 @@ _METADATA_KEYS = (
     "__id__", "__name__", "__description__", "__author__", "__version__",
     "__icon__", "__app_version__", "__sdk_version__", "__min_version__",
     "__beta__", "__requirements__", "__permissions__", "__desktop__", "__ported_from__", "__desktop_os__",
+    "__homepage__", "__license__", "__category__",
 )
 
 PERMISSION_UI = "ui"
@@ -124,6 +125,24 @@ def _validate_permissions(declared: Any) -> list:
     return out
 
 
+def _normalize_categories(raw: Any) -> list:
+    items = []
+    if isinstance(raw, str):
+        items = raw.split(",")
+    elif isinstance(raw, (list, tuple)):
+        items = list(raw)
+    out = []
+    for entry in items:
+        if not isinstance(entry, str):
+            continue
+        item = entry.strip()
+        if item and item not in out:
+            out.append(item)
+        if len(out) >= 3:
+            break
+    return out
+
+
 def _read_metadata_uncached(path: str) -> Dict[str, Any]:
     constants = _extract_constants(path)
     plugin_id = _validate_plugin_id(constants.get("__id__"))
@@ -150,6 +169,11 @@ def _read_metadata_uncached(path: str) -> Dict[str, Any]:
             permissions = _validate_permissions(constants.get("__permissions__") or [])
         except PluginMetadataError:
             permissions = []
+    homepage_raw = constants.get("__homepage__")
+    homepage = homepage_raw.strip() if isinstance(homepage_raw, str) else ""
+    license_raw = constants.get("__license__")
+    license_text = license_raw.strip() if isinstance(license_raw, str) else ""
+    categories = _normalize_categories(constants.get("__category__"))
     return {
         "id": plugin_id,
         "name": name if name else plugin_id,
@@ -166,6 +190,10 @@ def _read_metadata_uncached(path: str) -> Dict[str, Any]:
         "desktop": bool(constants.get("__desktop__", False)),
         "ported_from": str(constants.get("__ported_from__") or ""),
         "desktop_os": str(constants.get("__desktop_os__") or ""),
+        "homepage": homepage,
+        "license": license_text,
+        "category": categories,
+        "categories": list(categories),
     }
 
 

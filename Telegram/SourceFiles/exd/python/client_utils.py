@@ -1,3 +1,5 @@
+import heapq
+import itertools
 import json
 import threading
 import time
@@ -111,10 +113,112 @@ def _resolve_scoped_account(account) -> int:
 
 # Dispatch queues
 
+class _DispatchQueue:
+    def __init__(self, name: str):
+        self.name = str(name or PLUGINS_QUEUE)
+        self._cond = threading.Condition()
+        self._heap = []
+        self._seq = itertools.count()
+        self._thread = None
+
+    def _ensure_worker(self):
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._thread = threading.Thread(
+            target=self._run,
+            name=f"exd-queue-{self.name}",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def _run(self):
+        from android_utils import safe_call
+        while True:
+            with self._cond:
+                while not self._heap:
+                    self._cond.wait()
+                run_at, seq, fn, account, owner, cancelled = self._heap[0]
+                now = time.monotonic()
+                if run_at > now:
+                    self._cond.wait(timeout=run_at - now)
+                    continue
+                heapq.heappop(self._heap)
+            if cancelled[0]:
+                continue
+            self._execute(safe_call, fn, account, owner)
+
+    @staticmethod
+    def _execute(safe_call, fn, account, owner):
+        def call():
+            if account is None:
+                safe_call(fn)
+            else:
+                with hook_scope(account):
+                    safe_call(fn)
+
+        if owner is not None:
+            try:
+                import extera_host
+                with extera_host.owner_scope(owner):
+                    call()
+                return
+            except Exception:
+                pass
+        call()
+
+    def postRunnable(self, runnable, delay: int = 0):
+        fn = runnable
+        if not callable(fn) and callable(getattr(fn, "run", None)):
+            fn = fn.run
+        delay_ms = max(0, int(delay or 0))
+        run_at = time.monotonic() + (delay_ms / 1000.0)
+        account = get_hook_account()
+        owner = None
+        try:
+            import extera_host
+            if getattr(extera_host, "_sbx_owner", None) is not None or extera_host.current_plugin_id():
+                owner = extera_host.owner_now()
+        except Exception:
+            owner = None
+        entry = [run_at, next(self._seq), fn, account, owner, [False]]
+        with self._cond:
+            heapq.heappush(self._heap, entry)
+            self._ensure_worker()
+            self._cond.notify()
+        return entry
+
+    def cancelRunnable(self, runnable):
+        with self._cond:
+            for item in self._heap:
+                if item[2] is runnable or getattr(runnable, "run", None) is item[2] or item is runnable:
+                    item[5][0] = True
+
+    def getName(self) -> str:
+        return self.name
+
+    def __getattr__(self, item):
+        if item.startswith("__"):
+            raise AttributeError(item)
+        return _compat.Stub(f"{self.name}.{item}")
+
+    def __repr__(self) -> str:
+        return f"DispatchQueue({self.name!r})"
+
+
+_queues_lock = threading.Lock()
+_queues = {}
+
+
 def get_queue_by_name(queue_name: str = None, **kwargs):
     if queue_name is None:
         queue_name = kwargs.get("name", PLUGINS_QUEUE)
-    return _compat.Stub(str(queue_name))
+    name = str(queue_name or PLUGINS_QUEUE)
+    with _queues_lock:
+        queue = _queues.get(name)
+        if queue is None:
+            queue = _DispatchQueue(name)
+            _queues[name] = queue
+        return queue
 
 
 def show_error_bulletin(message, fragment=None):
@@ -128,26 +232,12 @@ def show_info_bulletin(message, fragment=None):
 
 
 def run_on_queue(fn, queue_name: str = PLUGINS_QUEUE, delay: int = 0, delay_ms: int = None, **kwargs):
-    from android_utils import safe_call
-    queue = kwargs.get("queue", queue_name)
+    queue_name = kwargs.get("queue", queue_name)
     if delay_ms is not None:
         delay = delay_ms
-    account = get_hook_account()
-
-    def runner():
-        try:
-            if delay:
-                time.sleep(delay / 1000)
-        except Exception:
-            pass
-        if account is None:
-            safe_call(fn)
-        else:
-            with hook_scope(account):
-                safe_call(fn)
-
-    threading.Thread(target=runner, daemon=True).start()
-    return get_queue_by_name(queue)
+    queue = get_queue_by_name(queue_name)
+    queue.postRunnable(fn, delay=delay)
+    return queue
 
 
 def run_on_queue_named(fn, queue_name: str = PLUGINS_QUEUE, delay: int = 0):

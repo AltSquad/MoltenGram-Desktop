@@ -5,17 +5,22 @@
 #include "exd/exd_plugins.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_instance.h"
+#include "base/debug_log.h"
 #include "base/zlib_help.h"
 #include "base/unixtime.h"
 #include "settings.h"
 
+#include <QtCore/QByteArray>
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QSaveFile>
+#include <QtCore/QUrl>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
@@ -32,10 +37,18 @@ using Exd::Int;
 using Exd::String;
 using Exd::Config;
 
+// Remote updates are verified fail-closed against manifest.sha256 or
+// sha256sums.txt served from kModelBase; when offline or unverified, any
+// existing local model files are left untouched.
 const auto kModelBase = u"https://raw.githubusercontent.com/"
 	"abova8382993/PluginGuard-model/main/"_q;
 const auto kVectorsFile = u"norm_vectors_8bit.npz"_q;
 const auto kMetaFile = u"norm_metadata_8bit.json"_q;
+const auto kManifestFile = u"manifest.sha256"_q;
+const auto kManifestFallbackFile = u"sha256sums.txt"_q;
+constexpr auto kMaxManifestBytes = 64 * 1024;
+constexpr auto kMaxMetaBytes = 16 * 1024 * 1024;
+constexpr auto kMaxVectorsBytes = 64 * 1024 * 1024;
 constexpr auto kCheckInterval = 24 * 60 * 60;
 
 struct Provider {
@@ -658,6 +671,93 @@ void Arbitrate(
 	});
 }
 
+[[nodiscard]] QString Sha256Hex(const QByteArray &bytes) {
+	return QString::fromLatin1(
+		QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+}
+
+[[nodiscard]] bool ConstantTimeHexEqual(const QString &a, const QString &b) {
+	if (a.size() != 64 || b.size() != 64) {
+		return false;
+	}
+	const auto ba = a.toLower().toLatin1();
+	const auto bb = b.toLower().toLatin1();
+	if (ba.size() != 64 || bb.size() != 64) {
+		return false;
+	}
+	unsigned char diff = 0;
+	for (int i = 0; i < 64; ++i) {
+		diff |= static_cast<unsigned char>(ba.at(i) ^ bb.at(i));
+	}
+	return diff == 0;
+}
+
+[[nodiscard]] QByteArray ReadBounded(QNetworkReply *reply, qint64 maxBytes) {
+	const auto lenVar = reply->header(QNetworkRequest::ContentLengthHeader);
+	if (lenVar.isValid() && lenVar.toLongLong() > maxBytes) {
+		return QByteArray();
+	}
+	const auto bytes = reply->read(maxBytes + 1);
+	return (bytes.size() > maxBytes) ? QByteArray() : bytes;
+}
+
+[[nodiscard]] QHash<QString, QString> ParseSha256Manifest(const QByteArray &data) {
+	QHash<QString, QString> result;
+	if (data.isEmpty() || data.size() > kMaxManifestBytes) {
+		return result;
+	}
+	static const auto hexRe = QRegularExpression(u"^[0-9a-fA-F]{64}$"_q);
+	const auto doc = QJsonDocument::fromJson(data);
+	if (doc.isObject()) {
+		const auto obj = doc.object();
+		for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
+			if (!it.value().isString()) {
+				continue;
+			}
+			const auto digest = it.value().toString().trimmed().toLower();
+			if (hexRe.match(digest).hasMatch()) {
+				auto name = it.key().trimmed();
+				if (name.startsWith(u"./"_q)) {
+					name = name.mid(2);
+				}
+				result.insert(name, digest);
+			}
+		}
+		return result;
+	}
+	static const auto lineRe = QRegularExpression(
+		u"^([0-9a-fA-F]{64})\\s+\\*?([^\\s]+)$"_q);
+	const auto lines = QString::fromUtf8(data).split(QLatin1Char('\n'));
+	for (const auto &rawLine : lines) {
+		const auto line = rawLine.trimmed();
+		if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) {
+			continue;
+		}
+		const auto match = lineRe.match(line);
+		if (!match.hasMatch()) {
+			continue;
+		}
+		auto name = match.captured(2);
+		if (name.startsWith(u"./"_q)) {
+			name = name.mid(2);
+		}
+		result.insert(name, match.captured(1).toLower());
+	}
+	return result;
+}
+
+[[nodiscard]] bool WriteFileAtomic(const QString &path, const QByteArray &bytes) {
+	QSaveFile file(path);
+	if (!file.open(QIODevice::WriteOnly)) {
+		return false;
+	}
+	if (file.write(bytes) != bytes.size()) {
+		file.cancelWriting();
+		return false;
+	}
+	return file.commit();
+}
+
 void EnsureModel(Fn<void()> done) {
 	QDir().mkpath(ModelDir());
 	const auto exists = QFile::exists(ModelDir() + kVectorsFile)
@@ -672,6 +772,78 @@ void EnsureModel(Fn<void()> done) {
 		request.setTransferTimeout(100000);
 		return Network()->get(request);
 	};
+	const auto downloadVerified = [=](const QHash<QString, QString> &hashes, const QString &remote) {
+		const auto expectedMeta = hashes.value(kMetaFile);
+		const auto expectedVectors = hashes.value(kVectorsFile);
+		if (expectedMeta.size() != 64 || expectedVectors.size() != 64) {
+			LOG(("PluginGuard Warning: SHA-256 manifest missing entries for model files, keeping existing local model"));
+			done();
+			return;
+		}
+		const auto meta = get(kMetaFile);
+		QObject::connect(meta, &QNetworkReply::finished, [=] {
+			meta->deleteLater();
+			const auto metaBytes = ReadBounded(meta, kMaxMetaBytes);
+			if (meta->error() != QNetworkReply::NoError
+				|| metaBytes.isEmpty()
+				|| !QJsonDocument::fromJson(metaBytes).isObject()) {
+				LOG(("PluginGuard Warning: failed to download valid model metadata, keeping existing local model"));
+				done();
+				return;
+			}
+			const auto actualMeta = Sha256Hex(metaBytes);
+			if (!ConstantTimeHexEqual(actualMeta, expectedMeta)) {
+				LOG(("PluginGuard Warning: SHA-256 mismatch for %1, keeping existing local model")
+					.arg(kMetaFile));
+				done();
+				return;
+			}
+			const auto vectors = get(kVectorsFile);
+			QObject::connect(vectors, &QNetworkReply::finished, [=] {
+				vectors->deleteLater();
+				const auto bytes = ReadBounded(vectors, kMaxVectorsBytes - 1);
+				if (vectors->error() != QNetworkReply::NoError
+					|| bytes.isEmpty()
+					|| !bytes.startsWith("PK")) {
+					LOG(("PluginGuard Warning: failed to download valid model vectors, keeping existing local model"));
+					done();
+					return;
+				}
+				const auto actualVectors = Sha256Hex(bytes);
+				if (!ConstantTimeHexEqual(actualVectors, expectedVectors)) {
+					LOG(("PluginGuard Warning: SHA-256 mismatch for %1, keeping existing local model")
+						.arg(kVectorsFile));
+					done();
+					return;
+				}
+				const auto metaPath = ModelDir() + kMetaFile;
+				const auto vecPath = ModelDir() + kVectorsFile;
+				QByteArray prevVec;
+				if (QFile prevFile(vecPath); prevFile.open(QIODevice::ReadOnly)
+					&& prevFile.size() < kMaxVectorsBytes) {
+					prevVec = prevFile.readAll();
+				}
+				const auto vecOk = WriteFileAtomic(vecPath, bytes);
+				const auto metaOk = vecOk && WriteFileAtomic(metaPath, metaBytes);
+				if (vecOk && metaOk) {
+					Config::Instance().setString(
+						u"guard_model_version"_q,
+						remote);
+					ResetModel();
+				} else {
+					if (vecOk && !metaOk) {
+						if (!prevVec.isEmpty()) {
+							WriteFileAtomic(vecPath, prevVec);
+						} else {
+							QFile::remove(vecPath);
+						}
+					}
+					LOG(("PluginGuard Warning: failed to write verified model files atomically"));
+				}
+				done();
+			});
+		});
+	};
 	const auto version = get(u"version.txt"_q);
 	QObject::connect(version, &QNetworkReply::finished, [=] {
 		version->deleteLater();
@@ -685,35 +857,32 @@ void EnsureModel(Fn<void()> done) {
 			done();
 			return;
 		}
-		const auto meta = get(kMetaFile);
-		QObject::connect(meta, &QNetworkReply::finished, [=] {
-			meta->deleteLater();
-			const auto metaBytes = meta->readAll();
-			if (meta->error() != QNetworkReply::NoError
-				|| !QJsonDocument::fromJson(metaBytes).isObject()) {
-				done();
-				return;
-			}
-			const auto vectors = get(kVectorsFile);
-			QObject::connect(vectors, &QNetworkReply::finished, [=] {
-				vectors->deleteLater();
-				const auto bytes = vectors->readAll();
-				if (vectors->error() == QNetworkReply::NoError
-					&& bytes.startsWith("PK")
-					&& bytes.size() < 64 * 1024 * 1024) {
-					auto file = QFile(ModelDir() + kVectorsFile);
-					auto metaFile = QFile(ModelDir() + kMetaFile);
-					if (file.open(QIODevice::WriteOnly)
-						&& metaFile.open(QIODevice::WriteOnly)) {
-						file.write(bytes);
-						metaFile.write(metaBytes);
-						Config::Instance().setString(
-							u"guard_model_version"_q,
-							remote);
-						ResetModel();
-					}
+		const auto manifest = get(kManifestFile);
+		QObject::connect(manifest, &QNetworkReply::finished, [=] {
+			manifest->deleteLater();
+			if (manifest->error() == QNetworkReply::NoError) {
+				const auto parsed = ParseSha256Manifest(ReadBounded(manifest, kMaxManifestBytes));
+				if (parsed.contains(kMetaFile) && parsed.contains(kVectorsFile)) {
+					downloadVerified(parsed, remote);
+					return;
 				}
-				done();
+			}
+			const auto fallback = get(kManifestFallbackFile);
+			QObject::connect(fallback, &QNetworkReply::finished, [=] {
+				fallback->deleteLater();
+				if (fallback->error() != QNetworkReply::NoError) {
+					LOG(("PluginGuard Warning: missing SHA-256 manifest (%1 / %2), keeping existing local model")
+						.arg(kManifestFile, kManifestFallbackFile));
+					done();
+					return;
+				}
+				const auto parsed = ParseSha256Manifest(ReadBounded(fallback, kMaxManifestBytes));
+				if (!parsed.contains(kMetaFile) || !parsed.contains(kVectorsFile)) {
+					LOG(("PluginGuard Warning: invalid SHA-256 manifest, keeping existing local model"));
+					done();
+					return;
+				}
+				downloadVerified(parsed, remote);
 			});
 		});
 	});

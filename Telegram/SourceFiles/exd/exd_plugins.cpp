@@ -3,6 +3,8 @@
 #include "exd/exd_menu.h"
 #include "exd/exd_plugins_ui.h"
 
+#include <algorithm>
+
 #pragma push_macro("slots")
 #undef slots
 #include <Python.h>
@@ -45,6 +47,8 @@
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_entity.h"
+#include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
@@ -54,6 +58,7 @@
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+#include "styles/style_chat.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
 
@@ -82,14 +87,19 @@
 #include <chrono>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <string_view>
 #include <thread>
+#include <QtCore/QCoreApplication>
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QFile>
+#include <QtCore/QFileSystemWatcher>
 #include <QtCore/QStandardPaths>
+#include <QtCore/QThread>
 #include <QtCore/QUrl>
 #include <QtCore/QUrlQuery>
 
@@ -162,6 +172,11 @@ struct State {
 	std::deque<QJsonObject> recent;
 	std::deque<QJsonObject> pendingEvents;
 	bool flushScheduled = false;
+	std::unique_ptr<QFileSystemWatcher> hotReloadWatcher;
+	std::unique_ptr<QTimer> hotReloadTimer;
+	QStringList hotReloadPending;
+	std::map<QString, std::pair<qint64, qint64>> hotReloadFileState;
+	bool hotReloadEnabled = false;
 	rpl::lifetime lifetime;
 };
 
@@ -181,6 +196,8 @@ State &Instance() {
 
 bool BypassFlag = false;
 std::atomic<int64> CurrentDialog = 0;
+std::atomic<int> CurrentAccount = 0;
+thread_local bool RequestHookInFlight = false;
 
 class Gil final {
 public:
@@ -335,6 +352,11 @@ void StartWatchdog() {
 	return data ? QString::fromUtf8(data, int(size)) : QString();
 }
 
+[[nodiscard]] bool IsMainThread() {
+	const auto app = QCoreApplication::instance();
+	return !app || (QThread::currentThread() == app->thread());
+}
+
 [[nodiscard]] Window::SessionController *ActiveController() {
 	if (const auto window = Core::App().activePrimaryWindow()) {
 		return window->sessionController();
@@ -342,10 +364,96 @@ void StartWatchdog() {
 	return nullptr;
 }
 
+[[nodiscard]] int AccountIndexFor(const Main::Account *target) {
+	if (!target) {
+		return 0;
+	}
+	const auto &domain = Core::App().domain();
+	if (!domain.started()) {
+		return 0;
+	}
+	for (const auto &[index, account] : domain.accounts()) {
+		if (account.get() == target) {
+			return index;
+		}
+	}
+	return 0;
+}
+
+[[nodiscard]] int ActiveAccountIndex() {
+	if (const auto controller = ActiveController()) {
+		return AccountIndexFor(&controller->session().account());
+	}
+	const auto &domain = Core::App().domain();
+	if (!domain.started() || domain.accounts().empty()) {
+		return 0;
+	}
+	return AccountIndexFor(&Core::App().activeAccount());
+}
+
 void ShowToast(const QString &text) {
 	if (const auto controller = ActiveController()) {
 		controller->showToast(text);
 	}
+}
+
+void ShowToastEx(
+		const QString &text,
+		const QString &subtitle,
+		const QString &buttonText,
+		int durationMs,
+		const QString &icon,
+		const QString &callbackId) {
+	const auto controller = ActiveController();
+	if (!controller) {
+		return;
+	}
+	if (subtitle.isEmpty()
+		&& buttonText.isEmpty()
+		&& durationMs <= 0
+		&& icon.isEmpty()
+		&& callbackId.isEmpty()) {
+		controller->showToast(text);
+		return;
+	}
+	auto config = Ui::Toast::Config();
+	auto body = TextWithEntities();
+	if (!subtitle.isEmpty()) {
+		config.title = text;
+		body = TextWithEntities{ subtitle };
+	} else {
+		body = TextWithEntities{ text };
+	}
+	if (!buttonText.isEmpty()) {
+		if (!body.text.isEmpty()) {
+			body.append(u"  "_q);
+		}
+		body.append(Ui::Text::Link(buttonText, u"internal:exd_toast"_q));
+	}
+	config.text = std::move(body);
+	if (!callbackId.isEmpty()) {
+		const auto fired = std::make_shared<bool>(false);
+		config.filter = [=](const ClickHandlerPtr &, Qt::MouseButton) {
+			if (*fired) {
+				return true;
+			}
+			*fired = true;
+			Call(u"toast_click"_q, QJsonObject{
+				{ u"id"_q, callbackId },
+			});
+			return true;
+		};
+	}
+	if (icon == u"success"_q
+		|| icon == u"check"_q
+		|| icon == u"copy"_q
+		|| icon == u"saved"_q) {
+		config.icon = &st::toastCheckIcon;
+	}
+	if (durationMs > 0) {
+		config.duration = crl::time(std::clamp(durationMs, 500, 15000));
+	}
+	controller->showToast(std::move(config));
 }
 
 [[nodiscard]] PeerData *ResolveDialog(
@@ -739,6 +847,41 @@ PyObject *NativeToast(PyObject *self, PyObject *args) {
 	}
 	const auto value = QString::fromUtf8(text);
 	crl::on_main([=] { ShowToast(value); });
+	return Py_BuildValue("");
+}
+
+PyObject *NativeToastEx(PyObject *self, PyObject *args) {
+	const char *text = nullptr;
+	const char *subtitle = "";
+	const char *buttonText = "";
+	int durationMs = 0;
+	const char *icon = "";
+	const char *callbackId = "";
+	if (!PyArg_ParseTuple(
+			args,
+			"s|ssiss",
+			&text,
+			&subtitle,
+			&buttonText,
+			&durationMs,
+			&icon,
+			&callbackId)) {
+		return nullptr;
+	}
+	const auto textValue = text ? QString::fromUtf8(text) : QString();
+	const auto subtitleValue = subtitle ? QString::fromUtf8(subtitle) : QString();
+	const auto buttonValue = buttonText ? QString::fromUtf8(buttonText) : QString();
+	const auto iconValue = icon ? QString::fromUtf8(icon) : QString();
+	const auto callbackValue = callbackId ? QString::fromUtf8(callbackId) : QString();
+	crl::on_main([=] {
+		ShowToastEx(
+			textValue,
+			subtitleValue,
+			buttonValue,
+			durationMs,
+			iconValue,
+			callbackValue);
+	});
 	return Py_BuildValue("");
 }
 
@@ -2267,7 +2410,12 @@ PyObject *NativeSelfId(PyObject *self, PyObject *args) {
 }
 
 PyObject *NativeGetSelectedAccount(PyObject *self, PyObject *args) {
-	return PyLong_FromLongLong(0);
+	if (IsMainThread()) {
+		const auto index = ActiveAccountIndex();
+		CurrentAccount = index;
+		return PyLong_FromLongLong(index);
+	}
+	return PyLong_FromLongLong(CurrentAccount.load());
 }
 
 PyObject *NativePeerInfo(PyObject *self, PyObject *args) {
@@ -2614,10 +2762,23 @@ PyObject *NativeSendRequest(PyObject *self, PyObject *args) {
 		return PyLong_FromLongLong(0);
 	}
 	const auto session = &controller->session();
+	const auto account = AccountIndexFor(&session->account());
+	auto effectiveParams = params;
+	if (!BypassFlag) {
+		const auto pre = OnPreRequest(account, name, params);
+		if (pre.strategy == RequestStrategy::Cancel) {
+			finish({}, u"CANCELLED_BY_HOOK"_q);
+			return PyLong_FromLongLong(0);
+		} else if ((pre.strategy == RequestStrategy::Modify
+				|| pre.strategy == RequestStrategy::ModifyFinal)
+			&& pre.payload.isObject()) {
+			effectiveParams = pre.payload.toObject();
+		}
+	}
 	if (name == u"messages_setTyping"_q || name == u"setTyping"_q) {
 		const auto peer = ResolveDialog(
 			session,
-			int64(params.value(u"peer"_q).toDouble()));
+			int64(effectiveParams.value(u"peer"_q).toDouble()));
 		if (!peer) {
 			finish({}, u"peer not found"_q);
 			return PyLong_FromLongLong(0);
@@ -2628,20 +2789,68 @@ PyObject *NativeSendRequest(PyObject *self, PyObject *args) {
 			MTP_int(0),
 			MTP_sendMessageTypingAction()
 		)).done([=](const MTPBool &result) {
-			finish({}, QString());
+			const auto post = BypassFlag
+				? RequestHookResult{}
+				: OnPostRequest(account, name, QJsonObject(), QString());
+			if (post.strategy == RequestStrategy::Cancel) {
+				return;
+			}
+			const auto modified = (post.strategy == RequestStrategy::Modify
+				|| post.strategy == RequestStrategy::ModifyFinal);
+			finish(
+				(modified && post.response.isObject())
+					? post.response.toObject()
+					: QJsonObject(),
+				modified ? post.error : QString());
 		}).fail([=](const MTP::Error &error) {
-			finish({}, error.type());
+			const auto post = BypassFlag
+				? RequestHookResult{}
+				: OnPostRequest(account, name, QJsonValue(), error.type());
+			if (post.strategy == RequestStrategy::Cancel) {
+				return;
+			}
+			const auto modified = (post.strategy == RequestStrategy::Modify
+				|| post.strategy == RequestStrategy::ModifyFinal);
+			finish(
+				(modified && post.response.isObject())
+					? post.response.toObject()
+					: QJsonObject(),
+				modified ? post.error : error.type());
 		}).send();
 		return PyLong_FromLongLong(RememberPluginRequest(id));
 	}
 	if (name == u"account_updateStatus"_q || name == u"updateStatus"_q) {
-		const auto offline = params.value(u"offline"_q).toBool();
+		const auto offline = effectiveParams.value(u"offline"_q).toBool();
 		const auto id = session->api().request(MTPaccount_UpdateStatus(
 			MTP_bool(offline)
 		)).done([=](const MTPBool &result) {
-			finish({}, QString());
+			const auto post = BypassFlag
+				? RequestHookResult{}
+				: OnPostRequest(account, name, QJsonObject(), QString());
+			if (post.strategy == RequestStrategy::Cancel) {
+				return;
+			}
+			const auto modified = (post.strategy == RequestStrategy::Modify
+				|| post.strategy == RequestStrategy::ModifyFinal);
+			finish(
+				(modified && post.response.isObject())
+					? post.response.toObject()
+					: QJsonObject(),
+				modified ? post.error : QString());
 		}).fail([=](const MTP::Error &error) {
-			finish({}, error.type());
+			const auto post = BypassFlag
+				? RequestHookResult{}
+				: OnPostRequest(account, name, QJsonValue(), error.type());
+			if (post.strategy == RequestStrategy::Cancel) {
+				return;
+			}
+			const auto modified = (post.strategy == RequestStrategy::Modify
+				|| post.strategy == RequestStrategy::ModifyFinal);
+			finish(
+				(modified && post.response.isObject())
+					? post.response.toObject()
+					: QJsonObject(),
+				modified ? post.error : error.type());
 		}).send();
 		return PyLong_FromLongLong(RememberPluginRequest(id));
 	}
@@ -2742,6 +2951,7 @@ PyObject *NativeThemeColor(PyObject *self, PyObject *args) {
 PyMethodDef NativeMethods[] = {
 	{ "log", NativeLog, METH_VARARGS, nullptr },
 	{ "toast", NativeToast, METH_VARARGS, nullptr },
+	{ "toast_ex", NativeToastEx, METH_VARARGS, nullptr },
 	{ "open_url", NativeOpenUrl, METH_VARARGS, nullptr },
 	{ "copy", NativeCopy, METH_VARARGS, nullptr },
 	{ "pick_file", NativePickFile, METH_VARARGS, nullptr },
@@ -3088,6 +3298,11 @@ void Start() {
 		return;
 	}
 	QDir().mkpath(DataPath() + u"plugins"_q);
+	CurrentAccount = ActiveAccountIndex();
+	Core::App().domain().activeChanges(
+	) | rpl::on_next([](not_null<Main::Account*> account) {
+		CurrentAccount = AccountIndexFor(account.get());
+	}, state.lifetime);
 	style::PaletteChanged() | rpl::on_next([] {
 		[[maybe_unused]] const auto ignored = InterceptClientEvent(
 			u"theme_changed"_q,
@@ -3151,6 +3366,12 @@ void Start() {
 		Call(u"unknown_sources"_q, QJsonObject{ { u"enabled"_q, enabled } });
 		Instance().listChanges.fire({});
 	}, state.lifetime);
+	SetHotReloadEnabled(Exd::Bool(u"plugins_developer_mode"_q));
+	Exd::Config::Instance().boolChanges(
+		u"plugins_developer_mode"_q
+	) | rpl::on_next([](bool enabled) {
+		SetHotReloadEnabled(enabled);
+	}, state.lifetime);
 	StartWatchdog();
 	base::call_delayed(15000, [] {
 		VerifyInstalledPlugins();
@@ -3163,6 +3384,7 @@ void Shutdown() {
 	if (!state.started) {
 		return;
 	}
+	SetHotReloadEnabled(false);
 	Call(u"event"_q, QJsonObject{
 		{ u"type"_q, u"app"_q },
 		{ u"name"_q, u"app_stop"_q },
@@ -3304,9 +3526,12 @@ SendResult OnSendMessage(
 	if (!Instance().started || BypassFlag) {
 		return {};
 	}
+	const auto account = AccountIndexFor(&history->session().account());
+	CurrentAccount = account;
 	const auto dialog = DialogId(history->peer);
 	CurrentDialog = dialog;
 	const auto result = Call(u"send_hook"_q, QJsonObject{
+		{ u"account"_q, account },
 		{ u"peer"_q, double(dialog) },
 		{ u"text"_q, text },
 		{ u"reply_to"_q, double(replyTo.bare) },
@@ -3566,10 +3791,11 @@ void NotifyMessageRemoved(not_null<HistoryItem*> item) {
 	if (!state.started || state.eventInFlight || !HasUiHook(u"messages_deleted"_q)) {
 		return;
 	}
+	const auto account = AccountIndexFor(&item->history()->session().account());
 	QueueEvent(QJsonObject{
 		{ u"type"_q, u"update"_q },
 		{ u"name"_q, u"updateDeleteMessages"_q },
-		{ u"account"_q, 0 },
+		{ u"account"_q, account },
 		{ u"update"_q, QJsonObject{
 			{ u"id"_q, double(item->id.bare) },
 			{ u"dialog_id"_q, double(DialogId(item->history()->peer)) },
@@ -3583,6 +3809,7 @@ void NotifyNewMessage(not_null<HistoryItem*> item) {
 	if (!state.started || state.eventInFlight) {
 		return;
 	}
+	const auto account = AccountIndexFor(&item->history()->session().account());
 	const auto json = MessageToJson(item);
 	state.recent.push_back(json);
 	while (state.recent.size() > 500) {
@@ -3591,9 +3818,254 @@ void NotifyNewMessage(not_null<HistoryItem*> item) {
 	QueueEvent(QJsonObject{
 		{ u"type"_q, u"update"_q },
 		{ u"name"_q, u"updateNewMessage"_q },
-		{ u"account"_q, 0 },
+		{ u"account"_q, account },
 		{ u"update"_q, json },
 	});
+}
+
+void NotifyUpdate(
+		int account,
+		const QString &name,
+		const QJsonObject &update) {
+	if (!IsMainThread()) {
+		crl::on_main([=] {
+			NotifyUpdate(account, name, update);
+		});
+		return;
+	}
+	auto &state = Instance();
+	if (!state.started || state.eventInFlight || name.isEmpty()) {
+		return;
+	}
+	QueueEvent(QJsonObject{
+		{ u"type"_q, u"update"_q },
+		{ u"name"_q, name },
+		{ u"account"_q, account },
+		{ u"update"_q, update },
+	});
+}
+
+void NotifyUpdates(
+		int account,
+		const QString &name,
+		const QJsonObject &updates) {
+	if (!IsMainThread()) {
+		crl::on_main([=] {
+			NotifyUpdates(account, name, updates);
+		});
+		return;
+	}
+	auto &state = Instance();
+	if (!state.started || state.eventInFlight || name.isEmpty()) {
+		return;
+	}
+	QueueEvent(QJsonObject{
+		{ u"type"_q, u"updates"_q },
+		{ u"name"_q, name },
+		{ u"account"_q, account },
+		{ u"updates"_q, updates },
+	});
+}
+
+RequestHookResult OnPreRequest(
+		int account,
+		const QString &name,
+		const QJsonObject &payload) {
+	if (!Instance().started || RequestHookInFlight || name.isEmpty()) {
+		return {};
+	}
+	struct Guard {
+		Guard() { RequestHookInFlight = true; }
+		~Guard() { RequestHookInFlight = false; }
+	} guard;
+	const auto result = Call(u"request_hook"_q, QJsonObject{
+		{ u"stage"_q, u"pre"_q },
+		{ u"account"_q, account },
+		{ u"name"_q, name },
+		{ u"payload"_q, payload },
+	}).toObject();
+	const auto strategy = result.value(u"strategy"_q).toString();
+	if (strategy == u"cancel"_q) {
+		return { RequestStrategy::Cancel };
+	} else if (strategy == u"modify_final"_q) {
+		return {
+			RequestStrategy::ModifyFinal,
+			result.value(u"request"_q),
+		};
+	} else if (strategy == u"modify"_q) {
+		return {
+			RequestStrategy::Modify,
+			result.value(u"request"_q),
+		};
+	}
+	return {};
+}
+
+RequestHookResult OnPostRequest(
+		int account,
+		const QString &name,
+		const QJsonValue &response,
+		const QString &error) {
+	if (!Instance().started || RequestHookInFlight || name.isEmpty()) {
+		return {};
+	}
+	struct Guard {
+		Guard() { RequestHookInFlight = true; }
+		~Guard() { RequestHookInFlight = false; }
+	} guard;
+	const auto result = Call(u"request_hook"_q, QJsonObject{
+		{ u"stage"_q, u"post"_q },
+		{ u"account"_q, account },
+		{ u"name"_q, name },
+		{ u"response"_q, response },
+		{ u"error"_q, error.isEmpty() ? QJsonValue() : QJsonValue(error) },
+	}).toObject();
+	const auto strategy = result.value(u"strategy"_q).toString();
+	if (strategy == u"cancel"_q) {
+		return { RequestStrategy::Cancel };
+	} else if (strategy == u"modify_final"_q) {
+		return {
+			RequestStrategy::ModifyFinal,
+			QJsonValue(),
+			result.value(u"response"_q),
+			result.value(u"error"_q).toString(error),
+		};
+	} else if (strategy == u"modify"_q) {
+		return {
+			RequestStrategy::Modify,
+			QJsonValue(),
+			result.value(u"response"_q),
+			result.value(u"error"_q).toString(error),
+		};
+	}
+	return {};
+}
+
+namespace {
+
+void ScheduleHotReloadPath(const QString &path) {
+	auto &state = Instance();
+	if (!state.hotReloadEnabled || !state.hotReloadTimer || !IsPluginFile(path)) {
+		return;
+	}
+	if (!state.hotReloadPending.contains(path)) {
+		state.hotReloadPending.push_back(path);
+	}
+	state.hotReloadTimer->start();
+}
+
+void RefreshHotReloadWatches(bool scheduleChanged) {
+	auto &state = Instance();
+	if (!state.hotReloadWatcher) {
+		return;
+	}
+	const auto pluginsDir = DataPath() + u"plugins"_q;
+	if (!QDir(pluginsDir).exists()) {
+		return;
+	}
+	if (!state.hotReloadWatcher->directories().contains(pluginsDir)) {
+		state.hotReloadWatcher->addPath(pluginsDir);
+	}
+	const auto tracked = state.hotReloadWatcher->files();
+	const auto entries = QDir(pluginsDir).entryInfoList(
+		QDir::Files | QDir::Readable);
+	auto nextState = std::map<QString, std::pair<qint64, qint64>>();
+	for (const auto &entry : entries) {
+		const auto path = entry.absoluteFilePath();
+		if (!IsPluginFile(path)) {
+			continue;
+		}
+		if (!tracked.contains(path)) {
+			state.hotReloadWatcher->addPath(path);
+		}
+		const auto signature = std::pair<qint64, qint64>(
+			entry.lastModified().toMSecsSinceEpoch(),
+			entry.size());
+		nextState.emplace(path, signature);
+		if (scheduleChanged) {
+			const auto it = state.hotReloadFileState.find(path);
+			if (it == state.hotReloadFileState.end()
+				|| it->second != signature) {
+				ScheduleHotReloadPath(path);
+			}
+		}
+	}
+	state.hotReloadFileState = std::move(nextState);
+}
+
+} // namespace
+
+void SetHotReloadEnabled(bool enabled) {
+	if (!IsMainThread()) {
+		crl::on_main([=] { SetHotReloadEnabled(enabled); });
+		return;
+	}
+	auto &state = Instance();
+	if (!enabled) {
+		state.hotReloadEnabled = false;
+		state.hotReloadWatcher.reset();
+		state.hotReloadTimer.reset();
+		state.hotReloadPending.clear();
+		state.hotReloadFileState.clear();
+		return;
+	}
+	if (state.hotReloadEnabled) {
+		RefreshHotReloadWatches(false);
+		return;
+	}
+	state.hotReloadEnabled = true;
+	state.hotReloadPending.clear();
+	state.hotReloadFileState.clear();
+	state.hotReloadTimer = std::make_unique<QTimer>();
+	state.hotReloadTimer->setSingleShot(true);
+	state.hotReloadTimer->setInterval(300);
+	state.hotReloadWatcher = std::make_unique<QFileSystemWatcher>();
+	QObject::connect(
+		state.hotReloadTimer.get(),
+		&QTimer::timeout,
+		state.hotReloadTimer.get(),
+		[] {
+			auto &state = Instance();
+			if (!state.started || !state.hotReloadEnabled) {
+				state.hotReloadPending.clear();
+				return;
+			}
+			const auto pending = std::exchange(state.hotReloadPending, {});
+			RefreshHotReloadWatches(false);
+			auto reloaded = false;
+			for (const auto &path : pending) {
+				if (QFileInfo::exists(path)) {
+					const auto res = Call(u"reload_path"_q, QJsonObject{
+						{ u"path"_q, path },
+					});
+					if (!res.isNull() && (!res.isBool() || res.toBool())) {
+						reloaded = true;
+					}
+				}
+			}
+			if (reloaded) {
+				state.listChanges.fire({});
+			}
+		});
+	QObject::connect(
+		state.hotReloadWatcher.get(),
+		&QFileSystemWatcher::fileChanged,
+		state.hotReloadTimer.get(),
+		[](const QString &path) {
+			ScheduleHotReloadPath(path);
+		});
+	QObject::connect(
+		state.hotReloadWatcher.get(),
+		&QFileSystemWatcher::directoryChanged,
+		state.hotReloadTimer.get(),
+		[](const QString &) {
+			RefreshHotReloadWatches(true);
+		});
+	RefreshHotReloadWatches(false);
+}
+
+bool HotReloadEnabled() {
+	return Instance().hotReloadEnabled;
 }
 
 void NotifyScreen(const QString &screen, int64 dialogId) {

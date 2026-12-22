@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_config.h"
 #include "exd/exd_md3.h"
 #include "lang/lang_keys.h"
+#include "settings.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
@@ -24,13 +25,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
 
+#include <QtCore/QByteArray>
+#include <QtCore/QCryptographicHash>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
+#include <QtCore/QDirIterator>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QHash>
+#include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QSaveFile>
 #include <QtCore/QStandardPaths>
 #include <QtWidgets/QFileDialog>
 
@@ -49,6 +55,11 @@ constexpr int kIvLen = 12;
 constexpr int kTagLen = 16;
 constexpr int kKeyLen = 32;
 constexpr int kPbkdf2Iters = 100000;
+constexpr qint64 kMaxEntryBytes = 32LL * 1024 * 1024;
+constexpr qint64 kMaxTotalRestoreBytes = 128LL * 1024 * 1024;
+constexpr int kMaxPluginFiles = 512;
+
+bool sIncludePluginsInExport = false;
 
 [[nodiscard]] bool IsRuLocale() {
 	return Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q);
@@ -56,6 +67,124 @@ constexpr int kPbkdf2Iters = 100000;
 
 [[nodiscard]] QString AppDataDir() {
 	return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+}
+
+[[nodiscard]] QString PluginsBaseDir() {
+#ifdef Q_OS_WIN
+	return cWorkingDir() + u"tdata/plugins/"_q;
+#else
+	if (cWorkingDir().isEmpty()) {
+		return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + u"/plugins/"_q;
+	}
+	return cWorkingDir() + u"tdata/plugins/"_q;
+#endif
+}
+
+[[nodiscard]] QString Sha256Hex(const QByteArray &data) {
+	return QString::fromLatin1(
+		QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+}
+
+[[nodiscard]] bool IsSafeSingleName(const QString &name) {
+	if (name.isEmpty() || name.size() > 180) {
+		return false;
+	}
+	if (name == u"."_q || name == u".."_q || name.startsWith(QLatin1Char('.'))) {
+		return false;
+	}
+	if (name.contains(u".."_q)) {
+		return false;
+	}
+	for (const QChar ch : name) {
+		if (ch == QLatin1Char('/')
+			|| ch == QLatin1Char('\\')
+			|| ch == QLatin1Char(':')
+			|| ch.unicode() < 0x20
+			|| ch.unicode() == 0x7F) {
+			return false;
+		}
+	}
+	return true;
+}
+
+[[nodiscard]] bool IsAllowedPluginFileName(const QString &name) {
+	if (!IsSafeSingleName(name)) {
+		return false;
+	}
+	const auto lower = name.toLower();
+	return lower.endsWith(u".py"_q)
+		|| lower.endsWith(u".plugin"_q)
+		|| lower.endsWith(u".elyx"_q)
+		|| lower.endsWith(u".eaf"_q);
+}
+
+[[nodiscard]] bool IsAllowedPluginDataKey(const QString &key) {
+	const auto slash = key.indexOf(QLatin1Char('/'));
+	if (slash < 0) {
+		if (!IsSafeSingleName(key)) {
+			return false;
+		}
+		const auto lower = key.toLower();
+		return lower.endsWith(u".json"_q) && lower != u"_trusted.json"_q;
+	}
+	if (slash == 0 || key.indexOf(QLatin1Char('/'), slash + 1) >= 0) {
+		return false;
+	}
+	const auto pluginId = key.left(slash);
+	const auto fileName = key.mid(slash + 1);
+	if (!IsSafeSingleName(pluginId) || !IsSafeSingleName(fileName)) {
+		return false;
+	}
+	const auto lower = fileName.toLower();
+	return lower.endsWith(u".json"_q) && lower != u"_trusted.json"_q;
+}
+
+[[nodiscard]] bool IsSafeDestinationPath(const QString &rootDir, const QString &destPath) {
+	const auto rootInfo = QFileInfo(rootDir);
+	const auto canonicalRoot = rootInfo.canonicalFilePath();
+	if (canonicalRoot.isEmpty()) {
+		return false;
+	}
+	const auto cleanDest = QDir::cleanPath(destPath);
+	const auto prefix = canonicalRoot + QLatin1Char('/');
+	const auto destInfo = QFileInfo(cleanDest);
+	if (destInfo.isSymLink()) {
+		return false;
+	}
+	const auto parentInfo = QFileInfo(destInfo.absolutePath());
+	if (parentInfo.exists() && parentInfo.isSymLink()) {
+		return false;
+	}
+	const auto canonicalParent = parentInfo.canonicalFilePath();
+	if (!canonicalParent.isEmpty()) {
+		const auto resolved = canonicalParent + QLatin1Char('/') + destInfo.fileName();
+		return resolved.startsWith(prefix);
+	}
+	return cleanDest.startsWith(prefix);
+}
+
+[[nodiscard]] bool WriteFileAtomic(const QString &path, const QByteArray &data) {
+	QSaveFile out(path);
+	if (!out.open(QIODevice::WriteOnly)) {
+		return false;
+	}
+	if (out.write(data) != data.size()) {
+		out.cancelWriting();
+		return false;
+	}
+	return out.commit();
+}
+
+void StripTrustEscalationKeys(QJsonObject &cfgObj) {
+	// Never allow a restored backup to weaken sandbox/guard policy, enable
+	// dev server/developer mode, or grant plugin trust automatically.
+	cfgObj.remove(u"plugins_unknown_sources"_q);
+	cfgObj.remove(u"plugins_guard_level"_q);
+	cfgObj.remove(u"plugins_guard"_q);
+	cfgObj.remove(u"plugins_guard_blocked"_q);
+	cfgObj.remove(u"plugins_no_auto_safe"_q);
+	cfgObj.remove(u"plugins_developer_mode"_q);
+	cfgObj.remove(u"plugins_dev_server"_q);
 }
 
 [[nodiscard]] QStringList CompanionFiles() {
@@ -73,6 +202,175 @@ constexpr int kPbkdf2Iters = 100000;
 		u"molten_local_names"_q,
 		u"molten_regex_filters"_q,
 	};
+}
+
+[[nodiscard]] QByteArray BuildBackupPayloadWithOptions(bool includePlugins) {
+	QJsonObject root;
+	root.insert(u"format"_q, u"molten_desktop_backup"_q);
+	root.insert(u"version"_q, 1);
+	root.insert(u"created_at"_q, QDateTime::currentSecsSinceEpoch());
+
+	const auto configDoc = QJsonDocument::fromJson(Exd::Config::Instance().exportJson());
+	if (configDoc.isObject()) {
+		root.insert(u"exd_config"_q, configDoc.object());
+	}
+
+	QJsonObject filesObj;
+	const auto baseDir = AppDataDir();
+	for (const auto &rel : CompanionFiles()) {
+		QFile f(baseDir + u"/"_q + rel);
+		if (f.open(QIODevice::ReadOnly) && f.size() <= kMaxEntryBytes) {
+			filesObj.insert(rel, QString::fromUtf8(f.readAll().toBase64()));
+		}
+	}
+	for (const auto &dirName : CompanionDirs()) {
+		const auto dir = QDir(baseDir + u"/"_q + dirName);
+		if (!dir.exists()) {
+			continue;
+		}
+		const auto entries = dir.entryList(
+			{ u"*.json"_q },
+			QDir::Files | QDir::NoDotAndDotDot);
+		for (const auto &fileName : entries) {
+			QFile f(dir.filePath(fileName));
+			if (f.open(QIODevice::ReadOnly) && f.size() <= kMaxEntryBytes) {
+				filesObj.insert(
+					dirName + u"/"_q + fileName,
+					QString::fromUtf8(f.readAll().toBase64()));
+			}
+		}
+	}
+	root.insert(u"files"_q, filesObj);
+
+	if (includePlugins) {
+		QJsonObject pluginFilesObj;
+		QJsonObject pluginDataObj;
+		QJsonObject pluginHashesObj;
+		int count = 0;
+
+		const auto pluginsBase = PluginsBaseDir();
+		const auto pluginsDirPath = pluginsBase + u"plugins"_q;
+		const auto pluginsDir = QDir(pluginsDirPath);
+		if (pluginsDir.exists()) {
+			const auto entries = pluginsDir.entryList(
+				QDir::Files | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+			for (const auto &fileName : entries) {
+				if (count >= kMaxPluginFiles || !IsAllowedPluginFileName(fileName)) {
+					continue;
+				}
+				QFile f(pluginsDir.filePath(fileName));
+				if (!f.open(QIODevice::ReadOnly) || f.size() > kMaxEntryBytes) {
+					continue;
+				}
+				const auto bytes = f.readAll();
+				pluginFilesObj.insert(fileName, QString::fromUtf8(bytes.toBase64()));
+				pluginHashesObj.insert(u"plugin_files:"_q + fileName, Sha256Hex(bytes));
+				++count;
+			}
+
+			// Per-plugin runtime .data/<plugin_id>/*.json files
+			const auto dataRootPath = pluginsDirPath + u"/.data"_q;
+			const auto dataRoot = QDir(dataRootPath);
+			if (dataRoot.exists()) {
+				const auto pluginDirs = dataRoot.entryList(
+					QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+				for (const auto &pluginId : pluginDirs) {
+					if (!IsSafeSingleName(pluginId)) {
+						continue;
+					}
+					const auto subDir = QDir(dataRoot.filePath(pluginId));
+					QDirIterator it(
+						subDir.absolutePath(),
+						{ u"*.json"_q },
+						QDir::Files | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+					while (it.hasNext() && count < kMaxPluginFiles) {
+						it.next();
+						const auto fileName = it.fileName();
+						const auto relKey = pluginId + QLatin1Char('/') + fileName;
+						if (!IsAllowedPluginDataKey(relKey)) {
+							continue;
+						}
+						QFile f(it.filePath());
+						if (!f.open(QIODevice::ReadOnly) || f.size() > kMaxEntryBytes) {
+							continue;
+						}
+						const auto bytes = f.readAll();
+						pluginDataObj.insert(relKey, QString::fromUtf8(bytes.toBase64()));
+						pluginHashesObj.insert(u"plugin_data:"_q + relKey, Sha256Hex(bytes));
+						++count;
+					}
+				}
+			}
+		}
+
+		// Per-plugin settings JSON files (explicitly excluding _trusted.json)
+		const auto settingsDir = QDir(pluginsBase + u"settings"_q);
+		if (settingsDir.exists()) {
+			const auto entries = settingsDir.entryList(
+				{ u"*.json"_q },
+				QDir::Files | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+			for (const auto &fileName : entries) {
+				if (count >= kMaxPluginFiles || !IsAllowedPluginDataKey(fileName)) {
+					continue;
+				}
+				QFile f(settingsDir.filePath(fileName));
+				if (!f.open(QIODevice::ReadOnly) || f.size() > kMaxEntryBytes) {
+					continue;
+				}
+				const auto bytes = f.readAll();
+				pluginDataObj.insert(fileName, QString::fromUtf8(bytes.toBase64()));
+				pluginHashesObj.insert(u"plugin_data:"_q + fileName, Sha256Hex(bytes));
+				++count;
+			}
+		}
+
+		if (!pluginFilesObj.isEmpty()) {
+			root.insert(u"plugin_files"_q, pluginFilesObj);
+		}
+		if (!pluginDataObj.isEmpty()) {
+			root.insert(u"plugin_data"_q, pluginDataObj);
+		}
+		if (!pluginHashesObj.isEmpty()) {
+			root.insert(u"plugin_hashes"_q, pluginHashesObj);
+		}
+	}
+
+	return QJsonDocument(root).toJson(QJsonDocument::Compact);
+}
+
+[[nodiscard]] bool DecodeBoundedBase64(
+		const QJsonValue &val,
+		const QString &hashKey,
+		const QJsonObject &hashesObj,
+		qint64 &totalRestored,
+		QByteArray &out,
+		bool requireHash = true) {
+	if (!val.isString()) {
+		return false;
+	}
+	const auto encoded = val.toString().toUtf8();
+	if (encoded.isEmpty() || encoded.size() > ((kMaxEntryBytes * 4) / 3 + 4)) {
+		return false;
+	}
+	const auto decoded = QByteArray::fromBase64(encoded);
+	if (decoded.isEmpty() || decoded.size() > kMaxEntryBytes) {
+		return false;
+	}
+	if (totalRestored + decoded.size() > kMaxTotalRestoreBytes) {
+		return false;
+	}
+	if (requireHash || hashesObj.contains(hashKey)) {
+		if (!hashesObj.contains(hashKey)) {
+			return false;
+		}
+		const auto expected = hashesObj.value(hashKey).toString().trimmed().toLower();
+		if (expected.size() != 64 || Sha256Hex(decoded).toLower() != expected) {
+			return false;
+		}
+	}
+	totalRestored += decoded.size();
+	out = decoded;
+	return true;
 }
 
 [[nodiscard]] bool IsAllowedCompanionKey(const QString &key) {
@@ -121,43 +419,7 @@ constexpr int kPbkdf2Iters = 100000;
 } // namespace
 
 QByteArray BuildBackupPayload() {
-	QJsonObject root;
-	root.insert(u"format"_q, u"molten_desktop_backup"_q);
-	root.insert(u"version"_q, 1);
-	root.insert(u"created_at"_q, QDateTime::currentSecsSinceEpoch());
-
-	const auto configDoc = QJsonDocument::fromJson(Exd::Config::Instance().exportJson());
-	if (configDoc.isObject()) {
-		root.insert(u"exd_config"_q, configDoc.object());
-	}
-
-	QJsonObject filesObj;
-	const auto baseDir = AppDataDir();
-	for (const auto &rel : CompanionFiles()) {
-		QFile f(baseDir + u"/"_q + rel);
-		if (f.open(QIODevice::ReadOnly)) {
-			filesObj.insert(rel, QString::fromUtf8(f.readAll().toBase64()));
-		}
-	}
-	for (const auto &dirName : CompanionDirs()) {
-		const auto dir = QDir(baseDir + u"/"_q + dirName);
-		if (!dir.exists()) {
-			continue;
-		}
-		const auto entries = dir.entryList(
-			{ u"*.json"_q },
-			QDir::Files | QDir::NoDotAndDotDot);
-		for (const auto &fileName : entries) {
-			QFile f(dir.filePath(fileName));
-			if (f.open(QIODevice::ReadOnly)) {
-				filesObj.insert(
-					dirName + u"/"_q + fileName,
-					QString::fromUtf8(f.readAll().toBase64()));
-			}
-		}
-	}
-	root.insert(u"files"_q, filesObj);
-	return QJsonDocument(root).toJson(QJsonDocument::Compact);
+	return BuildBackupPayloadWithOptions(sIncludePluginsInExport);
 }
 
 QByteArray EncryptPayload(const QByteArray &plain, const QString &password) {
@@ -317,6 +579,10 @@ BackupResult ImportFromFile(const QString &filePath, const QString &password) {
 	if (!f.open(QIODevice::ReadOnly)) {
 		return { .ok = false, .error = u"Cannot open backup file"_q };
 	}
+	constexpr qint64 kMaxContainerBytes = 256LL * 1024 * 1024;
+	if (f.size() <= 0 || f.size() > kMaxContainerBytes) {
+		return { .ok = false, .error = u"Backup file is empty or exceeds size limit"_q };
+	}
 	const auto raw = f.readAll();
 	auto decryptedOk = false;
 	const auto plain = DecryptPayload(raw, password, &decryptedOk);
@@ -330,20 +596,27 @@ BackupResult ImportFromFile(const QString &filePath, const QString &password) {
 	const auto root = doc.object();
 	BackupResult res;
 	res.ok = true;
+	qint64 totalRestored = 0;
 
 	if (root.value(u"exd_config"_q).isObject()) {
-		const auto cfgObj = root.value(u"exd_config"_q).toObject();
+		auto cfgObj = root.value(u"exd_config"_q).toObject();
+		StripTrustEscalationKeys(cfgObj);
 		const auto cfgBytes = QJsonDocument(cfgObj).toJson(QJsonDocument::Compact);
 		Exd::Config::Instance().importJson(cfgBytes);
 		Exd::Config::Instance().saveNow();
 		res.restoredKeys = int(cfgObj.size());
 	} else {
 		// Fallback: raw exd.json object
-		if (Exd::Config::Instance().importJson(plain)) {
+		auto cfgObj = root;
+		StripTrustEscalationKeys(cfgObj);
+		const auto cfgBytes = QJsonDocument(cfgObj).toJson(QJsonDocument::Compact);
+		if (Exd::Config::Instance().importJson(cfgBytes)) {
 			Exd::Config::Instance().saveNow();
-			res.restoredKeys = int(root.size());
+			res.restoredKeys = int(cfgObj.size());
 		}
 	}
+
+	const auto hashesObj = root.value(u"plugin_hashes"_q).toObject();
 
 	if (root.value(u"files"_q).isObject()) {
 		const auto filesObj = root.value(u"files"_q).toObject();
@@ -353,18 +626,76 @@ BackupResult ImportFromFile(const QString &filePath, const QString &password) {
 			if (!IsAllowedCompanionKey(it.key())) {
 				continue;
 			}
-			const auto decoded = QByteArray::fromBase64(it.value().toString().toUtf8());
-			if (!decoded.isEmpty()) {
-				const auto outPath = baseDir + u"/"_q + it.key();
-				QDir().mkpath(QFileInfo(outPath).absolutePath());
-				QFile out(outPath);
-				if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-					out.write(decoded);
-					++res.restoredFiles;
-				}
+			QByteArray decoded;
+			if (!DecodeBoundedBase64(it.value(), QString(), QJsonObject(), totalRestored, decoded, false)) {
+				continue;
+			}
+			const auto outPath = baseDir + u"/"_q + it.key();
+			QDir().mkpath(QFileInfo(outPath).absolutePath());
+			if (IsSafeDestinationPath(baseDir, outPath) && WriteFileAtomic(outPath, decoded)) {
+				++res.restoredFiles;
 			}
 		}
 	}
+
+	const auto pluginsBase = PluginsBaseDir();
+	if (root.value(u"plugin_files"_q).isObject()) {
+		const auto pluginFilesObj = root.value(u"plugin_files"_q).toObject();
+		const auto pluginsDir = pluginsBase + u"plugins"_q;
+		QDir().mkpath(pluginsDir);
+		for (auto it = pluginFilesObj.constBegin(); it != pluginFilesObj.constEnd(); ++it) {
+			if (!IsAllowedPluginFileName(it.key())) {
+				continue;
+			}
+			QByteArray decoded;
+			if (!DecodeBoundedBase64(
+					it.value(),
+					u"plugin_files:"_q + it.key(),
+					hashesObj,
+					totalRestored,
+					decoded)) {
+				continue;
+			}
+			const auto outPath = pluginsDir + QLatin1Char('/') + it.key();
+			if (IsSafeDestinationPath(pluginsDir, outPath) && WriteFileAtomic(outPath, decoded)) {
+				++res.restoredFiles;
+			}
+		}
+	}
+
+	if (root.value(u"plugin_data"_q).isObject()) {
+		const auto pluginDataObj = root.value(u"plugin_data"_q).toObject();
+		const auto dataRoot = pluginsBase + u"plugins/.data"_q;
+		const auto settingsRoot = pluginsBase + u"settings"_q;
+		QDir().mkpath(dataRoot);
+		QDir().mkpath(settingsRoot);
+		for (auto it = pluginDataObj.constBegin(); it != pluginDataObj.constEnd(); ++it) {
+			if (!IsAllowedPluginDataKey(it.key())) {
+				continue;
+			}
+			QByteArray decoded;
+			if (!DecodeBoundedBase64(
+					it.value(),
+					u"plugin_data:"_q + it.key(),
+					hashesObj,
+					totalRestored,
+					decoded)) {
+				continue;
+			}
+			const auto docCheck = QJsonDocument::fromJson(decoded);
+			if (docCheck.isNull()) {
+				continue;
+			}
+			const auto isSubData = it.key().contains(QLatin1Char('/'));
+			const auto targetRoot = isSubData ? dataRoot : settingsRoot;
+			const auto outPath = targetRoot + QLatin1Char('/') + it.key();
+			QDir().mkpath(QFileInfo(outPath).absolutePath());
+			if (IsSafeDestinationPath(targetRoot, outPath) && WriteFileAtomic(outPath, decoded)) {
+				++res.restoredFiles;
+			}
+		}
+	}
+
 	return res;
 }
 
@@ -496,6 +827,15 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 				? u"\u0420\u0435\u0437\u0435\u0440\u0432\u043D\u0430\u044F \u043A\u043E\u043F\u0438\u044F MoltenGram"_q
 				: u"MoltenGram Backup"_q);
 		const auto backupCard = Exd::Md3::AddCard(content);
+		Exd::Md3::AddCardToggle(
+			backupCard,
+			isRu
+				? u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u043F\u043B\u0430\u0433\u0438\u043D\u044B \u0438 \u0438\u0445 \u0434\u0430\u043D\u043D\u044B\u0435"_q
+				: u"Include plugins and plugin data"_q,
+			sIncludePluginsInExport,
+			[](bool checked) {
+				sIncludePluginsInExport = checked;
+			});
 		Exd::Md3::AddCardRow(
 			backupCard,
 			isRu ? u"\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0431\u044D\u043A\u0430\u043F \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043A"_q : u"Export MoltenGram Backup"_q,
@@ -504,12 +844,12 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 				const auto pass = passField->getLastText();
 				const auto defaultName = pass.isEmpty()
 					? u"molten_backup.json"_q
-					: u"molten_backup.molten"_q;
+					: u"molten_backup.mltn"_q;
 				const auto path = QFileDialog::getSaveFileName(
 					nullptr,
 					isRu ? u"\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0431\u044D\u043A\u0430\u043F"_q : u"Save Backup"_q,
 					defaultName,
-					u"MoltenBackup (*.molten *.json)"_q);
+					u"MoltenBackup (*.mltn *.molten *.json)"_q);
 				if (path.isEmpty()) {
 					return;
 				}
@@ -525,13 +865,13 @@ void ShowBackupBox(not_null<Window::SessionController*> controller) {
 		Exd::Md3::AddCardRow(
 			backupCard,
 			isRu ? u"\u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0438\u0437 \u0431\u044D\u043A\u0430\u043F\u0430"_q : u"Restore MoltenGram Backup"_q,
-			isRu ? u"\u0424\u0430\u0439\u043B\u044B .molten (\u0448\u0438\u0444\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435) \u0438 .json"_q : u"Supports encrypted .molten and plain .json"_q,
+			isRu ? u"\u0424\u0430\u0439\u043B\u044B .mltn / .molten (\u0448\u0438\u0444\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435) \u0438 .json"_q : u"Supports encrypted .mltn / .molten and plain .json"_q,
 			[=] {
 				const auto path = QFileDialog::getOpenFileName(
 					nullptr,
 					isRu ? u"\u0412\u044B\u0431\u0440\u0430\u0442\u044C \u0431\u044D\u043A\u0430\u043F"_q : u"Select Backup"_q,
 					QString(),
-					u"MoltenBackup (*.molten *.json)"_q);
+					u"MoltenBackup (*.mltn *.molten *.json)"_q);
 				if (path.isEmpty()) {
 					return;
 				}

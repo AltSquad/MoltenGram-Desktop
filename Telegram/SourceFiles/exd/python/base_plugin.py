@@ -1319,30 +1319,43 @@ class BasePlugin:
     def hook_call_site(self, in_method, callee, callback, occurrence: int = -1, priority=None):
         if self._partial_missing("call site", in_method=in_method, callee=callee):
             return None
+        scope_note = f", occurrence={occurrence}" if occurrence != -1 else ""
+        self.log(
+            f"hook_call_site adapted as global post-hook on {self._exd_target(callee)} "
+            f"(caller scoping to {self._exd_target(in_method)}{scope_note} is not available on desktop)"
+        )
         return self._partial_after(callee, callback, priority, None,
                                    f"{self._exd_target(callee)} in {self._exd_target(in_method)}")
 
     def hook_field_read(self, in_method, field, callback, occurrence: int = -1, priority=None):
         if self._partial_missing("field read", in_method=in_method, field=field):
             return None
-        self.log(f"hook_field_read in {self._exd_target(in_method)} is not available on desktop")
+        self._exd_note_hook(in_method, f"field_read:{field}")
+        self.log(f"hook_field_read in {self._exd_target(in_method)} is not available on desktop (requires bytecode rewriting)")
         return None
 
     def hook_field_write(self, in_method, field, callback, occurrence: int = -1, priority=None):
         if self._partial_missing("field write", in_method=in_method, field=field):
             return None
-        self.log(f"hook_field_write in {self._exd_target(in_method)} is not available on desktop")
+        self._exd_note_hook(in_method, f"field_write:{field}")
+        self.log(f"hook_field_write in {self._exd_target(in_method)} is not available on desktop (requires bytecode rewriting)")
         return None
 
     def hook_string_constant(self, in_method, text: str, callback, occurrence: int = -1, priority=None):
         if self._partial_missing("string constant", in_method=in_method):
             return None
-        self.log(f"hook_string_constant in {self._exd_target(in_method)} is not available on desktop")
+        self._exd_note_hook(in_method, "string_constant")
+        self.log(f"hook_string_constant in {self._exd_target(in_method)} is not available on desktop (requires bytecode rewriting)")
         return None
 
     def hook_return_value(self, in_method, callback, occurrence: int = -1, priority=None):
         if self._partial_missing("return value", in_method=in_method):
             return None
+        if occurrence != -1:
+            self.log(
+                f"hook_return_value on {self._exd_target(in_method)} applies to all returns "
+                f"(occurrence={occurrence} filtering is not available on desktop)"
+            )
         return self._partial_after(in_method, callback, priority, ["value"],
                                    f"returns of {self._exd_target(in_method)}")
 

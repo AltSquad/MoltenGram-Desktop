@@ -502,7 +502,7 @@ def _callback(handler, python_name, java_name):
         func = getattr(method, "__func__", None)
         parts = getattr(func, "__qualname__", "").split(".") if func is not None else []
         if len(parts) == 2 and parts[0] in (
-                "XC_MethodHook", "MethodHook", "XposedHook", "BaseHook", "XC_MethodReplacement"):
+                "XC_MethodHook", "MethodHook", "XposedHook", "BaseHook", "XC_MethodReplacement", "MethodReplacement"):
             continue
         return method
     return None
@@ -599,6 +599,9 @@ def _ensure_engine_handle(engine, target_name, entry):
         if existing is not None and getattr(existing, "is_active", False):
             return entry_key
 
+        initial_replace = _callback(handler, "replace_hooked_method", "replaceHookedMethod")
+        hook_kind = "replace" if callable(initial_replace) else "around"
+
         def _around(chain):
             frame = _current_frame()
             if frame is not None and entry_key not in frame[1]:
@@ -664,7 +667,7 @@ def _ensure_engine_handle(engine, target_name, entry):
         handle = engine.register(
             target_name,
             _around,
-            kind="around",
+            kind=hook_kind,
             priority=priority,
             plugin_id=plugin,
         )
@@ -689,6 +692,8 @@ def run(entries, param, original):
         active_keys.add(_ensure_engine_handle(engine, target_name, entry))
 
     def _call_original(*args, **kwargs):
+        if param.returnEarly:
+            return param._result
         param.args = list(args)
         try:
             value = original(param)

@@ -40,6 +40,20 @@ struct MenuItem {
 	QString text;
 };
 
+enum class RequestStrategy {
+	Default,
+	Cancel,
+	Modify,
+	ModifyFinal,
+};
+
+struct RequestHookResult {
+	RequestStrategy strategy = RequestStrategy::Default;
+	QJsonValue payload;
+	QJsonValue response;
+	QString error;
+};
+
 struct MoltenHookStats {
 	int totalHooks = 0;
 	int activeHooks = 0;
@@ -117,6 +131,26 @@ void ClickMenuItem(const QString &id, QJsonObject context);
 
 void NotifyNewMessage(not_null<HistoryItem*> item);
 void NotifyMessageRemoved(not_null<HistoryItem*> item);
+void NotifyUpdate(
+	int account,
+	const QString &name,
+	const QJsonObject &update);
+void NotifyUpdates(
+	int account,
+	const QString &name,
+	const QJsonObject &updates);
+[[nodiscard]] RequestHookResult OnPreRequest(
+	int account,
+	const QString &name,
+	const QJsonObject &payload = QJsonObject());
+[[nodiscard]] RequestHookResult OnPostRequest(
+	int account,
+	const QString &name,
+	const QJsonValue &response = QJsonValue(),
+	const QString &error = QString());
+
+void SetHotReloadEnabled(bool enabled);
+[[nodiscard]] bool HotReloadEnabled();
 void NotifyAppEvent(const QString &name);
 void NotifyScreen(const QString &screen, int64 dialogId);
 [[nodiscard]] bool InterceptLocalUrl(const QString &url);

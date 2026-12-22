@@ -147,8 +147,34 @@ def copy_to_clipboard(text):
     return True
 
 
+_dp_scale_cache = [None, 0.0]
+
+
+def _dp_scale() -> float:
+    import time
+    now = time.monotonic()
+    cached, fetched_at = _dp_scale_cache
+    if cached is not None and (now - fetched_at) < 5.0:
+        return cached
+    native = getattr(_extera, "ui_metrics", None)
+    if callable(native):
+        try:
+            import json
+            data = json.loads(native() or "{}")
+            scale = float(data.get("dp", 1.0) or 1.0)
+            if scale > 0.0:
+                _dp_scale_cache[0] = scale
+                _dp_scale_cache[1] = now
+                return scale
+        except Exception:
+            pass
+    return 1.0
+
+
 def dp(value):
-    return int(value)
+    if value is None:
+        return 0
+    return int(round(float(value) * _dp_scale()))
 
 
 def __getattr__(name: str) -> Any:
