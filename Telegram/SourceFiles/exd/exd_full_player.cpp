@@ -14,7 +14,10 @@
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "exd/exd_config.h"
+#include "exd/exd_loading_skeleton.h"
 #include "exd/exd_md3.h"
+#include "exd/exd_player_library.h"
+#include "exd/exd_player_queue.h"
 #include "exd/exd_plugins.h"
 #include "exd/molten_avatar_shapes.h"
 #include "exd/molten_playlists.h"
@@ -670,7 +673,8 @@ class View final : public Ui::RpWidget {
 public:
 	View(
 		QWidget *parent,
-		not_null<Window::SessionController*> controller);
+		not_null<Window::SessionController*> controller,
+		Fn<void()> close);
 	~View() override;
 
 protected:
@@ -721,6 +725,9 @@ private:
 	bool applyLyrics(const QJsonObject &object);
 	void layoutLines();
 	void updateCurrentLine();
+	void setTab(PlayerLibrary::Tab tab);
+	void layoutSidePanel();
+	void syncLyricsSkeleton();
 	void seekTo(float64 progress);
 	void paintControls(
 		QPainter &p,
@@ -757,7 +764,12 @@ private:
 	[[nodiscard]] QRect lyricsCardRect() const;
 
 	const not_null<Window::SessionController*> _controller;
+	const Fn<void()> _close;
 	const int _height = 0;
+	PlayerLibrary::Tab _tab = PlayerLibrary::Tab::Lyrics;
+	PlayerLibrary::Tabs *_tabs = nullptr;
+	PlayerLibrary::Panel *_panel = nullptr;
+	LoadingSkeleton *_pendingLyrics = nullptr;
 	style::font _titleFont;
 	style::font _subtitleFont;
 	style::font _timeFont;
@@ -823,9 +835,11 @@ private:
 
 View::View(
 	QWidget *parent,
-	not_null<Window::SessionController*> controller)
+	not_null<Window::SessionController*> controller,
+	Fn<void()> close)
 : RpWidget(parent)
 , _controller(controller)
+, _close(std::move(close))
 , _height(S(560))
 , _titleFont(S(20), style::FontFlag::Bold, 0)
 , _subtitleFont(S(15), style::FontFlags(), 0)
@@ -999,8 +1013,94 @@ View::View(
 	}, lifetime());
 
 	_state = instance->getState(Type::Song);
+
+	_pendingLyrics = new LoadingSkeleton(this, LoadingSkeleton::Shape::Lyrics);
+	_pendingLyrics->hide();
+	_tabs = Ui::CreateChild<PlayerLibrary::Tabs>(
+		this,
+		_tab,
+		[=](PlayerLibrary::Tab tab) { setTab(tab); });
+	_panel = Ui::CreateChild<PlayerLibrary::Panel>(this, controller, _close);
+	_panel->setTab(_tab);
+	sizeValue() | rpl::on_next([=] {
+		layoutSidePanel();
+	}, lifetime());
+
+	PlayerQueue::Prepare();
+	PlayerQueue::Changes() | rpl::on_next([=] {
+		if (!PlayerQueue::Active()) {
+			crl::on_main(this, [] { PlayerQueue::Prepare(); });
+		}
+		update();
+	}, lifetime());
+
 	loadTrack();
+	layoutSidePanel();
+	syncLyricsSkeleton();
 	updateWaveTimer();
+}
+
+void View::setTab(PlayerLibrary::Tab tab) {
+	_tab = tab;
+	if (_tabs) {
+		_tabs->setTab(tab);
+	}
+	if (_panel) {
+		_panel->setTab(tab);
+		_panel->setVisible(
+			tab != PlayerLibrary::Tab::Lyrics && !lyricsCardRect().isEmpty());
+	}
+	layoutSidePanel();
+	syncLyricsSkeleton();
+	update();
+}
+
+void View::layoutSidePanel() {
+	if (!_tabs || !_panel) {
+		return;
+	}
+	const auto card = lyricsCardRect();
+	if (card.isEmpty()) {
+		_tabs->hide();
+		_panel->hide();
+		if (_pendingLyrics) {
+			_pendingLyrics->hide();
+		}
+		return;
+	}
+	const auto pad = S(10);
+	const auto tabsH = S(40);
+	_tabs->setGeometry(
+		card.x() + pad,
+		card.y() + pad,
+		std::max(card.width() - 2 * pad, 0),
+		tabsH);
+	_tabs->show();
+	const auto panelTop = card.y() + pad + tabsH + S(8);
+	_panel->setGeometry(
+		card.x() + pad,
+		panelTop,
+		std::max(card.width() - 2 * pad, 0),
+		std::max(card.bottom() - panelTop - pad + 1, 0));
+	_panel->setVisible(_tab != PlayerLibrary::Tab::Lyrics);
+	if (_pendingLyrics) {
+		_pendingLyrics->setGeometry(lyricsRect());
+	}
+}
+
+void View::syncLyricsSkeleton() {
+	if (!_pendingLyrics) {
+		return;
+	}
+	const auto rect = lyricsRect();
+	if (_tab == PlayerLibrary::Tab::Lyrics
+		&& _lyrics == Lyrics::Loading
+		&& !rect.isEmpty()) {
+		_pendingLyrics->setGeometry(rect);
+		_pendingLyrics->begin();
+	} else {
+		_pendingLyrics->hide();
+	}
 }
 
 View::~View() {
@@ -1428,12 +1528,14 @@ void View::applyCover(QImage image) {
 void View::requestLyrics() {
 	const auto requestId = ++_requestId;
 	_lyrics = Lyrics::Loading;
+	syncLyricsSkeleton();
 	_lines.clear();
 	_linesWidth = 0;
 	_current = -1;
 	_scroll = _scrollFrom = _scrollTo = 0.;
 	if (!PlayerShowLyricsCard() || _title.isEmpty()) {
 		_lyrics = Lyrics::None;
+		syncLyricsSkeleton();
 		return;
 	}
 	const auto source = PlayerLyricsSource();
@@ -1506,6 +1608,7 @@ void View::tryLyrics(
 	if (index >= int(urls.size())) {
 		if (PlayerLyricsSource() == 1) {
 			_lyrics = Lyrics::None;
+			syncLyricsSkeleton();
 			update();
 		} else {
 			tryBetterLyrics(requestId, true);
@@ -1626,6 +1729,7 @@ void View::tryBetterLyrics(int requestId, bool fallbackNetEase) {
 			tryNetEase(requestId);
 		} else {
 			_lyrics = Lyrics::None;
+			syncLyricsSkeleton();
 			update();
 		}
 	});
@@ -1671,6 +1775,7 @@ void View::tryNetEase(int requestId) {
 			loadNetEaseLyric(requestId, best);
 		} else {
 			_lyrics = Lyrics::None;
+			syncLyricsSkeleton();
 			update();
 		}
 	});
@@ -1696,6 +1801,7 @@ void View::loadNetEaseLyric(int requestId, qint64 id) {
 		object.insert(u"syncedLyrics"_q, lyric);
 		if (lyric.isEmpty() || !applyLyrics(object)) {
 			_lyrics = Lyrics::None;
+			syncLyricsSkeleton();
 			update();
 		}
 	});
@@ -1765,6 +1871,7 @@ bool View::applyLyrics(const QJsonObject &object) {
 		_lines = ParseSynced(synced);
 		if (!_lines.empty()) {
 			_lyrics = Lyrics::Synced;
+			syncLyricsSkeleton();
 		}
 	}
 	if (_lines.empty() && !plain.isEmpty()) {
@@ -1772,6 +1879,7 @@ bool View::applyLyrics(const QJsonObject &object) {
 			_lines.push_back({ .time = -1, .text = text.trimmed() });
 		}
 		_lyrics = Lyrics::Plain;
+		syncLyricsSkeleton();
 	}
 	if (_lines.empty()) {
 		return false;
@@ -2035,10 +2143,13 @@ QRect View::lyricsRect() const {
 	if (card.isEmpty()) {
 		return QRect();
 	}
+	const auto tabsOffset = S(58);
 	if (Exd::Md3::Enabled()) {
-		return card.marginsRemoved(QMargins(S(24), S(20), S(24), S(20)));
+		return card.marginsRemoved(
+			QMargins(S(24), tabsOffset + S(6), S(24), S(20)));
 	}
-	return card.marginsRemoved(QMargins(S(16), S(12), S(16), S(12)));
+	return card.marginsRemoved(
+		QMargins(S(16), tabsOffset + S(4), S(16), S(12)));
 }
 
 void View::layoutLines() {
@@ -2146,7 +2257,8 @@ Button View::buttonAt(QPoint point, int *line) const {
 		return Button::Slider;
 	}
 	const auto rect = lyricsRect();
-	if (PlayerShowLyricsCard()
+	if (_tab == PlayerLibrary::Tab::Lyrics
+		&& PlayerShowLyricsCard()
 		&& PlayerLyricsTapToSeek()
 		&& _lyrics == Lyrics::Synced
 		&& rect.contains(point)) {
@@ -2596,7 +2708,9 @@ void View::paintEvent(QPaintEvent *e) {
 
 	paintTopActions(p, colors, glass, useGlass);
 	paintControls(p, colors, glass, useGlass);
-	paintLyrics(p, colors);
+	if (_tab == PlayerLibrary::Tab::Lyrics) {
+		paintLyrics(p, colors);
+	}
 }
 
 void View::paintTopActions(
@@ -3193,6 +3307,11 @@ void View::paintLyrics(QPainter &p, const ExdColors &colors) {
 		return;
 	}
 	if (_lyrics == Lyrics::Loading || _lyrics == Lyrics::None) {
+		if (_lyrics == Lyrics::Loading
+			&& _pendingLyrics
+			&& _pendingLyrics->isVisible()) {
+			return;
+		}
 		p.setPen(colors.sub);
 		p.setFont(_subtitleFont->f);
 		p.drawText(
@@ -3670,7 +3789,10 @@ public:
 
 protected:
 	void prepare() override {
-		const auto view = Ui::CreateChild<View>(this, _controller);
+		const auto view = Ui::CreateChild<View>(
+			this,
+			_controller,
+			[=] { closeBox(); });
 		view->resizeToWidth(S(760));
 		view->moveToLeft(0, 0);
 		view->show();

@@ -1702,6 +1702,8 @@ PRIVATE
     intro/intro_password_check.cpp
     intro/intro_password_check.h
     intro/intro_phone.cpp
+    intro/intro_country.h
+    intro/intro_exd_panel.h
     intro/intro_phone.h
     intro/intro_qr.cpp
     intro/intro_qr.h
@@ -2185,12 +2187,38 @@ PRIVATE
     settings/cloud_password/settings_cloud_password_validate_icon.h
     settings/sections/settings_active_sessions.cpp
     settings/sections/settings_active_sessions.h
+    exd/exd_ai_topics.cpp
+    exd/exd_ai_topics.h
     exd/exd_app_icon.cpp
     exd/exd_app_icon.h
+    exd/exd_chars_counter.h
+    exd/exd_compose_timing.h
     exd/exd_full_player.cpp
     exd/exd_full_player.h
+    exd/exd_grouped_row.h
+    exd/exd_home.cpp
+    exd/exd_home.h
+    exd/exd_loading_glare.cpp
+    exd/exd_loading_glare.h
+    exd/exd_loading_skeleton.h
+    exd/exd_menu_check.h
+    exd/exd_notification_style.h
     exd/exd_pdf_viewer.cpp
     exd/exd_pdf_viewer.h
+    exd/exd_player_library.cpp
+    exd/exd_player_library.h
+    exd/exd_player_queue.cpp
+    exd/exd_player_queue.h
+    exd/exd_userpic_cache.cpp
+    exd/exd_userpic_cache.h
+    exd/exd_view_kit.h
+    exd/exd_viewer_panels.cpp
+    exd/exd_viewer_panels.h
+    exd/exd_wide_box.h
+    exd/exd_wide_settings.cpp
+    exd/exd_wide_settings.h
+    exd/exd_winter.cpp
+    exd/exd_winter.h
     exd/exd_plugin_trust.cpp
     exd/exd_plugin_trust.h
     exd/exd_plugin_guard.cpp

@@ -444,9 +444,15 @@ Ui::RpWidget *SectionBuilder::addControl(ControlArgs &&args) {
 		scope([&] {
 			result = addControl(std::move(args));
 		}, std::move(shown));
+		if (const auto list = result ? container() : nullptr) {
+			list->setProperty(
+				"exdLastControl",
+				QVariant::fromValue(static_cast<QObject*>(result)));
+		}
 		return result;
 	}
-	return add([&](const WidgetContext &ctx) {
+	const auto exdId = args.id;
+	const auto exdResult = add([&](const WidgetContext &ctx) {
 		return WidgetToAdd{
 			.widget = args.factory ? args.factory(ctx.container) : nullptr,
 			.margin = args.margin,
@@ -462,6 +468,15 @@ Ui::RpWidget *SectionBuilder::addControl(ControlArgs &&args) {
 			.checkIcon = args.searchCheckIcon,
 		};
 	});
+	if (exdResult) {
+		exdResult->setProperty("exdId", exdId);
+		if (const auto list = container()) {
+			list->setProperty(
+				"exdLastControl",
+				QVariant::fromValue(static_cast<QObject*>(exdResult)));
+		}
+	}
+	return exdResult;
 }
 
 Ui::SettingsButton *SectionBuilder::addButton(ButtonArgs &&args) {
@@ -530,6 +545,7 @@ void SectionBuilder::addDivider() {
 
 void SectionBuilder::addSkip() {
 	v::match(_context, [&](const WidgetContext &ctx) {
+		ctx.container->setProperty("exdLastTitle", QVariant());
 		Ui::AddSkip(ctx.container);
 	}, [](const SearchContext &) {
 	});
@@ -660,6 +676,9 @@ void SectionBuilder::addSubsectionTitle(SubsectionTitleArgs &&args) {
 		const auto title = AddSubsectionTitle(
 			ctx.container,
 			rpl::duplicate(args.title));
+		ctx.container->setProperty(
+			"exdLastTitle",
+			QVariant::fromValue(static_cast<QObject*>(title.get())));
 		if (!ctx.previewControlId().isEmpty()) {
 			ctx.highlights->subsectionTitle = title->accessibilityName();
 		}

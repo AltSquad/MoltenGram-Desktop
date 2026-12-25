@@ -36,6 +36,11 @@ namespace Calls {
 class GroupCall;
 } // namespace Calls
 
+namespace Exd::Viewer {
+enum class Action;
+class Panels;
+} // namespace Exd::Viewer
+
 namespace Data {
 class GroupCall;
 class PhotoMedia;
@@ -276,6 +281,8 @@ private:
 	void playbackControlsFromFullScreen() override;
 	void playbackControlsToPictureInPicture() override;
 	void playbackControlsRotate() override;
+	void playbackControlsExdAction(Exd::Viewer::Action action) override;
+	bool playbackControlsExdShown(Exd::Viewer::Action action) override;
 
 	void smtcPlay() override;
 	void smtcPause() override;
@@ -448,6 +455,11 @@ private:
 	void updateDocSize();
 	void updateControls();
 	void updateControlsGeometry();
+	[[nodiscard]] bool exdPanelsActive() const;
+	[[nodiscard]] int exdDockTop() const;
+	void refreshExdPanels();
+	void refreshExdZoom();
+	void exdAction(Exd::Viewer::Action action);
 	void updateNavigationControlsGeometry();
 	void refreshTtlBadge(TimeId destroyAt);
 	void updateTtlBadgePosition();
@@ -825,6 +837,7 @@ private:
 	object_ptr<Ui::LinkButton> _docCancel;
 
 	QRect _bottomShadowRect;
+	std::unique_ptr<Exd::Viewer::Panels> _exdPanels;
 	QRect _topShadowRect;
 	rpl::variable<bool> _topShadowRight = false;
 

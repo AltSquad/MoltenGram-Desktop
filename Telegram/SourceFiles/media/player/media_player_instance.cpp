@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_listen_tracker.h"
 #include "media/streaming/media_streaming_instance.h"
 #include "media/streaming/media_streaming_player.h"
+#include "exd/exd_player_queue.h"
 #include "media/view/media_view_playback_progress.h"
 #include "storage/storage_account.h"
 #include "exd/exd_plugins.h"
@@ -623,6 +624,22 @@ bool Instance::moveInPlaylist(
 		not_null<Data*> data,
 		int delta,
 		bool autonext) {
+	if (data->type == AudioMsgId::Type::Song) {
+		const auto neighbor = Exd::PlayerQueue::Neighbor(
+			data->current,
+			delta,
+			(repeat(data) == RepeatMode::All));
+		if (neighbor) {
+			if (!neighbor->audio()) {
+				return false;
+			}
+			if (autonext) {
+				_switchToNext.fire({ data->current, neighbor->contextId() });
+			}
+			play(*neighbor);
+			return true;
+		}
+	}
 	if (moveInItem(data, delta, autonext)) {
 		return true;
 	} else if (!data->playlistIndex) {
@@ -822,6 +839,14 @@ bool Instance::previousAvailable(AudioMsgId::Type type) const {
 	const auto data = getData(type);
 	Assert(data != nullptr);
 
+	if (type == AudioMsgId::Type::Song) {
+		if (const auto neighbor = Exd::PlayerQueue::Neighbor(
+				data->current,
+				-1,
+				(repeat(data) == RepeatMode::All))) {
+			return neighbor->audio() != nullptr;
+		}
+	}
 	if (trackInItem(data, -1)) {
 		return true;
 	} else if (!data->playlistIndex || !data->playlistSlice) {
@@ -841,6 +866,14 @@ bool Instance::nextAvailable(AudioMsgId::Type type) const {
 	const auto data = getData(type);
 	Assert(data != nullptr);
 
+	if (type == AudioMsgId::Type::Song) {
+		if (const auto neighbor = Exd::PlayerQueue::Neighbor(
+				data->current,
+				1,
+				(repeat(data) == RepeatMode::All))) {
+			return neighbor->audio() != nullptr;
+		}
+	}
 	if (trackInItem(data, 1)) {
 		return true;
 	} else if (!data->playlistIndex || !data->playlistSlice) {

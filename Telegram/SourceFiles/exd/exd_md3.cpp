@@ -3,7 +3,10 @@
 #include "exd/molten_fab.h"
 #include "exd/molten_ui_tweaks.h"
 
+#include "base/event_filter.h"
 #include "core/application.h"
+#include "core/deep_links/deep_links_settings.h"
+#include "settings/sections/settings_exd.h"
 #include "exd/exd_ai_chat.h"
 #include "exd/exd_feed.h"
 #include "exd/exd_full_player.h"
@@ -42,6 +45,10 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QEvent>
+#include <QtGui/QClipboard>
+#include <QtGui/QCursor>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QLinearGradient>
 #include <QtGui/QPaintEngine>
 #include <QtGui/QPainterPath>
@@ -50,6 +57,7 @@
 #include <cmath>
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <numbers>
 #include <utility>
 #include "ui/widgets/popup_menu.h"
@@ -2213,6 +2221,104 @@ bool Expressive() {
 
 bool DrawerCorners() {
 	return Enabled() && Bool(u"md3_drawer_corners"_q);
+}
+
+bool PanelsGlass() {
+	return false;
+}
+
+QColor PlaqueBg(QColor base) {
+	if (!base.isValid()) {
+		base = st::windowBg->c;
+	}
+	const auto lum = RelativeLuminance(base);
+	if (lum < kWcagLuminanceThreshold) {
+		return Mix(base, QColor(255, 255, 255), 0.065);
+	}
+	if (lum > 0.90) {
+		return Mix(base, st::windowFg->c, 0.042);
+	}
+	return Mix(base, QColor(255, 255, 255), 0.65);
+}
+
+QColor PlaqueOutline(QColor base) {
+	if (!base.isValid()) {
+		base = st::windowBg->c;
+	}
+	const auto dark = (RelativeLuminance(base) < kWcagLuminanceThreshold);
+	auto outline = dark ? QColor(255, 255, 255) : st::windowFg->c;
+	outline.setAlphaF(dark ? 0.10 : 0.08);
+	return outline;
+}
+
+void SetupBoxLinks(
+		not_null<QWidget*> content,
+		not_null<Window::SessionController*> controller,
+		const char *property,
+		Fn<QString(QString key)> link) {
+	for (const auto child : content->findChildren<QWidget*>()) {
+		const auto key = child->property(property).toString();
+		if (key.isEmpty() || child->property("exdBoxLinkSet").toBool()) {
+			continue;
+		}
+		child->setProperty("exdBoxLinkSet", true);
+		const auto menu = std::make_shared<
+			base::unique_qptr<Ui::PopupMenu>>();
+		base::install_event_filter(child, [=](not_null<QEvent*> e) {
+			if (e->type() != QEvent::ContextMenu) {
+				return base::EventFilterResult::Continue;
+			}
+			const auto url = link(key);
+			if (url.isEmpty()) {
+				return base::EventFilterResult::Continue;
+			}
+			*menu = base::make_unique_q<Ui::PopupMenu>(
+				child,
+				st::popupMenuWithIcons);
+			(*menu)->addAction(tr::lng_context_copy_link(tr::now), [=] {
+				QGuiApplication::clipboard()->setText(url);
+				controller->showToast(
+					tr::lng_exd_settings_link_copied(tr::now));
+			}, &st::menuIconLink);
+			(*menu)->popup(QCursor::pos());
+			return base::EventFilterResult::Cancel;
+		});
+	}
+}
+
+void ShowHomeSettingsBox(not_null<Window::SessionController*> controller) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(tr::lng_exd_md3_home());
+		const auto content = box->verticalLayout();
+		const auto option = [=](const QString &key, rpl::producer<QString> title) {
+			const auto button = AddOption(
+				content,
+				std::move(title),
+				key,
+				[](bool) { RepaintAll(); });
+			button->setProperty("exdMd3Key", key);
+			controller->checkHighlightControl(
+				u"exd/md3/"_q + key.mid(4),
+				button);
+		};
+		Ui::AddSkip(content);
+		option(u"md3_home"_q, tr::lng_exd_md3_home());
+		Ui::AddDividerText(content, tr::lng_exd_home_about());
+		Ui::AddSkip(content);
+		option(u"md3_home_clock"_q, tr::lng_exd_home_clock());
+		option(u"md3_home_summary"_q, tr::lng_exd_md3_home_summary());
+		option(u"md3_home_waiting"_q, tr::lng_exd_home_waiting());
+		option(u"md3_home_reveal"_q, tr::lng_exd_home_keep());
+		Ui::AddSkip(content);
+		option(u"md3_home_recommendations"_q, tr::lng_exd_home_recommended());
+		Ui::AddDividerText(content, tr::lng_exd_home_tips());
+		SetupBoxLinks(content, controller, "exdMd3Key", [](QString key) {
+			return Core::DeepLinks::SettingsDeepLink(
+				::Settings::ExdAppearanceId(),
+				u"exd/md3/"_q + key.mid(4));
+		});
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
 }
 
 bool ProgressBars() {

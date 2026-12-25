@@ -89,6 +89,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_specific.h"
 #include "platform/platform_text_recognition.h"
 #include "storage/file_download.h"
+#include "exd/exd_viewer_panels.h"
 #include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
@@ -190,6 +191,8 @@ namespace {
 	}
 	return std::nullopt;
 }
+
+constexpr auto kExdSeekStep = crl::time(10000);
 
 constexpr auto kPreloadCount = 3;
 constexpr auto kMaxZoomLevel = 7; // x8
@@ -1018,6 +1021,12 @@ OverlayWidget::OverlayWidget()
 	_docSaveAs->addClickHandler([=] { saveAs(); });
 	_docCancel->addClickHandler([=] { saveCancel(); });
 
+	if (Exd::Viewer::Enabled()) {
+		_exdPanels = std::make_unique<Exd::Viewer::Panels>(
+			_body.get(),
+			[=](Exd::Viewer::Action action) { exdAction(action); },
+			[=] { activateControls(); });
+	}
 	_dropdown->setHiddenCallback([this] { dropdownHidden(); });
 	_dropdownShowTimer.setCallback([=] { showDropdown(); });
 
@@ -1067,6 +1076,9 @@ void OverlayWidget::showSaveMsgToastWith(
 
 void OverlayWidget::orderWidgets() {
 	_helper->orderWidgets();
+	if (_exdPanels) {
+		_exdPanels->raise();
+	}
 }
 
 void OverlayWidget::setupWindow() {
@@ -1075,6 +1087,8 @@ void OverlayWidget::setupWindow() {
 		Ui::WindowTitleHitTestFlags result;
 		if (!_widget->rect().contains(widgetPoint)
 			|| _helper->skipTitleHitTest(_widget->mapTo(_window, widgetPoint))) {
+			return result;
+		} else if (_exdPanels && _exdPanels->contains(widgetPoint)) {
 			return result;
 		}
 		if (widgetPoint.y() <= st::mediaviewTitleButton.height) {
@@ -1340,7 +1354,13 @@ void OverlayWidget::updateControlsGeometry() {
 		top);
 
 	if (_dropdown && !_dropdown->isHidden()) {
-		_dropdown->moveToRight(0, height() - _dropdown->height());
+		_dropdown->hideFast();
+	}
+	if (_exdPanels) {
+		_exdPanels->setGeometry(
+			_body->size(),
+			_minUsedTop,
+			topShadowOnTheRight());
 	}
 
 	updateControls();
@@ -1406,7 +1426,12 @@ void OverlayWidget::updateTtlBadgePosition() {
 	const auto left = topShadowOnTheRight()
 		? (skip - margin)
 		: (width() - _ttlBadge->width() - skip + margin);
-	_ttlBadge->move(left, _minUsedTop + skip - margin);
+	_ttlBadge->move(
+		left,
+		((exdPanelsActive()
+			? (_exdPanels->headerBottom() + style::ConvertScale(8))
+			: (_minUsedTop + skip))
+			- margin));
 	_ttlBadge->raise();
 	if (_ttlTooltip) {
 		const auto badge = QRect(
@@ -1937,10 +1962,140 @@ void OverlayWidget::updateControls() {
 	}
 	updateHeader();
 	refreshNavVisibility();
+	refreshExdPanels();
 	resizeCenteredControls();
 
 	updateOver(_widget->mapFromGlobal(QCursor::pos()));
 	update();
+}
+
+bool OverlayWidget::exdPanelsActive() const {
+	return _exdPanels
+		&& !_stories
+		&& !_videoStream
+		&& !_themePreviewShown;
+}
+
+int OverlayWidget::exdDockTop() const {
+	if (!exdPanelsActive()) {
+		return height();
+	}
+	const auto skip = style::ConvertScale(4);
+	return (_streamed && _streamed->controls)
+		? (_streamed->controls->y() - skip)
+		: (_exdPanels->toolsTop() - skip);
+}
+
+void OverlayWidget::refreshExdPanels() {
+	if (!_exdPanels) {
+		return;
+	} else if (!exdPanelsActive() || !_session) {
+		_exdPanels->clear();
+		_exdPanels->setNav(false, false);
+		return;
+	}
+	using Action = Exd::Viewer::Action;
+	auto state = Exd::Viewer::State{
+		.peer = _from,
+		.name = _fromName,
+		.date = _dateText,
+		.counter = _headerText,
+		.nameLink = (_from != nullptr),
+		.dateLink = _message && _message->isRegular(),
+		.counterLink = _headerHasLink,
+		.tools = !(_streamed && _streamed->controls),
+		.recognized = _showRecognitionResults,
+	};
+	const auto add = [&](Action action, bool shown) {
+		if (shown) {
+			state.actions.emplace(action);
+		}
+	};
+	const auto zoom = contentShown() || (_photo != nullptr);
+	add(Action::ZoomOut, zoom);
+	add(Action::ZoomReset, zoom);
+	add(Action::ZoomIn, zoom);
+	add(Action::Rotate, _rotateVisible);
+	add(Action::Recognize, _recognizeVisible);
+	add(Action::Draw, _drawVisible);
+	add(Action::Forward, _message && _message->allowsForward());
+	add(Action::Save, _saveVisible);
+	add(Action::More, true);
+	_moreNav = _moreNavOver = _moreNavIcon = QRect();
+	_rotateNav = _rotateNavOver = _rotateNavIcon = QRect();
+	_shareNav = _shareNavOver = _shareNavIcon = QRect();
+	_saveNav = _saveNavOver = _saveNavIcon = QRect();
+	_drawNav = _drawNavOver = _drawNavIcon = QRect();
+	_recognizeNav = _recognizeNavOver = _recognizeNavIcon = QRect();
+	_nameNav = _separatorNav = _dateNav = _headerNav = QRect();
+	_exdPanels->setState(std::move(state));
+	_exdPanels->setNav(_leftNavVisible, _rightNavVisible);
+	_exdPanels->setAlpha(_fullScreenVideo ? 0. : _controlsOpacity.current());
+	refreshExdZoom();
+	if (_streamed && _streamed->controls) {
+		_streamed->controls->refreshExdActions();
+	}
+}
+
+void OverlayWidget::refreshExdZoom() {
+	if (!exdPanelsActive() || _width <= 0) {
+		return;
+	}
+	const auto percent = int(base::SafeRound(_w * 100. / _width));
+	_exdPanels->setZoom(QString::number(percent) + '%');
+}
+
+void OverlayWidget::exdAction(Exd::Viewer::Action action) {
+	using Action = Exd::Viewer::Action;
+	switch (action) {
+	case Action::ZoomOut: zoomOut(); break;
+	case Action::ZoomReset: zoomReset(); break;
+	case Action::ZoomIn: zoomIn(); break;
+	case Action::Rotate: playbackControlsRotate(); break;
+	case Action::Recognize:
+		recognize();
+		refreshExdPanels();
+		break;
+	case Action::Draw: draw(); break;
+	case Action::Forward: forwardMedia(); break;
+	case Action::Save: downloadMedia(); break;
+	case Action::More: showDropdown(); break;
+	case Action::Back:
+	case Action::Ahead:
+		if (_streamed) {
+			seekRelativeTime((action == Action::Back)
+				? -kExdSeekStep
+				: kExdSeekStep);
+		}
+		break;
+	case Action::Message: toMessage(); break;
+	case Action::Overview: showMediaOverview(); break;
+	case Action::Profile:
+		if (const auto from = _from) {
+			if (!_windowed) {
+				close();
+			}
+			if (const auto window = findWindow(true)) {
+				window->showPeerInfo(from);
+				window->window().activate();
+			}
+		}
+		break;
+	}
+}
+
+void OverlayWidget::playbackControlsExdAction(Exd::Viewer::Action action) {
+	exdAction(action);
+}
+
+bool OverlayWidget::playbackControlsExdShown(Exd::Viewer::Action action) {
+	using Action = Exd::Viewer::Action;
+	switch (action) {
+	case Action::Rotate: return !_themePreviewShown;
+	case Action::Save: return computeSaveButtonVisible();
+	case Action::Forward: return _message && _message->allowsForward();
+	default: return true;
+	}
 }
 
 void OverlayWidget::resizeCenteredControls() {
@@ -1953,9 +2108,16 @@ void OverlayWidget::resizeCenteredControls() {
 		st::msgMinWidth
 		+ st::mediaviewCaptionPadding.left()
 		+ st::mediaviewCaptionPadding.right());
+	if (exdPanelsActive()) {
+		_groupThumbsAvailableWidth = std::max(
+			std::min(
+				width() - style::ConvertScale(28),
+				Exd::Viewer::DockWidth()),
+			st::msgMinWidth);
+	}
 	_groupThumbsLeft = (width() - _groupThumbsAvailableWidth) / 2;
 	refreshGroupThumbs();
-	_groupThumbsTop = _groupThumbs ? (height() - _groupThumbs->height()) : 0;
+	_groupThumbsTop = _groupThumbs ? (exdDockTop() - _groupThumbs->height()) : 0;
 
 	refreshClipControllerGeometry();
 	refreshSponsoredButtonGeometry();
@@ -2013,11 +2175,11 @@ void OverlayWidget::refreshCaptionGeometry() {
 		? (_voteButton->y() - st::mediaviewCaptionMargin.height())
 		: _pollVotersWidget
 		? (_pollVotersWidget->y() - st::mediaviewCaptionMargin.height())
-		: (_streamed && _streamed->controls)
+		: (_streamed && _streamed->controls && !exdPanelsActive())
 		? (_streamed->controls->y() - st::mediaviewCaptionMargin.height())
 		: _groupThumbs
 		? _groupThumbsTop
-		: height() - st::mediaviewCaptionMargin.height();
+		: exdDockTop() - st::mediaviewCaptionMargin.height();
 	const auto captionWidth = _stories
 		? storiesCaptionWidth
 		: std::min(
@@ -2063,7 +2225,7 @@ void OverlayWidget::refreshSponsoredButtonGeometry() {
 	}
 	const auto controllerBottom = (_groupThumbs && !_fullScreenVideo)
 		? _groupThumbsTop
-		: height();
+		: exdDockTop();
 	const auto captionRect = captionGeometry();
 	_sponsoredButton->resize(
 		captionRect.width(),
@@ -2071,7 +2233,7 @@ void OverlayWidget::refreshSponsoredButtonGeometry() {
 	_sponsoredButton->move(
 		(width() - captionRect.width()) / 2,
 		(controllerBottom // Duplicated in recountSkipTop().
-			- ((_streamed && _streamed->controls)
+			- ((_streamed && _streamed->controls && !exdPanelsActive())
 				? (_streamed->controls->height()
 					+ st::mediaviewCaptionPadding.bottom())
 				: 0)
@@ -2164,11 +2326,11 @@ void OverlayWidget::refreshVoteButtonGeometry() {
 	}
 	const auto controllerBottom = (_groupThumbs && !_fullScreenVideo)
 		? _groupThumbsTop
-		: height();
+		: exdDockTop();
 	_voteButton->moveToLeft(
 		(width() - _voteButton->width()) / 2,
 		controllerBottom
-			- ((_streamed && _streamed->controls)
+			- ((_streamed && _streamed->controls && !exdPanelsActive())
 				? (_streamed->controls->height()
 					+ st::mediaviewCaptionPadding.bottom())
 				: 0)
@@ -2805,6 +2967,11 @@ bool OverlayWidget::updateControlsAnimation(crl::time now) {
 			value < 1);
 	}
 	_helper->setControlsOpacity(_controlsOpacity.current());
+	if (_exdPanels) {
+		_exdPanels->setAlpha(_fullScreenVideo
+			? 0.
+			: _controlsOpacity.current());
+	}
 	const auto content = finalContentRect();
 	const auto siblingType = (_over == Over::LeftStories)
 		? Stories::SiblingType::Left
@@ -2876,7 +3043,9 @@ OverlayWidget::ContentGeometry OverlayWidget::contentGeometry() const {
 		}
 		return result;
 	}
-	const auto controlsOpacity = _controlsOpacity.current();
+	const auto controlsOpacity = exdPanelsActive()
+		? 0.
+		: _controlsOpacity.current();
 	const auto toRotation = qreal(finalContentRotation());
 	const auto toRectRotated = QRectF(finalContentRect());
 	const auto toRectCenter = rect::center(toRectRotated);
@@ -2949,7 +3118,12 @@ void OverlayWidget::recountSkipTop() {
 	// to count correct _availableHeight in non-full-screen-video mode.
 	//
 	// Originally this is controls->y() - padding.bottom().
-	const auto bottom = (_streamed && _streamed->controls)
+	const auto bottom = (exdPanelsActive()
+			&& _streamed
+			&& _streamed->controls)
+		? ((_groupThumbs ? _groupThumbsTop : exdDockTop())
+			- st::mediaviewCaptionPadding.bottom())
+		: (_streamed && _streamed->controls)
 		? (controllerBottomNoFullScreenVideo
 			- _streamed->controls->height()
 			- 2 * st::mediaviewCaptionPadding.bottom())
@@ -3033,6 +3207,7 @@ void OverlayWidget::resizeContentByScreenSize() {
 		? (_minUsedTop + (_maxUsedHeight - _h) / 2)
 		: (_skipTop + (useh - _h) / 2);
 	_geometryAnimation.stop();
+	refreshExdZoom();
 }
 
 float64 OverlayWidget::radialProgress() const {
@@ -3426,6 +3601,7 @@ void OverlayWidget::hideControls(bool force) {
 		return;
 	} else if (!force) {
 		if (!_dropdown->isHidden()
+			|| (_exdPanels && _exdPanels->hovered())
 			|| (_streamed
 				&& _streamed->controls
 				&& _streamed->controls->hasMenu())
@@ -5614,6 +5790,7 @@ bool OverlayWidget::createStreamingObjects() {
 			}, sponsored->lifetime());
 		}
 		refreshClipControllerGeometry();
+		refreshExdPanels();
 	}
 	return true;
 }
@@ -5825,6 +6002,23 @@ void OverlayWidget::refreshClipControllerGeometry() {
 	const auto controllerBottom = (_groupThumbs && !_fullScreenVideo)
 		? _groupThumbsTop
 		: height();
+	if (exdPanelsActive()) {
+		const auto exdSkip = style::ConvertScale(14);
+		const auto size = PlaybackControls::ExdSize();
+		const auto exdWidth = std::min(size.width(), width() - 2 * exdSkip);
+		_streamed->controls->resize(
+			exdWidth,
+			size.height() + (_streamed->controls->hasTimestamps()
+				? st::mediaviewTimestampLabelHeight
+				: 0));
+		_streamed->controls->move(
+			(width() - exdWidth) / 2,
+			(height()
+				- _streamed->controls->height()
+				- style::ConvertScale(16)));
+		Ui::SendPendingMoveResizeEvents(_streamed->controls.get());
+		return;
+	}
 	const auto skip = st::mediaviewCaptionPadding.bottom();
 	const auto controllerWidth = std::min(
 		st::mediaviewControllerSize.width(),
@@ -6966,8 +7160,10 @@ void OverlayWidget::paint(not_null<Renderer*> renderer) {
 
 	const auto opacity = _fullScreenVideo ? 0. : _controlsOpacity.current();
 	if (opacity > 0) {
-		paintControls(renderer, opacity);
-		if (!_stories) {
+		if (!exdPanelsActive()) {
+			paintControls(renderer, opacity);
+		}
+		if (!_stories && !exdPanelsActive()) {
 			renderer->paintFooter(footerGeometry(), opacity);
 		}
 		if (!_stories && !_caption.isEmpty()) {
@@ -7736,12 +7932,16 @@ void OverlayWidget::paintCaptionContent(
 		}
 	} else {
 		p.setOpacity(opacity);
-		p.setBrush(st::mediaviewCaptionBg);
+		const auto exd = exdPanelsActive();
+		const auto radius = exd
+			? std::min(style::ConvertScale(20), outer.height() / 2)
+			: st::mediaviewCaptionRadius;
+		auto hq = PainterHighQualityEnabler(p);
+		p.setBrush(exd
+			? QBrush(Exd::Viewer::PanelBg())
+			: st::mediaviewCaptionBg->b);
 		p.setPen(Qt::NoPen);
-		p.drawRoundedRect(
-			outer,
-			st::mediaviewCaptionRadius,
-			st::mediaviewCaptionRadius);
+		p.drawRoundedRect(outer, radius, radius);
 	}
 	if (inner.intersects(clip)) {
 		p.setPen(st::mediaviewCaptionFg);
@@ -8166,6 +8366,7 @@ void OverlayWidget::setZoomLevel(
 			anim::easeOutCirc*/);
 	}
 	update();
+	refreshExdZoom();
 }
 
 OverlayWidget::Entity OverlayWidget::entityForUserPhotos(int index) const {
@@ -8854,6 +9055,13 @@ bool OverlayWidget::updateOverState(Over newState) {
 			result = false;
 		}
 		_over = newState;
+		if (_exdPanels) {
+			_exdPanels->setNavOver((newState == Over::Left)
+				? -1
+				: (newState == Over::Right)
+				? 1
+				: 0);
+		}
 		if (newState != Over::None) {
 			_animations[_over] = crl::now();
 			const auto i = _animationOpacities.find(_over);
@@ -9467,6 +9675,10 @@ void OverlayWidget::clearBeforeHide() {
 	_controlsState = ControlsShown;
 	_controlsOpacity = anim::value(1);
 	_helper->setControlsOpacity(1.);
+	if (_exdPanels) {
+		_exdPanels->clear();
+		_exdPanels->setAlpha(1.);
+	}
 	_groupThumbs = nullptr;
 	_groupThumbsRect = QRect();
 	_sponsoredButton = nullptr;
@@ -9512,7 +9724,23 @@ void OverlayWidget::receiveMouse() {
 void OverlayWidget::showDropdown() {
 	_dropdown->clearActions();
 	fillContextMenuActions(Ui::Menu::CreateAddActionCallback(_dropdown));
-	_dropdown->moveToRight(0, height() - _dropdown->height());
+	if (exdPanelsActive()) {
+		const auto from = (_streamed && _streamed->controls)
+			? _streamed->controls->exdGeometry(Exd::Viewer::Action::More)
+			: _exdPanels->geometryFor(Exd::Viewer::Action::More);
+		const auto skip = style::ConvertScale(8);
+		_dropdown->move(
+			std::clamp(
+				from.x() + from.width() - _dropdown->width() + skip,
+				0,
+				std::max(width() - _dropdown->width(), 0)),
+			std::max(
+				from.y() - _dropdown->height() + skip,
+				0));
+		_dropdown->raise();
+	} else {
+		_dropdown->moveToRight(0, height() - _dropdown->height());
+	}
 	_dropdown->showAnimated(Ui::PanelAnimation::Origin::BottomRight);
 	_dropdown->setFocus();
 	if (_stories) {

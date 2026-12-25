@@ -598,11 +598,11 @@ void FillAppearancePage(SectionBuilder &builder) {
 				.targetSection = ExdAvatarShapesId(),
 				.icon = M3Icon(&st::menuIconProfile, kM3SkyBlue),
 			});
-			builder.addButton({
-				.id = u"exd/molten_icon_packs"_q,
+			builder.addSectionButton({
 				.title = tr::lng_molten_icon_packs(),
+				.targetSection = ExdIconsId(),
 				.icon = M3Icon(&st::exdIconAppearance, kM3Green),
-				.onClick = [=] { Exd::Md3::ShowIconPacksBox(controller); },
+				.keywords = { u"icons"_q, u"icon"_q, u"pack"_q, u"svg"_q },
 			});
 			builder.addButton({
 				.id = u"exd/molten_custom_icon_packs"_q,
@@ -637,6 +637,13 @@ void FillAppearancePage(SectionBuilder &builder) {
 				u"m3_list_items"_q,
 				tr::lng_molten_m3_list_items(),
 				M3Icon(&st::menuIconSelect, kM3Crimson));
+			AddToggle(
+				builder,
+				u"settings_wide"_q,
+				tr::lng_exd_settings_layout(),
+				{ u"wide"_q, u"layout"_q, u"preview"_q, u"settings"_q },
+				tr::lng_exd_settings_intro_text(),
+				true);
 			AddToggle(
 				builder,
 				u"smooth_scroll"_q,

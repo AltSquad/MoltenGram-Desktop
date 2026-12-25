@@ -10,7 +10,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_exd.h"
 #include "exd/exd_config.h"
 #include "exd/exd_ai_chat.h"
+#include "exd/exd_grouped_row.h"
 #include "exd/exd_streamer.h"
+#include "exd/exd_wide_box.h"
+#include "exd/exd_wide_settings.h"
+#include "ui/painter.h"
 #include "api/api_cloud_password.h"
 #include "api/api_credits.h"
 #include "api/api_global_privacy.h"
@@ -202,6 +206,20 @@ Cover::Cover(
 	initViewers();
 	setupChildGeometry();
 
+	if (Exd::WideSettings::Enabled(controller)) {
+		paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(this);
+			auto hq = PainterHighQualityEnabler(p);
+			const auto side = style::ConvertScale(10);
+			p.fillPath(
+				Exd::Md3::RowShape(
+					rect().adjusted(side, 0, -side, -style::ConvertScale(8)),
+					true,
+					true),
+				Exd::WideBox::SideFill());
+		}, lifetime());
+	}
+
 	_userpic->setVideoAllowed(true);
 	_userpic->switchChangePhotoOverlay(_user->isSelf(), [=](
 			Ui::UserpicButton::ChosenImage chosen) {
@@ -384,7 +402,10 @@ void Cover::refreshQrButtonGeometry(int newWidth) {
 	if (!_qrButton) {
 		return;
 	}
-	const auto buttonTop = (height() - _qrButton->height()) / 2;
+	const auto skip = Exd::WideSettings::Enabled(_controller)
+		? style::ConvertScale(8)
+		: 0;
+	const auto buttonTop = (height() - skip - _qrButton->height()) / 2;
 	const auto buttonRight = st::infoProfileCover.rightSkip;
 	const auto inset = st::infoProfileLabeledButtonQrInset;
 	_qrButton->moveToRight(buttonRight - inset, buttonTop, newWidth);
@@ -394,14 +415,18 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	const auto session = builder.session();
 	const auto controller = builder.controller();
 	const auto showOther = builder.showOther();
+	const auto wide = controller
+		&& Exd::WideSettings::Enabled(controller);
 
-	builder.addButton({
-		.id = u"main/exd"_q,
-		.title = tr::lng_exd_title(),
-		.icon = { .icon = &st::exdIconLogo, .m3ColorTop = QColor(0x99, 0x3C, 0x38), .m3ColorBottom = QColor(0x99, 0x3C, 0x38) },
-		.onClick = [=] { showOther(ExdId()); },
-		.keywords = { u"moltengram"_q, u"molten"_q },
-	});
+	if (!wide) {
+		builder.addButton({
+			.id = u"main/exd"_q,
+			.title = tr::lng_exd_title(),
+			.icon = { .icon = &st::exdIconLogo, .m3ColorTop = QColor(0x99, 0x3C, 0x38), .m3ColorBottom = QColor(0x99, 0x3C, 0x38) },
+			.onClick = [=] { showOther(ExdId()); },
+			.keywords = { u"moltengram"_q, u"molten"_q },
+		});
+	}
 	if (Exd::Bool(u"ai_chat_main"_q)) {
 		const auto ai = builder.addButton({
 			.id = u"main/ai_chat"_q,
@@ -441,7 +466,11 @@ void BuildSectionButtons(SectionBuilder &builder) {
 					ai,
 					st::popupMenuWithIcons);
 				(*menu)->addAction(tr::lng_exd_ai_settings(tr::now), [=] {
-					showOther(ExdAiChatId());
+					if (controller) {
+						ShowExdAiBox(controller);
+					} else {
+						showOther(ExdAiChatId());
+					}
 				}, &st::menuIconSettings);
 				(*menu)->addAction(tr::lng_exd_ai_hide(tr::now), [=] {
 					Exd::Config::Instance().setBool(
@@ -472,74 +501,76 @@ void BuildSectionButtons(SectionBuilder &builder) {
 		});
 	}
 
-	builder.addSectionButton({
-		.title = tr::lng_settings_section_notify(),
-		.targetSection = NotificationsId(),
-		.icon = { .icon = &st::menuIconNotifications, .m3ColorTop = QColor(0xF4, 0x52, 0x55), .m3ColorBottom = QColor(0xDF, 0x39, 0x55) },
-		.keywords = { u"alerts"_q, u"sounds"_q, u"badge"_q },
-	});
+	if (!wide) {
+		builder.addSectionButton({
+			.title = tr::lng_settings_section_notify(),
+			.targetSection = NotificationsId(),
+			.icon = { .icon = &st::menuIconNotifications, .m3ColorTop = QColor(0xF4, 0x52, 0x55), .m3ColorBottom = QColor(0xDF, 0x39, 0x55) },
+			.keywords = { u"alerts"_q, u"sounds"_q, u"badge"_q },
+		});
 
-	builder.addSectionButton({
-		.title = tr::lng_settings_section_privacy(),
-		.targetSection = PrivacySecurityId(),
-		.icon = { .icon = &st::menuIconLock, .m3ColorTop = QColor(0x55, 0xCA, 0x47), .m3ColorBottom = QColor(0x27, 0xB4, 0x34) },
-		.keywords = { u"security"_q, u"passcode"_q, u"password"_q, u"2fa"_q },
-	});
+		builder.addSectionButton({
+			.title = tr::lng_settings_section_privacy(),
+			.targetSection = PrivacySecurityId(),
+			.icon = { .icon = &st::menuIconLock, .m3ColorTop = QColor(0x55, 0xCA, 0x47), .m3ColorBottom = QColor(0x27, 0xB4, 0x34) },
+			.keywords = { u"security"_q, u"passcode"_q, u"password"_q, u"2fa"_q },
+		});
 
-	builder.addSectionButton({
-		.title = tr::lng_settings_section_chat_settings(),
-		.targetSection = ChatId(),
-		.icon = { .icon = &st::menuIconChatBubble, .m3ColorTop = QColor(0xF0, 0x9F, 0x1B), .m3ColorBottom = QColor(0xE1, 0x8A, 0x11) },
-		.keywords = { u"themes"_q, u"appearance"_q, u"stickers"_q },
-	});
+		builder.addSectionButton({
+			.title = tr::lng_settings_section_chat_settings(),
+			.targetSection = ChatId(),
+			.icon = { .icon = &st::menuIconChatBubble, .m3ColorTop = QColor(0xF0, 0x9F, 0x1B), .m3ColorBottom = QColor(0xE1, 0x8A, 0x11) },
+			.keywords = { u"themes"_q, u"appearance"_q, u"stickers"_q },
+		});
 
-	{ // Folders
-		const auto preload = [=] {
-			session->data().chatsFilters().requestSuggested();
-		};
-		const auto hasFilters = session->data().chatsFilters().has()
-			|| session->settings().dialogsFiltersEnabled();
+		{ // Folders
+			const auto preload = [=] {
+				session->data().chatsFilters().requestSuggested();
+			};
+			const auto hasFilters = session->data().chatsFilters().has()
+				|| session->settings().dialogsFiltersEnabled();
 
-		auto shownProducer = hasFilters
-			? rpl::single(true) | rpl::type_erased
-			: (rpl::single(rpl::empty) | rpl::then(
-				session->appConfig().refreshed()
-			) | rpl::map([=] {
-			const auto enabled = session->appConfig().get<bool>(
-				u"dialog_filters_enabled"_q,
-				false);
-			if (enabled) {
+			auto shownProducer = hasFilters
+				? rpl::single(true) | rpl::type_erased
+				: (rpl::single(rpl::empty) | rpl::then(
+					session->appConfig().refreshed()
+				) | rpl::map([=] {
+				const auto enabled = session->appConfig().get<bool>(
+					u"dialog_filters_enabled"_q,
+					false);
+				if (enabled) {
+					preload();
+				}
+				return enabled;
+			}));
+
+			if (hasFilters) {
 				preload();
 			}
-			return enabled;
-		}));
 
-		if (hasFilters) {
-			preload();
+			builder.addButton({
+				.title = tr::lng_settings_section_filters(),
+				.icon = { .icon = &st::menuIconShowInFolder, .m3ColorTop = QColor(0x1C, 0xA5, 0xED), .m3ColorBottom = QColor(0x13, 0x87, 0xE1) },
+				.onClick = [=] { showOther(FoldersId()); },
+				.keywords = { u"filters"_q, u"tabs"_q },
+				.shown = std::move(shownProducer),
+			});
 		}
 
-		builder.addButton({
-			.title = tr::lng_settings_section_filters(),
-			.icon = { .icon = &st::menuIconShowInFolder, .m3ColorTop = QColor(0x1C, 0xA5, 0xED), .m3ColorBottom = QColor(0x13, 0x87, 0xE1) },
-			.onClick = [=] { showOther(FoldersId()); },
-			.keywords = { u"filters"_q, u"tabs"_q },
-			.shown = std::move(shownProducer),
+		builder.addSectionButton({
+			.title = tr::lng_settings_advanced(),
+			.targetSection = AdvancedId(),
+			.icon = { .icon = &st::menuIconManage, .m3ColorTop = QColor(0x4F, 0x85, 0xF6), .m3ColorBottom = QColor(0x35, 0x68, 0xE8) },
+			.keywords = { u"performance"_q, u"proxy"_q, u"experimental"_q },
+		});
+
+		builder.addSectionButton({
+			.title = tr::lng_settings_section_devices(),
+			.targetSection = CallsId(),
+			.icon = { .icon = &st::menuIconUnmute, .m3ColorTop = QColor(0x32, 0xC0, 0xCE), .m3ColorBottom = QColor(0x1D, 0x9C, 0xC6) },
+			.keywords = { u"sessions"_q, u"calls"_q },
 		});
 	}
-
-	builder.addSectionButton({
-		.title = tr::lng_settings_advanced(),
-		.targetSection = AdvancedId(),
-		.icon = { .icon = &st::menuIconManage, .m3ColorTop = QColor(0x4F, 0x85, 0xF6), .m3ColorBottom = QColor(0x35, 0x68, 0xE8) },
-		.keywords = { u"performance"_q, u"proxy"_q, u"experimental"_q },
-	});
-
-	builder.addSectionButton({
-		.title = tr::lng_settings_section_devices(),
-		.targetSection = CallsId(),
-		.icon = { .icon = &st::menuIconUnmute, .m3ColorTop = QColor(0x32, 0xC0, 0xCE), .m3ColorBottom = QColor(0x1D, 0x9C, 0xC6) },
-		.keywords = { u"sessions"_q, u"calls"_q },
-	});
 
 	builder.addButton({
 		.id = u"main/power"_q,
@@ -846,11 +877,15 @@ void Main::setupContent() {
 			.isPaused = isPaused,
 			.highlights = highlights,
 		});
-		builder.addDivider();
+		if (!Exd::WideSettings::Enabled(controller)) {
+			builder.addDivider();
+		}
 		builder.addSkip();
 		BuildValidationSuggestions(builder);
 		BuildSectionButtons(builder);
-		builder.addSkip();
+		if (!style::Md3Grouped()) {
+			builder.addSkip();
+		}
 		BuildInterfaceScale(builder);
 		BuildPremiumSection(builder);
 		BuildHelpSection(builder);

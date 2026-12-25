@@ -13,6 +13,8 @@
 
 #include <vector>
 
+class QWidget;
+
 namespace style {
 class palette;
 namespace internal {
@@ -40,8 +42,11 @@ void ApplyBeforeStyles();
 [[nodiscard]] bool Sliders();
 [[nodiscard]] bool RoundedSelection();
 [[nodiscard]] bool FloatingField();
+[[nodiscard]] bool PanelsGlass();
 [[nodiscard]] bool DrawerCorners();
 [[nodiscard]] bool Expressive();
+[[nodiscard]] QColor PlaqueBg(QColor base = QColor());
+[[nodiscard]] QColor PlaqueOutline(QColor base = QColor());
 [[nodiscard]] bool ProgressBars();
 [[nodiscard]] bool MonetDynamic();
 [[nodiscard]] QString MonetColor();
@@ -74,7 +79,13 @@ struct MonetPreset {
 [[nodiscard]] const std::vector<MonetPreset> &MonetPresets();
 void SetMonetColor(const QString &hex);
 
+void ShowHomeSettingsBox(not_null<Window::SessionController*> controller);
 void ShowSettingsBox(not_null<Window::SessionController*> controller);
+void SetupBoxLinks(
+	not_null<QWidget*> content,
+	not_null<Window::SessionController*> controller,
+	const char *property,
+	Fn<QString(QString key)> link);
 void ShowMonetColorBox(not_null<Window::SessionController*> controller);
 void ShowIconPacksBox(not_null<Window::SessionController*> controller);
 void ShowLiquidGlassBox(not_null<Window::SessionController*> controller);

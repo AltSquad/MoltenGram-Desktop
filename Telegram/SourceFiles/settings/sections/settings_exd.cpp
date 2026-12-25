@@ -21,13 +21,17 @@
 #include "exd/exd_plugins_ui.h"
 #include "exd/exd_update.h"
 #include "exd/exd_update_box.h"
+#include "exd/exd_wide_box.h"
+#include "exd/molten_icon_packs.h"
 #include "history/history.h"
 #include "info/profile/info_profile_emoji_status_panel.h"
 #include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "mainwindow.h"
 #include "settings/sections/settings_main.h"
 #include "settings/settings_common_session.h"
+#include "settings/settings_faq_suggestions.h"
 #include "ui/basic_click_handlers.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/single_choice_box.h"
@@ -1431,7 +1435,99 @@ std::vector<Type> AllCategorySections() {
 		ExdCloudId(),
 		ExdTranslateId(),
 		ExdProfileStylingId(),
+		ExdIconsId(),
 	};
+}
+
+std::vector<ExdFoundGroup> SearchAllImpl(
+		not_null<Window::SessionController*> controller,
+		const QString &query) {
+	const auto words = QueryWords(query);
+	if (words.isEmpty()) {
+		return {};
+	}
+	EnsureBaselineSearchEntries();
+	const auto exdSections = AllCategorySections();
+	auto exdMatches = std::vector<SearchMatch>();
+	auto tgMatches = std::vector<SearchMatch>();
+	auto seen = std::vector<QString>();
+	const auto tryAdd = [&](const SearchEntry &entry) {
+		const auto dedup = QString::number(quintptr(entry.sectionId.get()))
+			+ '|'
+			+ (entry.controlId.isEmpty() ? entry.title.toLower() : entry.controlId);
+		if (ranges::contains(seen, dedup)) {
+			return;
+		}
+		if (auto match = MatchEntry(entry, words)) {
+			seen.push_back(dedup);
+			if (ranges::contains(exdSections, entry.sectionId)) {
+				exdMatches.push_back(std::move(*match));
+			} else {
+				tgMatches.push_back(std::move(*match));
+			}
+		}
+	};
+	const auto &registry = Builder::SearchRegistry::Instance();
+	for (const auto &entry : registry.collectAll(&controller->session())) {
+		if (entry.id.isEmpty()) {
+			continue;
+		}
+		tryAdd({
+			.title = entry.title,
+			.subtitle = EntryPath(entry.section),
+			.keywords = entry.keywords.join(' '),
+			.sectionId = entry.section,
+			.controlId = entry.id,
+		});
+	}
+	for (const auto &entry : RegisteredSearchEntries()) {
+		tryAdd(entry);
+	}
+	ranges::stable_sort(exdMatches, ranges::greater(), &SearchMatch::score);
+	ranges::stable_sort(tgMatches, ranges::greater(), &SearchMatch::score);
+
+	auto groups = std::vector<ExdFoundGroup>();
+	const auto pushGroup = [&](
+			const QString &title,
+			const std::vector<SearchMatch> &matches,
+			int limit) {
+		if (matches.empty()) {
+			return;
+		}
+		auto group = ExdFoundGroup{ .title = title };
+		for (const auto &match : matches | ranges::views::take(limit)) {
+			group.list.push_back({
+				.id = match.entry.controlId,
+				.title = HighlightTitle(match.entry.title, match.matched),
+				.section = match.entry.sectionId,
+			});
+		}
+		groups.push_back(std::move(group));
+	};
+	pushGroup(u"MoltenGram"_q, exdMatches, 25);
+	pushGroup(u"Telegram"_q, tgMatches, 25);
+
+	auto faqGroup = ExdFoundGroup{ .title = tr::lng_settings_faq(tr::now) };
+	const auto &faq = controller->session().faqSuggestions();
+	for (const auto &faqEntry : faq.entries()) {
+		const auto entry = SearchEntry{
+			.title = faqEntry.title,
+			.subtitle = faqEntry.section,
+		};
+		if (const auto match = MatchEntry(entry, words)) {
+			faqGroup.list.push_back({
+				.url = faqEntry.url,
+				.title = HighlightTitle(faqEntry.title, match->matched),
+			});
+			if (int(faqGroup.list.size()) >= 15) {
+				break;
+			}
+		}
+	}
+	if (!faqGroup.list.empty()) {
+		groups.push_back(std::move(faqGroup));
+	}
+	return groups;
 }
 
 void AddCategorySearch(
@@ -2290,7 +2386,7 @@ void BuildAppearancePage(SectionBuilder &builder) {
 		ExdAppearanceId(), ExdGlassId(), ExdFontsId(), ExdQrId(),
 		ExdAvatarShapesId(), ExdChipFoldersId(), ExdFabId(),
 		ExdPillStackId(), ExdWeatherId(), ExdPlayerId(),
-		ExdNavigationId(), ExdHideElementsId(),
+		ExdNavigationId(), ExdHideElementsId(), ExdIconsId(),
 	}, [&] { FillAppearancePage(builder); });
 }
 void BuildChatsPage(SectionBuilder &builder) {
@@ -2313,6 +2409,116 @@ void BuildOtherPage(SectionBuilder &builder) {
 	AddCategorySearch(builder, { ExdOtherId(), ExdCloudId() }, [&] {
 		FillOtherPage(builder);
 	});
+}
+
+void FillIconsPage(SectionBuilder &builder) {
+	const auto controller = builder.controller();
+	AddCardSection(builder, tr::lng_molten_icon_packs(), [&] {
+		builder.addButton({
+			.id = u"exd/icon_pack_style"_q,
+			.title = tr::lng_molten_icon_packs(),
+			.icon = M3Icon(&st::exdIconAppearance, kM3Green),
+			.label = Config().intChanges(
+				u"icon_pack"_q
+			) | rpl::map([](int value) {
+				return (value == 1)
+					? tr::lng_exd_icon_pack_material(tr::now)
+					: tr::lng_exd_icon_pack_default(tr::now);
+			}),
+			.onClick = [=] {
+				if (controller) {
+					Exd::Md3::ShowIconPacksBox(controller);
+				}
+			},
+			.keywords = { u"icons"_q, u"material"_q, u"default"_q, u"style"_q },
+		});
+		if (controller) {
+			builder.addButton({
+				.id = u"exd/molten_custom_icon_packs_manage"_q,
+				.title = tr::lng_molten_custom_icon_packs(),
+				.icon = M3Icon(&st::menuIconDownload, kM3Orange),
+				.label = rpl::single(
+					QString::number(Exd::IconPacks::InstalledPacks().size())),
+				.onClick = [=] {
+					Exd::IconPacks::ShowIconPacksBox(controller);
+				},
+				.keywords = { u"svg"_q, u"icon"_q, u"packs"_q, u"custom"_q },
+			});
+		}
+	});
+	if (controller) {
+		builder.add([=](const WidgetContext &ctx) {
+			auto list = object_ptr<Ui::VerticalLayout>(ctx.container);
+			const auto raw = list.data();
+			const auto active = raw->lifetime().make_state<rpl::variable<QString>>(
+				Exd::IconPacks::ActivePackId());
+			const auto isRu = IsRuLocale();
+			const auto rebuild = raw->lifetime().make_state<Fn<void()>>();
+			*rebuild = [=] {
+				raw->clear();
+				const auto current = active->current();
+				Exd::Md3::AddSectionLabel(
+					raw,
+					isRu
+						? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044B\u0435 SVG-\u043D\u0430\u0431\u043E\u0440\u044B"_q
+						: u"Installed SVG Packs"_q);
+				const auto card = Exd::Md3::AddCard(raw);
+				Exd::Md3::AddCardRow(
+					card,
+					isRu
+						? u"\u0421\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u044B\u0435 \u0438\u043A\u043E\u043D\u043A\u0438"_q
+						: u"Default Icons"_q,
+					isRu
+						? u"\u0412\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0439 \u043D\u0430\u0431\u043E\u0440 Telegram"_q
+						: u"Built-in Telegram set"_q,
+					[=] {
+						Exd::IconPacks::SetActivePackId(QString());
+						*active = QString();
+						Exd::Md3::RepaintAll();
+					},
+					current.isEmpty()
+						? (isRu ? u"\u0410\u043A\u0442\u0438\u0432\u0435\u043D"_q : u"Active"_q)
+						: QString(),
+					QColor(),
+					QColor(),
+					current.isEmpty());
+				for (const auto &pack : Exd::IconPacks::InstalledPacks()) {
+					const auto isActive = (current == pack.id);
+					auto metaParts = QStringList();
+					if (!pack.author.isEmpty()) {
+						metaParts.push_back(pack.author);
+					}
+					if (!pack.version.isEmpty()) {
+						metaParts.push_back(u"v"_q + pack.version);
+					}
+					metaParts.push_back(QString::number(pack.iconCount) + u" SVG"_q);
+					Exd::Md3::AddCardRow(
+						card,
+						pack.name,
+						metaParts.join(u" \u00B7 "_q),
+						[=, id = pack.id] {
+							Exd::IconPacks::SetActivePackId(id);
+							*active = id;
+							Exd::Md3::RepaintAll();
+						},
+						isActive
+							? (isRu ? u"\u0410\u043A\u0442\u0438\u0432\u0435\u043D"_q : u"Active"_q)
+							: QString(),
+						QColor(),
+						QColor(),
+						isActive);
+				}
+				raw->resizeToWidth(raw->width());
+			};
+			active->changes() | rpl::on_next([=] {
+				if (*rebuild) {
+					(*rebuild)();
+				}
+			}, raw->lifetime());
+			(*rebuild)();
+			return SectionBuilder::WidgetToAdd{ .widget = std::move(list) };
+		});
+	}
 }
 
 template <int Index>
@@ -2359,6 +2565,7 @@ using ExdDeviceSpoof = ExdSection<30>;
 using ExdCloud = ExdSection<31>;
 using ExdTranslate = ExdSection<32>;
 using ExdProfileStyling = ExdSection<33>;
+using ExdIcons = ExdSection<34>;
 
 const auto kMainMeta = BuildHelper({ ExdMain::Id(), MainId(), &tr::lng_exd_title, &st::exdIconLogo }, BuildMain);
 const auto kGeneralMeta = BuildHelper({ ExdGeneral::Id(), ExdMain::Id(), &tr::lng_exd_general, &st::exdIconGeneral }, BuildGeneralPage);
@@ -2394,6 +2601,7 @@ const auto kDeviceSpoofMeta = BuildHelper({ ExdDeviceSpoof::Id(), ExdPrivacy::Id
 const auto kCloudMeta = BuildHelper({ ExdCloud::Id(), ExdOther::Id(), &tr::lng_exd_sync_title, &st::menuIconRestore }, FillCloudPage);
 const auto kTranslateMeta = BuildHelper({ ExdTranslate::Id(), ExdAiHub::Id(), &tr::lng_exd_cat_translate, &st::exdIconTranslate }, FillTranslatePage);
 const auto kProfileStylingMeta = BuildHelper({ ExdProfileStyling::Id(), ExdGeneral::Id(), &tr::lng_molten_profile_styling, &st::menuIconProfile }, FillProfileStylingPage);
+const auto kIconsMeta = BuildHelper({ ExdIcons::Id(), ExdAppearance::Id(), &tr::lng_molten_icon_packs, &st::exdIconAppearance }, FillIconsPage);
 
 [[nodiscard]] const BuildHelper &Meta(int index) {
 	switch (index) {
@@ -2431,6 +2639,7 @@ const auto kProfileStylingMeta = BuildHelper({ ExdProfileStyling::Id(), ExdGener
 	case 31: return kCloudMeta;
 	case 32: return kTranslateMeta;
 	case 33: return kProfileStylingMeta;
+	case 34: return kIconsMeta;
 	}
 	Unexpected("Index in Exd Meta.");
 }
@@ -2474,6 +2683,7 @@ const auto kProfileStylingMeta = BuildHelper({ ExdProfileStyling::Id(), ExdGener
 	case 31: return tr::lng_exd_sync_title();
 	case 32: return tr::lng_exd_cat_translate();
 	case 33: return tr::lng_molten_profile_styling();
+	case 34: return tr::lng_molten_icon_packs();
 	}
 	Unexpected("Index in Exd Title.");
 }
@@ -2642,6 +2852,27 @@ void ShowExdAppIconBox(not_null<Window::SessionController*> controller) {
 	ShowAppIconBoxImpl(controller);
 }
 
+void ShowExdAiBox(not_null<Window::SessionController*> controller) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(tr::lng_exd_ai_chat());
+		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+		Exd::WideBox::Fix(box, controller->widget(), true);
+		auto builder = Builder::SectionBuilder(Builder::WidgetContext{
+			.container = box->verticalLayout(),
+			.controller = controller,
+			.showOther = [=](Type type) {
+				box->closeBox();
+				controller->showSettings(type);
+			},
+			.isPaused = Window::PausedIn(
+				controller,
+				Window::GifPauseReason::Layer),
+		});
+		ExdUi::FillAiChatPage(builder);
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
 void ShowExdSupportBox(not_null<Window::SessionController*> controller) {
 	controller->showToast(tr::lng_exd_badge_about(tr::now));
 }
@@ -2754,5 +2985,29 @@ Type ExdDeviceSpoofId() { return ExdDeviceSpoof::Id(); }
 Type ExdCloudId() { return ExdCloud::Id(); }
 Type ExdTranslateId() { return ExdTranslate::Id(); }
 Type ExdProfileStylingId() { return ExdProfileStyling::Id(); }
+Type ExdIconsId() { return ExdIcons::Id(); }
+
+std::vector<ExdFoundGroup> ExdSearchAll(
+		not_null<Window::SessionController*> controller,
+		const QString &query) {
+	return ExdUi::SearchAllImpl(controller, query);
+}
+
+void OpenExdFound(
+		not_null<Window::SessionController*> controller,
+		const ExdFound &found,
+		Fn<void(Type)> show) {
+	if (!found.url.isEmpty()) {
+		UrlClickHandler::Open(found.url);
+		return;
+	}
+	if (!found.section) {
+		return;
+	}
+	if (!found.id.isEmpty()) {
+		controller->setHighlightControlId(found.id);
+	}
+	show(found.section);
+}
 
 } // namespace Settings

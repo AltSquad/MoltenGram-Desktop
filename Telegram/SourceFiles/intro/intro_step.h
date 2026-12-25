@@ -33,6 +33,9 @@ namespace Intro {
 namespace details {
 
 void ExdSetupFieldCard(not_null<QWidget*> field);
+void ExdSetupRowCard(
+	not_null<QWidget*> parent,
+	std::vector<not_null<QWidget*>> fields);
 
 struct Data;
 enum class StackAction;
@@ -61,8 +64,7 @@ public:
 		return *_account;
 	}
 
-	// It should not be called in StartWidget, in other steps it should be
-	// present and not changing.
+	// It should not be called in StartWidget.
 	[[nodiscard]] MTP::Sender &api() const;
 	void apiClear();
 
@@ -100,7 +102,15 @@ public:
 	[[nodiscard]] virtual rpl::producer<> nextButtonFocusRequests() const;
 
 	[[nodiscard]] int contentLeft() const;
-	[[nodiscard]] int contentTop() const;
+	[[nodiscard]] virtual int contentTop() const;
+	[[nodiscard]] virtual int exdContentHeight() const;
+	[[nodiscard]] virtual int exdNextTop() const;
+	[[nodiscard]] virtual int exdShape() const {
+		return 3;
+	}
+	[[nodiscard]] virtual rpl::producer<bool> exdNextEnabled() const {
+		return rpl::single(true);
+	}
 
 	void setErrorCentered(bool centered);
 	void showError(rpl::producer<QString> text);

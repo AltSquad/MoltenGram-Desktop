@@ -32,11 +32,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/effects/slide_animation.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/style/style_core.h"
 #include "ui/painter.h"
+#include "exd/exd_grouped_row.h"
 #include "base/event_filter.h"
 #include <QtGui/QPainterPath>
 #include <algorithm>
@@ -99,6 +99,61 @@ void ExdSetupFieldCard(not_null<QWidget*> field) {
 		}
 	}, back->lifetime());
 }
+
+void ExdSetupRowCard(
+		not_null<QWidget*> parent,
+		std::vector<not_null<QWidget*>> fields) {
+	const auto back = Ui::CreateChild<Ui::RpWidget>(parent.get());
+	back->setAttribute(Qt::WA_TransparentForMouseEvents);
+	const auto list = back->lifetime().make_state<
+		std::vector<not_null<QWidget*>>>(std::move(fields));
+	const auto sync = [=] {
+		auto area = QRect();
+		for (const auto field : *list) {
+			area = area.united(field->geometry());
+		}
+		area.setWidth(st::introNextButton.width);
+		back->setGeometry(area);
+		back->setVisible(!list->front()->isHidden());
+		back->lower();
+	};
+	sync();
+	for (const auto field : *list) {
+		base::install_event_filter(back, field, [=](not_null<QEvent*> e) {
+			const auto type = e->type();
+			if (type == QEvent::Move
+				|| type == QEvent::Resize
+				|| type == QEvent::Show
+				|| type == QEvent::Hide) {
+				sync();
+			} else if (type == QEvent::FocusIn || type == QEvent::FocusOut) {
+				back->update();
+			}
+			return base::EventFilterResult::Continue;
+		});
+	}
+	back->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(back);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto rect = QRectF(back->rect());
+		p.fillPath(
+			Exd::Md3::RowShape(rect, false, true),
+			anim::color(st::windowBg, st::windowFg, 0.055));
+		if (ranges::any_of(*list, [](not_null<QWidget*> field) {
+				return field->hasFocus();
+			})) {
+			const auto line = style::ConvertScaleExact(2.);
+			const auto half = line / 2.;
+			p.strokePath(
+				Exd::Md3::RowShape(
+					rect.marginsRemoved({ half, half, half, half }),
+					false,
+					true),
+				QPen(st::windowActiveTextFg, line));
+		}
+	}, back->lifetime());
+}
+
 namespace {
 
 void PrepareSupportMode(not_null<Main::Session*> session) {
@@ -127,7 +182,7 @@ Step::Step(
 , _account(account)
 , _data(data)
 , _hasCover(hasCover)
-, _title(this, _hasCover ? st::introCoverTitle : st::introTitle)
+, _title(this, _hasCover ? st::introCoverTitle : st::exdIntroTitle)
 , _description(
 	this,
 	object_ptr<Ui::FlatLabel>(
@@ -341,16 +396,16 @@ void Step::updateLabelsPosition() {
 		_title->moveToLeft((width() - _title->width()) / 2, contentTop() + st::introCoverTitleTop);
 		_description->moveToLeft((width() - _description->width()) / 2, contentTop() + st::introCoverDescriptionTop);
 	} else {
-		_title->moveToLeft(contentLeft() + st::buttonRadius, contentTop() + st::introTitleTop);
+		_title->moveToLeft(contentLeft(), contentTop() + st::introTitleTop);
 		_description->resizeToWidth(st::introDescription.minWidth);
-		_description->moveToLeft(contentLeft() + st::buttonRadius, contentTop() + st::introDescriptionTop);
+		_description->moveToLeft(contentLeft(), contentTop() + st::introDescriptionTop);
 	}
 	if (_error) {
 		if (_errorCentered) {
 			_error->entity()->resizeToWidth(width());
 		}
 		Ui::SendPendingMoveResizeEvents(_error->entity());
-		auto errorLeft = _errorCentered ? 0 : (contentLeft() + st::buttonRadius);
+		auto errorLeft = _errorCentered ? 0 : contentLeft();
 		_error->moveToLeft(errorLeft, errorTop());
 	}
 }
@@ -377,7 +432,7 @@ void Step::showFinished() {
 
 bool Step::paintAnimated(QPainter &p, QRect clip) {
 	if (_slideAnimation) {
-		_slideAnimation->paintFrame(p, (width() - st::introStepWidth) / 2, contentTop(), width());
+		_slideAnimation->paintFrame(p, (width() - st::introStepWidth) / 2, 0, width());
 		if (!_slideAnimation->animating()) {
 			showFinished();
 			return false;
@@ -497,139 +552,7 @@ void Step::prepareCoverMask() {
 	_coverMask = Ui::PixmapFromImage(std::move(mask));
 }
 
-namespace {
-
-struct TintedBannerCache {
-	QImage source;
-	QImage tinted;
-	QRgb bgKey = 0;
-	QRgb dotKey = 0;
-	QRgb logoKey = 0;
-};
-
-[[nodiscard]] const QImage &ResolveTintedIntroBanner(
-		const QColor &bgColor,
-		const QColor &dotColor,
-		const QColor &logoColor) {
-	static TintedBannerCache cache;
-	if (cache.source.isNull()) {
-		cache.source = QImage(u":/gui/art/molten_intro_banner.png"_q)
-			.convertToFormat(QImage::Format_ARGB32);
-	}
-	if (cache.source.isNull()) {
-		return cache.source;
-	}
-	const auto bgRgba = bgColor.rgba();
-	const auto dotRgba = dotColor.rgba();
-	const auto logoRgba = logoColor.rgba();
-	if (!cache.tinted.isNull()
-		&& cache.bgKey == bgRgba
-		&& cache.dotKey == dotRgba
-		&& cache.logoKey == logoRgba) {
-		return cache.tinted;
-	}
-	const auto w = cache.source.width();
-	const auto h = cache.source.height();
-	QImage out(w, h, QImage::Format_ARGB32);
-
-	const auto bgR = bgColor.redF();
-	const auto bgG = bgColor.greenF();
-	const auto bgB = bgColor.blueF();
-	const auto dDotR = dotColor.redF() - bgR;
-	const auto dDotG = dotColor.greenF() - bgG;
-	const auto dDotB = dotColor.blueF() - bgB;
-	const auto dLogoR = logoColor.redF() - bgR;
-	const auto dLogoG = logoColor.greenF() - bgG;
-	const auto dLogoB = logoColor.blueF() - bgB;
-
-	// Reference dark-red source (#160607 bg, #8a3339 dots, #fffcfa logo)
-	// unmixed via 2x2 inverse on (R, (G+B)/2) into per-pixel (dot, logo) weights.
-	constexpr auto kSrcBgR = 22.0 / 255.0;
-	constexpr auto kSrcBgGB = 6.5 / 255.0;
-	constexpr auto kM00 = 3.6033983;
-	constexpr auto kM01 = -3.4314573;
-	constexpr auto kM10 = -0.69954604;
-	constexpr auto kM11 = 1.7083651;
-
-	const auto fadeX = std::max(1.0, w * 0.09);
-	const auto fadeY = std::max(1.0, h * 0.16);
-	const auto smoothstep = [](float64 t) {
-		const auto c = std::clamp(t, 0.0, 1.0);
-		return c * c * (3.0 - 2.0 * c);
-	};
-
-	for (auto y = 0; y < h; ++y) {
-		const auto *srcLine = reinterpret_cast<const QRgb*>(
-			cache.source.constScanLine(y));
-		auto *dstLine = reinterpret_cast<QRgb*>(out.scanLine(y));
-		const auto alphaY = smoothstep(
-			std::min(y + 0.5, h - 0.5 - y) / fadeY);
-		for (auto x = 0; x < w; ++x) {
-			const auto alphaX = smoothstep(
-				std::min(x + 0.5, w - 0.5 - x) / fadeX);
-			const auto px = srcLine[x];
-			const auto dr = (qRed(px) / 255.0) - kSrcBgR;
-			const auto dgb = ((qGreen(px) + qBlue(px)) / 510.0) - kSrcBgGB;
-			const auto wDot = std::clamp(kM00 * dr + kM01 * dgb, 0.0, 1.0);
-			const auto wLogo = std::clamp(kM10 * dr + kM11 * dgb, 0.0, 1.0);
-			const auto r = std::clamp(bgR + wDot * dDotR + wLogo * dLogoR, 0.0, 1.0);
-			const auto g = std::clamp(bgG + wDot * dDotG + wLogo * dLogoG, 0.0, 1.0);
-			const auto b = std::clamp(bgB + wDot * dDotB + wLogo * dLogoB, 0.0, 1.0);
-			dstLine[x] = qRgba(
-				int(r * 255.0 + 0.5),
-				int(g * 255.0 + 0.5),
-				int(b * 255.0 + 0.5),
-				int(alphaX * alphaY * 255.0 + 0.5));
-		}
-	}
-	cache.tinted = std::move(out);
-	cache.bgKey = bgRgba;
-	cache.dotKey = dotRgba;
-	cache.logoKey = logoRgba;
-	return cache.tinted;
-}
-
-} // namespace
-
 void Step::paintCover(QPainter &p, int top) {
-	const auto windowBg = st::windowBg->c;
-	const auto accent = st::windowBgActive->c;
-	const auto isDark = (windowBg.lightnessF() < 0.5);
-	const auto hue = (accent.hslHueF() >= 0.0) ? accent.hslHueF() : 0.98;
-	const auto sat = std::max(0.0, double(accent.hslSaturationF()));
-	const auto bgColor = isDark
-		? QColor::fromHslF(hue, std::clamp(sat * 0.70, 0.0, 0.55), 0.055)
-		: QColor::fromHslF(hue, std::clamp(sat * 0.65, 0.0, 0.55), 0.95);
-	const auto dotColor = isDark
-		? QColor::fromHslF(hue, std::clamp(sat * 0.65, 0.0, 0.48), 0.42)
-		: QColor::fromHslF(hue, std::clamp(sat * 0.60, 0.0, 0.44), 0.57);
-	const auto logoColor = isDark
-		? QColor::fromHslF(hue, std::min(sat * 0.15, 0.10), 0.99)
-		: QColor::fromHslF(hue, std::min(sat * 0.15, 0.10), 0.02);
-
-	const auto &banner = ResolveTintedIntroBanner(bgColor, dotColor, logoColor);
-	if (!banner.isNull()) {
-		const auto coverHeight = std::max(0, top + st::introCoverHeight);
-		if (coverHeight > 0) {
-			const auto fitW = float64(width()) / banner.width();
-			const auto fitH = (float64(st::introCoverHeight) * 0.92) / banner.height();
-			// Fit cleanly inside coverHeight without clipping top/bottom or wordmark.
-			const auto scale = std::min(fitW, fitH);
-			const auto bannerWidth = banner.width() * scale;
-			const auto bannerHeight = banner.height() * scale;
-			p.save();
-			p.setClipRect(QRect(0, 0, width(), coverHeight));
-			p.fillRect(QRect(0, 0, width(), coverHeight), bgColor);
-			p.setRenderHint(QPainter::SmoothPixmapTransform);
-			p.drawImage(QRectF(
-				(width() - bannerWidth) / 2.,
-				top + (st::introCoverHeight - bannerHeight) / 2.,
-				bannerWidth,
-				bannerHeight), banner);
-			p.restore();
-		}
-		return;
-	}
 	auto coverHeight = top + st::introCoverHeight;
 	if (coverHeight > 0) {
 		p.drawPixmap(
@@ -691,9 +614,17 @@ int Step::contentLeft() const {
 	return (width() - st::introNextButton.width) / 2;
 }
 
+int Step::exdContentHeight() const {
+	return st::introNextTop + st::introNextButton.height;
+}
+
+int Step::exdNextTop() const {
+	return st::introNextTop;
+}
+
 int Step::contentTop() const {
-	auto result = (height() - st::introHeight) / 2;
-	accumulate_max(result, st::introStepTopMin);
+	auto result = (height() - exdContentHeight()) / 2;
+	accumulate_max(result, st::exdIntroTop);
 	if (_hasCover) {
 		const auto currentHeightFull = result + st::introNextTop + st::introContentTopAdd;
 		auto added = 1. - std::clamp(
@@ -776,10 +707,9 @@ QPixmap Step::prepareContentSnapshot() {
 
 QPixmap Step::prepareSlideAnimation() {
 	auto grabLeft = (width() - st::introStepWidth) / 2;
-	auto grabTop = contentTop();
 	return Ui::GrabWidget(
 		this,
-		QRect(grabLeft, grabTop, st::introStepWidth, st::introStepHeight));
+		QRect(grabLeft, 0, st::introStepWidth, height()));
 }
 
 void Step::showAnimated(Animate animate) {
@@ -790,7 +720,7 @@ void Step::showAnimated(Animate animate) {
 		auto slideLeft = (animate == Animate::Back);
 		_slideAnimation->start(
 			slideLeft,
-			[=] { update(0, contentTop(), width(), st::introStepHeight); },
+			[=] { update(); },
 			st::introSlideDuration);
 	} else {
 		_a_show.start([this] { update(); }, 0., 1., st::introCoverDuration);

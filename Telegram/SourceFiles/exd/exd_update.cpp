@@ -38,6 +38,7 @@ struct State {
 	QString assetUrl;
 	QString assetName;
 	QString assetDigest;
+	qint64 assetSize = 0;
 	QString downloaded;
 	QString notes;
 	QDateTime published;
@@ -220,6 +221,7 @@ void Apply(const QJsonObject &object, Fn<void(CheckResult)> done) {
 	state.assetUrl = QString();
 	state.assetName = QString();
 	state.assetDigest = QString();
+	state.assetSize = 0;
 	for (const auto &asset : object.value(u"assets"_q).toArray()) {
 		const auto info = asset.toObject();
 		const auto name = info.value(u"name"_q).toString();
@@ -235,6 +237,7 @@ void Apply(const QJsonObject &object, Fn<void(CheckResult)> done) {
 			state.assetName = name;
 			state.assetUrl = url;
 			state.assetDigest = digest.mid(7).toLower();
+			state.assetSize = qint64(info.value(u"size"_q).toInteger());
 			break;
 		}
 	}
@@ -349,6 +352,7 @@ Release LatestRelease() {
 		.prerelease = state.prerelease,
 		.newer = state.newer,
 		.installable = Installed() && !state.assetUrl.isEmpty(),
+		.size = state.assetSize,
 	};
 }
 

@@ -22,7 +22,7 @@ class QPainter;
 
 namespace Ui {
 class IconButton;
-class RoundButton;
+class RippleButton;
 class InputField;
 } // namespace Ui
 
@@ -302,7 +302,7 @@ private:
 	int _forwardedCount = 0;
 	bool _fromScheduled = false;
 	object_ptr<Ui::IconButton> _close;
-	object_ptr<Ui::RoundButton> _reply;
+	object_ptr<Ui::RippleButton> _reply;
 	object_ptr<Background> _background = { nullptr };
 	object_ptr<Ui::InputField> _replyArea = { nullptr };
 	object_ptr<Ui::IconButton> _replySend = { nullptr };

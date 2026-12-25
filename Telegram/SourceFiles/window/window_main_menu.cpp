@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_feed.h"
 #include "exd/exd_navigation.h"
 #include "exd/exd_streamer.h"
+#include "exd/exd_winter.h"
 #include "exd/exd_plugins_ui.h"
 #include "exd/molten_chat_extras.h"
 #include "core/version.h"
@@ -533,10 +534,19 @@ MainMenu::MainMenu(
 		};
 		rpl::combine(
 			Window::Theme::IsNightModeValue(),
-			Exd::Config::Instance().boolChanges(u"force_snow"_q)
-		) | rpl::on_next([=](bool isNightMode, bool forceSnow) {
+			Exd::Config::Instance().boolChanges(u"force_snow"_q),
+			Exd::Winter::ActiveValue(),
+			Exd::Config::Instance().intChanges(u"winter_mode"_q)
+		) | rpl::on_next([=](
+				bool isNightMode,
+				bool forceSnow,
+				bool winterActive,
+				int winterMode) {
 			snowLifetime->destroy();
-			const auto seasonal = CanCheckSpecialEvent() && CheckSpecialEvent();
+			const auto seasonal = CanCheckSpecialEvent()
+				&& CheckSpecialEvent()
+				&& (winterMode != int(Exd::Winter::Mode::Off))
+				&& !winterActive;
 			if (forceSnow || (seasonal && isNightMode)) {
 				rebuild();
 			}

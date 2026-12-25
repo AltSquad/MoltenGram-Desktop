@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "exd/exd_config.h"
 #include "exd/exd_md3.h"
+#include "exd/exd_wide_settings.h"
 #include "lottie/lottie_icon.h"
 #include "menu/menu_send_details.h"
 #include "settings/settings_key_navigation.h"
@@ -149,9 +150,12 @@ HighlightOverlay::HighlightOverlay(
 		const auto r = rect();
 		switch (_args.shape) {
 		case HighlightShape::Rect:
-			if (_args.radius > 0) {
+			if (_args.radius > 0 || style::Md3Grouped()) {
+				const auto radius = (_args.radius > 0)
+					? _args.radius
+					: style::ConvertScale(14);
 				auto hq = PainterHighQualityEnabler(p);
-				p.drawRoundedRect(r, _args.radius, _args.radius);
+				p.drawRoundedRect(r, radius, radius);
 			} else {
 				p.drawRect(r);
 			}
@@ -288,7 +292,11 @@ void HighlightWidget(QWidget *target, HighlightArgs &&args) {
 			break;
 		}
 	}
-	new HighlightOverlay(target, std::move(args));
+	static auto last = QPointer<QWidget>();
+	if (const auto previous = last.data()) {
+		delete previous;
+	}
+	last = new HighlightOverlay(target, std::move(args));
 }
 
 void ScrollToWidget(not_null<QWidget*> target) {
