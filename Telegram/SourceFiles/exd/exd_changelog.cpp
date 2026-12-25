@@ -1,4 +1,5 @@
 #include "exd/exd_changelog.h"
+#include "exd/exd_loading_skeleton.h"
 #include "exd/exd_update_box.h"
 
 #include "base/call_delayed.h"
@@ -229,14 +230,19 @@ void Fill(
 			style::ConvertScale(6)));
 	if (state.releases.empty()) {
 		const auto card = Exd::Md3::AddCard(content, 12);
-		card->add(
-			object_ptr<Ui::FlatLabel>(
+		if (state.failed) {
+			card->add(
+				object_ptr<Ui::FlatLabel>(
+					card,
+					tr::lng_exd_changelog_failed(),
+					st::boxLabel),
+				style::margins(cardPadH, cardPadV, cardPadH, cardPadV));
+		} else {
+			Exd::LoadingSkeleton::Add(
 				card,
-				(state.failed
-					? tr::lng_exd_changelog_failed()
-					: tr::lng_exd_changelog_loading()),
-				st::boxLabel),
-			style::margins(cardPadH, cardPadV, cardPadH, cardPadV));
+				Exd::LoadingSkeleton::Shape::Text,
+				5);
+		}
 		return;
 	}
 	for (const auto &release : state.releases) {

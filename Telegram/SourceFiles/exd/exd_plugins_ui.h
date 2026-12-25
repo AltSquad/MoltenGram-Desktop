@@ -44,6 +44,8 @@ void ChooseAndInstall(not_null<Window::SessionController*> controller);
 void ShowPluginsWindow(
 	not_null<Window::SessionController*> controller,
 	bool engine = false);
+void ShowPluginStoreWindow(
+	not_null<Window::SessionController*> controller);
 void ShowPortBox(
 	not_null<Window::SessionController*> controller,
 	const QString &path);

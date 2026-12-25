@@ -1557,8 +1557,11 @@ void PaintPills(
 		if (useGlass) {
 			auto glassStyle = Exd::Md3::CurrentLiquidGlassStyle();
 			glassStyle.shadow = 0;
+			glassStyle.rim = 0;
+			glassStyle.refraction = 0;
+			glassStyle.dispersion = 0;
 			glassStyle.tint = baseFill;
-			glassStyle.tintAmount = std::max(glassStyle.tintAmount, isActivePill ? 44 : 34);
+			glassStyle.tintAmount = std::max(glassStyle.tintAmount, isActivePill ? 36 : 24);
 			p.save();
 			p.setClipPath(path, Qt::IntersectClip);
 			Exd::Md3::PaintLiquidGlass(p, rectF, r, glassStyle);
@@ -1576,20 +1579,6 @@ void PaintPills(
 			p.setPen(Qt::NoPen);
 			p.setBrush(effectiveFill);
 			p.drawPath(path);
-
-			p.save();
-			p.setClipPath(path, Qt::IntersectClip);
-			auto contour = isActivePill
-				? baseText
-				: (md3Enabled ? tokens.outlineVariant : st::windowFg->c);
-			const auto baseContourAlpha = isActivePill
-				? 0.18
-				: (dark ? 0.28 : 0.42);
-			contour.setAlphaF(hovered ? std::min(0.65, baseContourAlpha + 0.14) : baseContourAlpha);
-			p.setPen(QPen(contour, style::ConvertScaleExact(1.25)));
-			p.setBrush(Qt::NoBrush);
-			p.drawPath(path);
-			p.restore();
 		}
 
 		// Guarantee WCAG AA (>= 4.5:1) text and icon contrast in both light & dark themes

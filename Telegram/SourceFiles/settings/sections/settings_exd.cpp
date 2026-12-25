@@ -2022,27 +2022,6 @@ void PartPluginsPort(SectionBuilder &builder) {
 				}
 			},
 		});
-		builder.addButton({
-			.id = u"exd/port_llm_endpoint"_q,
-			.title = tr::lng_exd_port_endpoint(),
-			.icon = M3Icon(&st::menuIconLink, kM3SkyBlue),
-			.label = Config().stringChanges(
-				u"port_llm_endpoint"_q
-			) | rpl::map([](const QString &endpoint) {
-				return endpoint.trimmed().isEmpty()
-					? tr::lng_exd_guard_llm_model_default(tr::now)
-					: endpoint.trimmed();
-			}),
-			.onClick = [=] {
-				if (controller) {
-					ShowStringBox(
-						controller,
-						u"port_llm_endpoint"_q,
-						tr::lng_exd_port_endpoint(),
-						tr::lng_exd_port_endpoint_placeholder());
-				}
-			},
-		});
 		AddChoice(
 			builder,
 			u"port_llm_mode"_q,
@@ -2220,6 +2199,17 @@ void BuildPlugins(SectionBuilder &builder) {
 			tr::lng_exd_plugins_safe_about());
 		builder.addSkip();
 		builder.card([&] {
+			builder.addButton({
+				.id = u"exd/plugins_open_store"_q,
+				.title = tr::lng_exd_catalog_nav(),
+				.icon = M3Icon(&st::menuIconShop, kM3Orange),
+				.onClick = [=] {
+					if (controller) {
+						Exd::Plugins::ShowPluginStoreWindow(controller);
+					}
+				},
+				.keywords = { u"store"_q, u"catalog"_q, u"discover"_q, u"plugins"_q },
+			});
 			builder.addButton({
 				.id = u"exd/plugins_open_manager"_q,
 				// TODO(settings-integrator): lng_molten_open_plugins_manager

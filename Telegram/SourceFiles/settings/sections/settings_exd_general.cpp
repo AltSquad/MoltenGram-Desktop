@@ -35,7 +35,6 @@
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
-#include <QtCore/QFileInfo>
 #include <QtCore/QLocale>
 #include <QtCore/QTime>
 #include <QtCore/QUrl>
@@ -74,41 +73,17 @@ void RegisterGeneralSearchEntries() {
 		ExdGeneralId(),
 		u"exd/molten_badges_enabled"_q);
 	add(
-		LocalizedNow(u"Default Profile Tab"_q, u"\u0412\u043A\u043B\u0430\u0434\u043A\u0430 \u043F\u0440\u043E\u0444\u0438\u043B\u044F \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E"_q),
-		LocalizedNow(u"Posts, Media, Files, Links, Music, Voice, GIFs"_q, u"\u041F\u043E\u0441\u0442\u044B, \u041C\u0435\u0434\u0438\u0430, \u0424\u0430\u0439\u043B\u044B, \u0421\u0441\u044B\u043B\u043A\u0438, \u041C\u0443\u0437\u044B\u043A\u0430, \u0413\u043E\u043B\u043E\u0441, GIF"_q),
-		u"default_profile_tab profile tab media files links"_q,
-		ExdGeneralId(),
-		u"exd/default_profile_tab"_q);
-	add(
-		LocalizedNow(u"Keep Downloads on Chat Leave"_q, u"\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0430\u0442\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 \u043F\u0440\u0438 \u0432\u044B\u0445\u043E\u0434\u0435 \u0438\u0437 \u0447\u0430\u0442\u0430"_q),
-		LocalizedNow(u"Background file downloads"_q, u"\u0424\u043E\u043D\u043E\u0432\u0430\u044F \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0444\u0430\u0439\u043B\u043E\u0432"_q),
-		u"keep_downloads_on_chat_leave download leave chat background"_q,
-		ExdGeneralId(),
-		u"exd/keep_downloads_on_chat_leave"_q);
-	add(
-		LocalizedNow(u"Save to Chat Subfolder"_q, u"\u0421\u043E\u0445\u0440\u0430\u043D\u044F\u0442\u044C \u0432 \u043F\u043E\u0434\u043F\u0430\u043F\u043A\u0443 \u0447\u0430\u0442\u0430"_q),
-		LocalizedNow(u"Custom download folder & subfolders"_q, u"\u041F\u0443\u0442\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F \u0438 \u043F\u043E\u0434\u043F\u0430\u043F\u043A\u0438"_q),
-		u"save_to_chat_subfolder custom_save_path storage download folder path"_q,
-		ExdGeneralId(),
-		u"exd/save_to_chat_subfolder"_q);
-	add(
 		LocalizedNow(u"Crash Log Viewer"_q, u"\u0416\u0443\u0440\u043D\u0430\u043B \u0441\u0431\u043E\u0435\u0432"_q),
 		LocalizedNow(u"Inspect logs & auto-sanitize"_q, u"\u041F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u043B\u043E\u0433\u043E\u0432 \u0438 \u0430\u0432\u0442\u043E\u043E\u0447\u0438\u0441\u0442\u043A\u0430"_q),
 		u"crash log diagnostics sanitize dump report"_q,
 		ExdGeneralId(),
 		u"exd/crash_log_viewer"_q);
 	add(
-		LocalizedNow(u"Update Channel"_q, u"\u041A\u0430\u043D\u0430\u043B \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0439"_q),
-		LocalizedNow(u"Stable, Beta, Canary, auto-check, auto-download"_q, u"Stable, Beta, Canary, \u0430\u0432\u0442\u043E\u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0430, \u0430\u0432\u0442\u043E\u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0430"_q),
-		u"update channel stable beta canary exd_update_beta exd_update_canary auto check download"_q,
+		LocalizedNow(u"Beta Updates"_q, u"\u0411\u0435\u0442\u0430-\u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F"_q),
+		LocalizedNow(u"Receive beta pre-releases & auto-update mode"_q, u"\u041F\u043E\u043B\u0443\u0447\u0430\u0442\u044C \u0431\u0435\u0442\u0430-\u0440\u0435\u043B\u0438\u0437\u044B \u0438 \u0440\u0435\u0436\u0438\u043C \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0439"_q),
+		u"update channel stable beta exd_update_beta prerelease auto_update"_q,
 		ExdUpdatesId(),
-		u"exd/update_channel"_q);
-	add(
-		LocalizedNow(u"DNS & IPv6"_q, u"DNS \u0438 IPv6"_q),
-		LocalizedNow(u"System, DoH Cloudflare, Google, AdGuard"_q, u"\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0439, DoH Cloudflare, Google, AdGuard"_q),
-		u"dns doh cloudflare google adguard ipv6 use_ipv6 dns_type network"_q,
-		ExdNetworkId(),
-		u"exd/dns_type"_q);
+		u"exd/exd_update_beta"_q);
 	add(
 		LocalizedNow(u"Cloud Sync Options"_q, u"\u041F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u043E\u0431\u043B\u0430\u0447\u043D\u043E\u0439 \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u0438"_q),
 		LocalizedNow(u"Auto-sync & include API keys"_q, u"\u0410\u0432\u0442\u043E\u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0430\u0446\u0438\u044F \u0438 \u043A\u043B\u044E\u0447\u0438 API"_q),
@@ -127,75 +102,6 @@ void RegisterGeneralSearchEntries() {
 		u"reset danger clear factory defaults"_q,
 		ExdOtherId(),
 		u"exd/reset"_q);
-}
-
-void AddLocalizedChoice(
-		SectionBuilder &builder,
-		const QString &id,
-		rpl::producer<QString> title,
-		std::vector<QString> options,
-		Fn<int()> get,
-		Fn<void(int)> set,
-		std::vector<QString> keys = {},
-		QStringList keywords = {},
-		const style::icon *icon = nullptr,
-		std::optional<M3Pair> m3Colors = std::nullopt) {
-	const auto controller = builder.controller();
-	const auto currentText = [=] {
-		const auto idx = std::clamp(
-			get(),
-			0,
-			std::max(0, int(options.size()) - 1));
-		return options.empty() ? QString() : options[idx];
-	};
-	const auto labelVar = std::make_shared<rpl::variable<QString>>(
-		currentText());
-	auto descriptor = IconDescriptor{ icon };
-	if (icon && m3Colors) {
-		descriptor = M3Icon(icon, *m3Colors);
-	}
-	const auto button = builder.addButton({
-		.id = id,
-		.title = std::move(title),
-		.st = icon ? nullptr : &st::settingsButtonNoIcon,
-		.icon = std::move(descriptor),
-		.label = labelVar->value(),
-		.onClick = [=] {
-			if (!controller || options.empty()) {
-				return;
-			}
-			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-				box->setTitle(rpl::single(currentText()));
-				const auto group = std::make_shared<Ui::RadiobuttonGroup>(
-					std::clamp(get(), 0, int(options.size()) - 1));
-				for (auto i = 0; i < int(options.size()); ++i) {
-					box->addRow(object_ptr<Ui::Radiobutton>(
-						box,
-						group,
-						i,
-						options[i],
-						st::defaultBoxCheckbox));
-				}
-				box->addButton(tr::lng_settings_save(), [=] {
-					set(group->current());
-					*labelVar = currentText();
-					box->closeBox();
-				});
-				box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
-			}));
-		},
-		.keywords = std::move(keywords),
-	});
-	if (button) {
-		for (const auto &key : keys) {
-			Config().changes(
-			) | rpl::filter([=](const QString &changed) {
-				return changed == key;
-			}) | rpl::on_next([=](const QString &) {
-				*labelVar = currentText();
-			}, button->lifetime());
-		}
-	}
 }
 
 void ShowCrashLogViewer(not_null<Window::SessionController*> controller) {
@@ -541,7 +447,6 @@ void ShowPresetsBox(not_null<Window::SessionController*> controller) {
 void FillGeneralPage(SectionBuilder &builder) {
 	RegisterGeneralSearchEntries();
 	const auto controller = builder.controller();
-	const auto session = builder.session();
 
 	AddCardSection(builder, tr::lng_exd_general(), [&] {
 		AddToggle(
@@ -560,51 +465,6 @@ void FillGeneralPage(SectionBuilder &builder) {
 			builder,
 			u"filter_zalgo"_q,
 			tr::lng_exd_filter_zalgo());
-		AddLocalizedChoice(
-			builder,
-			u"exd/default_profile_tab"_q,
-			Localized(
-				u"Default profile tab"_q,
-				u"\u0412\u043A\u043B\u0430\u0434\u043A\u0430 \u043F\u0440\u043E\u0444\u0438\u043B\u044F \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E"_q),
-			{
-				LocalizedNow(u"Posts"_q, u"\u041F\u043E\u0441\u0442\u044B"_q),
-				LocalizedNow(u"Media"_q, u"\u041C\u0435\u0434\u0438\u0430"_q),
-				LocalizedNow(u"Files"_q, u"\u0424\u0430\u0439\u043B\u044B"_q),
-				LocalizedNow(u"Links"_q, u"\u0421\u0441\u044B\u043B\u043A\u0438"_q),
-				LocalizedNow(u"Music"_q, u"\u041C\u0443\u0437\u044B\u043A\u0430"_q),
-				LocalizedNow(u"Voice"_q, u"\u0413\u043E\u043B\u043E\u0441"_q),
-				LocalizedNow(u"GIFs"_q, u"GIF"_q),
-			},
-			[] { return Exd::Int(u"default_profile_tab"_q); },
-			[](int v) { Config().setInt(u"default_profile_tab"_q, v); },
-			{ u"default_profile_tab"_q },
-			{ u"profile"_q, u"tab"_q, u"default"_q });
-		AddToggle(
-			builder,
-			u"keep_downloads_on_chat_leave"_q,
-			Localized(
-				u"Keep downloads on chat leave"_q,
-				u"\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0430\u0442\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 \u043F\u0440\u0438 \u0432\u044B\u0445\u043E\u0434\u0435 \u0438\u0437 \u0447\u0430\u0442\u0430"_q),
-			{ u"download"_q, u"leave"_q, u"chat"_q, u"background"_q },
-			Localized(
-				u"Do not cancel active downloads when closing a chat"_q,
-				u"\u041D\u0435 \u043E\u0442\u043C\u0435\u043D\u044F\u0442\u044C \u0430\u043A\u0442\u0438\u0432\u043D\u044B\u0435 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 \u043F\u0440\u0438 \u0437\u0430\u043A\u0440\u044B\u0442\u0438\u0438 \u0447\u0430\u0442\u0430"_q));
-		const auto hideArchive = builder.addButton({
-			.id = u"exd/hide_archive"_q,
-			.title = tr::lng_exd_hide_archive(),
-			.st = &st::settingsButtonNoIcon,
-			.toggled = rpl::single(session->settings().archiveInMainMenu()),
-			.keywords = { u"archive"_q },
-		});
-		if (hideArchive) {
-			hideArchive->toggledValue(
-			) | rpl::filter([=](bool value) {
-				return (value != session->settings().archiveInMainMenu());
-			}) | rpl::on_next([=](bool value) {
-				session->settings().setArchiveInMainMenu(value);
-				session->saveSettingsDelayed();
-			}, hideArchive->lifetime());
-		}
 	}, tr::lng_exd_filter_zalgo_about());
 
 	AddCardSection(builder, tr::lng_exd_updates(), [&] {
@@ -630,60 +490,6 @@ void FillGeneralPage(SectionBuilder &builder) {
 					controller->show(Box<DownloadPathBox>(controller));
 				}
 			},
-		});
-		AddToggle(
-			builder,
-			u"save_to_chat_subfolder"_q,
-			Localized(
-				u"Save to chat subfolder"_q,
-				u"\u0421\u043E\u0445\u0440\u0430\u043D\u044F\u0442\u044C \u0432 \u043F\u043E\u0434\u043F\u0430\u043F\u043A\u0443 \u0447\u0430\u0442\u0430"_q),
-			{ u"save"_q, u"subfolder"_q, u"storage"_q, u"folder"_q },
-			Localized(
-				u"Organize downloaded files into per-chat directories"_q,
-				u"\u0420\u0430\u0441\u043A\u043B\u0430\u0434\u044B\u0432\u0430\u0442\u044C \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u043D\u044B\u0435 \u0444\u0430\u0439\u043B\u044B \u043F\u043E \u043F\u0430\u043F\u043A\u0430\u043C \u0447\u0430\u0442\u043E\u0432"_q));
-		const auto customPathVar = std::make_shared<rpl::variable<QString>>(
-			Exd::String(u"custom_save_path"_q).isEmpty()
-				? LocalizedNow(u"Default"_q, u"\u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E"_q)
-				: QFileInfo(Exd::String(u"custom_save_path"_q)).fileName());
-		builder.addButton({
-			.id = u"exd/custom_save_path"_q,
-			.title = Localized(
-				u"Custom save path"_q,
-				u"\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u0438\u0439 \u043F\u0443\u0442\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F"_q),
-			.st = &st::settingsButtonNoIcon,
-			.label = customPathVar->value(),
-			.onClick = [=] {
-				if (!controller) {
-					return;
-				}
-				const auto current = Exd::String(u"custom_save_path"_q);
-				const auto chosen = QFileDialog::getExistingDirectory(
-					Core::App().getFileDialogParent(),
-					LocalizedNow(
-						u"Select custom save folder"_q,
-						u"\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0430\u043F\u043A\u0443 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F"_q),
-					current);
-				if (!chosen.isEmpty()) {
-					Config().setString(u"custom_save_path"_q, chosen);
-					const auto name = QFileInfo(chosen).fileName();
-					*customPathVar = name.isEmpty() ? chosen : name;
-					controller->showToast(chosen);
-				} else if (!current.isEmpty()) {
-					controller->show(Ui::MakeConfirmBox({
-						.text = Localized(
-							u"Reset custom save path to default?"_q,
-							u"\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u043F\u0443\u0442\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E?"_q),
-						.confirmed = [=](Fn<void()> close) {
-							Config().setString(u"custom_save_path"_q, QString());
-							*customPathVar = LocalizedNow(
-								u"Default"_q,
-								u"\u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E"_q);
-							close();
-						},
-					}));
-				}
-			},
-			.keywords = { u"custom"_q, u"save"_q, u"path"_q, u"folder"_q },
 		});
 	}, tr::lng_exd_save_folder_about());
 
@@ -797,38 +603,6 @@ void FillNetworkPage(SectionBuilder &builder) {
 			tr::lng_exd_upload_boost());
 	}, tr::lng_exd_speed_about());
 
-	AddCardSection(
-		builder,
-		Localized(
-			u"DNS & Connectivity"_q,
-			u"DNS \u0438 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435"_q),
-		[&] {
-			AddLocalizedChoice(
-				builder,
-				u"exd/dns_type"_q,
-				Localized(u"DNS resolver"_q, u"DNS-\u0440\u0435\u0437\u043E\u043B\u0432\u0435\u0440"_q),
-				{
-					LocalizedNow(u"System"_q, u"\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0439"_q),
-					u"DoH Cloudflare"_q,
-					u"DoH Google"_q,
-					u"DoH AdGuard"_q,
-				},
-				[] { return Exd::Int(u"dns_type"_q); },
-				[](int v) { Config().setInt(u"dns_type"_q, v); },
-				{ u"dns_type"_q },
-				{ u"dns"_q, u"doh"_q, u"cloudflare"_q, u"google"_q, u"adguard"_q });
-			AddToggle(
-				builder,
-				u"use_ipv6"_q,
-				Localized(
-					u"Use IPv6"_q,
-					u"\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C IPv6"_q),
-				{ u"ipv6"_q, u"network"_q, u"connection"_q },
-				Localized(
-					u"Allow connecting to servers over IPv6"_q,
-					u"\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u043F\u043E IPv6"_q));
-		});
-
 	if (Exd::WsProxy::Available()) {
 		AddCardSection(
 			builder,
@@ -881,37 +655,13 @@ void FillUpdatesPage(SectionBuilder &builder) {
 			},
 			.keywords = { u"update"_q, u"version"_q },
 		});
-		AddLocalizedChoice(
+		AddToggle(
 			builder,
-			u"exd/update_channel"_q,
+			u"exd_update_beta"_q,
 			Localized(
-				u"Update channel"_q,
-				u"\u041A\u0430\u043D\u0430\u043B \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0439"_q),
-			{
-				u"Stable"_q,
-				u"Beta"_q,
-				u"Canary"_q,
-			},
-			[] {
-				if (Exd::Bool(u"exd_update_canary"_q)) {
-					return 2;
-				}
-				return Exd::Bool(u"exd_update_beta"_q) ? 1 : 0;
-			},
-			[](int channel) {
-				if (channel == 2) {
-					Config().setBool(u"exd_update_beta"_q, true);
-					Config().setBool(u"exd_update_canary"_q, true);
-				} else if (channel == 1) {
-					Config().setBool(u"exd_update_beta"_q, true);
-					Config().setBool(u"exd_update_canary"_q, false);
-				} else {
-					Config().setBool(u"exd_update_beta"_q, false);
-					Config().setBool(u"exd_update_canary"_q, false);
-				}
-			},
-			{ u"exd_update_beta"_q, u"exd_update_canary"_q },
-			{ u"channel"_q, u"stable"_q, u"beta"_q, u"canary"_q, u"prerelease"_q });
+				u"Beta update channel"_q,
+				u"\u0411\u0435\u0442\u0430-\u043A\u0430\u043D\u0430\u043B \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0439"_q),
+			{ u"channel"_q, u"stable"_q, u"beta"_q, u"prerelease"_q });
 		AddChoice(
 			builder,
 			u"auto_update"_q,
@@ -921,20 +671,6 @@ void FillUpdatesPage(SectionBuilder &builder) {
 				&tr::lng_exd_auto_update_download,
 				&tr::lng_exd_auto_update_off,
 			});
-		AddToggle(
-			builder,
-			u"exd_update_auto_check"_q,
-			Localized(
-				u"Auto-check for updates"_q,
-				u"\u0410\u0432\u0442\u043E\u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0439"_q),
-			{ u"auto"_q, u"check"_q, u"update"_q });
-		AddToggle(
-			builder,
-			u"exd_update_auto_download"_q,
-			Localized(
-				u"Auto-download updates"_q,
-				u"\u0410\u0432\u0442\u043E\u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0439"_q),
-			{ u"auto"_q, u"download"_q, u"update"_q });
 		builder.addButton({
 			.id = u"exd/refresh_badges"_q,
 			.title = tr::lng_exd_refresh_badges(),

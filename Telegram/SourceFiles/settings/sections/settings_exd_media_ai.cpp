@@ -95,44 +95,6 @@ void AddLocalizedChoice(
 	});
 }
 
-void AddLocalizedSecretField(
-		SectionBuilder &builder,
-		const QString &configKey,
-		const QString &titleEn,
-		const QString &titleRu,
-		const QString &placeholderEn,
-		const QString &placeholderRu,
-		bool secret,
-		rpl::producer<bool> shown = nullptr) {
-	const auto controller = builder.controller();
-	builder.addButton({
-		.id = u"exd/"_q + configKey,
-		.title = Localized(titleEn, titleRu),
-		.st = &st::settingsButtonNoIcon,
-		.label = Config().stringChanges(configKey)
-			| rpl::map([=](const QString &value) {
-				if (value.trimmed().isEmpty()) {
-					return tr::lng_exd_translate_none(tr::now);
-				}
-				return secret
-					? (QString(u"\u2022\u2022\u2022\u2022"_q)
-						+ value.trimmed().right(4))
-					: value.trimmed();
-			}),
-		.onClick = [=] {
-			if (!controller) {
-				return;
-			}
-			ShowStringBox(
-				controller,
-				configKey,
-				Localized(titleEn, titleRu),
-				Localized(placeholderEn, placeholderRu));
-		},
-		.shown = std::move(shown),
-	});
-}
-
 void AddTranslateProviderKeys(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 	const auto showEditor = [=](
@@ -286,8 +248,8 @@ void FillAiHubPage(SectionBuilder &builder) {
 	});
 	RegisterSearchEntry({
 		.title = LocalizedNow(u"Speech & STT"_q, u"\u0420\u0435\u0447\u044C \u0438 \u0440\u0430\u0441\u043F\u043E\u0437\u043D\u0430\u0432\u0430\u043D\u0438\u0435"_q),
-		.subtitle = LocalizedNow(u"Telegram, Vosk offline, Cloudflare, Gemini, OpenAI, Groq Whisper"_q, u"Telegram, Vosk \u043E\u0444\u043B\u0430\u0439\u043D, Cloudflare, Gemini, OpenAI, Groq Whisper"_q),
-		.keywords = u"stt speech transcribe voice vosk cloudflare gemini openai groq whisper"_q,
+		.subtitle = LocalizedNow(u"Telegram, Gemini, Groq Whisper, OpenAI Whisper, Vosk offline"_q, u"Telegram, Gemini, Groq Whisper, OpenAI Whisper, Vosk \u043E\u0444\u043B\u0430\u0439\u043D"_q),
+		.keywords = u"stt speech transcribe voice vosk gemini openai groq whisper"_q,
 		.sectionId = ExdAiHubId(),
 		.controlId = u"exd/transcribe_provider"_q,
 	});
@@ -317,17 +279,6 @@ void FillAiHubPage(SectionBuilder &builder) {
 			.targetSection = ExdTranslateId(),
 			.icon = M3Icon(&st::exdIconTranslate, kM3SkyBlue),
 		});
-		AddToggle(
-			builder,
-			u"translate_in_sheet"_q,
-			Localized(
-				u"Translate in bottom sheet"_q,
-				u"\u041F\u0435\u0440\u0435\u0432\u043E\u0434 \u0432\u043E \u0432\u0441\u043F\u043B\u044B\u0432\u0430\u044E\u0449\u0435\u0439 \u043F\u0430\u043D\u0435\u043B\u0438"_q),
-			{ u"translate"_q, u"sheet"_q, u"popup"_q },
-			Localized(
-				u"Open translation in a popup sheet instead of replacing message text"_q,
-				u"\u041E\u0442\u043A\u0440\u044B\u0432\u0430\u0442\u044C \u043F\u0435\u0440\u0435\u0432\u043E\u0434 \u0432 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438 \u0432\u043C\u0435\u0441\u0442\u043E \u0437\u0430\u043C\u0435\u043D\u044B \u0442\u0435\u043A\u0441\u0442\u0430 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F"_q),
-			true);
 	}, tr::lng_exd_cat_translate_about());
 
 	const auto sttProviderEq = [](int target) {
@@ -349,33 +300,13 @@ void FillAiHubPage(SectionBuilder &builder) {
 				u"\u041F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440 \u0440\u0430\u0441\u0448\u0438\u0444\u0440\u043E\u0432\u043A\u0438"_q,
 				{
 					{ u"Telegram"_q, u"Telegram"_q },
-					{ u"Vosk (Offline)"_q, u"Vosk (\u043E\u0444\u043B\u0430\u0439\u043D)"_q },
-					{ u"Cloudflare Workers AI"_q, u"Cloudflare Workers AI"_q },
 					{ u"Google Gemini"_q, u"Google Gemini"_q },
-					{ u"OpenAI Whisper"_q, u"OpenAI Whisper"_q },
 					{ u"Groq Whisper"_q, u"Groq Whisper"_q },
+					{ u"OpenAI Whisper"_q, u"OpenAI Whisper"_q },
 				},
 				&st::menuIconSoundOn,
 				kM3Cyan,
-				{ u"voice"_q, u"transcribe"_q, u"stt"_q, u"whisper"_q, u"vosk"_q, u"cloudflare"_q });
-			AddLocalizedSecretField(
-				builder,
-				u"stt_cloudflare_account_id"_q,
-				u"Cloudflare Account ID"_q,
-				u"Cloudflare Account ID"_q,
-				u"Enter Cloudflare account ID"_q,
-				u"\u0412\u0432\u0435\u0434\u0438\u0442\u0435 ID \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u0430 Cloudflare"_q,
-				false,
-				sttProviderEq(2));
-			AddLocalizedSecretField(
-				builder,
-				u"stt_cloudflare_token"_q,
-				u"Cloudflare API Token"_q,
-				u"Cloudflare API-\u0442\u043E\u043A\u0435\u043D"_q,
-				u"Enter Cloudflare API token"_q,
-				u"\u0412\u0432\u0435\u0434\u0438\u0442\u0435 API-\u0442\u043E\u043A\u0435\u043D Cloudflare"_q,
-				true,
-				sttProviderEq(2));
+				{ u"voice"_q, u"transcribe"_q, u"stt"_q, u"whisper"_q, u"gemini"_q, u"groq"_q, u"openai"_q });
 			builder.addButton({
 				.id = u"exd/stt_gemini_key"_q,
 				.title = tr::lng_exd_premium_gemini_key(),
@@ -392,30 +323,24 @@ void FillAiHubPage(SectionBuilder &builder) {
 						Exd::ShowKeyBox(controller);
 					}
 				},
-				.shown = sttProviderEq(3),
+				.shown = sttProviderEq(1),
 			});
-			AddLocalizedSecretField(
-				builder,
-				u"stt_openai_key"_q,
-				u"OpenAI API Key (Whisper)"_q,
-				u"API-\u043A\u043B\u044E\u0447 OpenAI (Whisper)"_q,
-				u"sk-..."_q,
-				u"sk-..."_q,
-				true,
-				sttProviderEq(4));
-			AddLocalizedSecretField(
-				builder,
-				u"stt_groq_key"_q,
-				u"Groq API Key (Whisper)"_q,
-				u"API-\u043A\u043B\u044E\u0447 Groq (Whisper)"_q,
-				u"gsk_..."_q,
-				u"gsk_..."_q,
-				true,
-				sttProviderEq(5));
+			builder.addSectionButton({
+				.title = Localized(
+					u"Whisper API key (uses AI Assistant key)"_q,
+					u"API-\u043A\u043B\u044E\u0447 Whisper (\u0438\u0437 \u0418\u0418-\u0430\u0441\u0441\u0438\u0441\u0442\u0435\u043D\u0442\u0430)"_q),
+				.targetSection = ExdAiChatId(),
+				.icon = M3Icon(&st::menuIcon2SV, kM3Amber),
+				.shown = rpl::single(Exd::Int(u"transcribe_provider"_q))
+					| rpl::then(Config().intChanges(u"transcribe_provider"_q))
+					| rpl::map([](int value) {
+						return value == 2 || value == 3;
+					}),
+			});
 		},
 		Localized(
-			u"Choose how voice messages are transcribed. Vosk runs fully offline using local models below."_q,
-			u"\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440 \u0440\u0430\u0441\u0448\u0438\u0444\u0440\u043E\u0432\u043A\u0438 \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u044B\u0445. Vosk \u0440\u0430\u0431\u043E\u0442\u0430\u0435\u0442 \u043F\u043E\u043B\u043D\u043E\u0441\u0442\u044C\u044E \u043E\u0444\u043B\u0430\u0439\u043D \u0441 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u043C\u0438 \u043C\u043E\u0434\u0435\u043B\u044F\u043C\u0438 \u043D\u0438\u0436\u0435."_q));
+			u"Choose how voice messages are transcribed. When a local Vosk model is active below, it is used offline automatically."_q,
+			u"\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440 \u0440\u0430\u0441\u0448\u0438\u0444\u0440\u043E\u0432\u043A\u0438 \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u044B\u0445. \u0415\u0441\u043B\u0438 \u043D\u0438\u0436\u0435 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u0430 \u043C\u043E\u0434\u0435\u043B\u044C Vosk, \u043E\u043D\u0430 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0435\u0442\u0441\u044F \u043E\u0444\u043B\u0430\u0439\u043D \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438."_q));
 
 	builder.addSkip();
 	builder.addSubsectionTitle(Localized(
@@ -726,10 +651,10 @@ void FillTranslatePage(SectionBuilder &builder) {
 
 	RegisterSearchEntry({
 		.title = LocalizedNow(u"Translator"_q, u"\u041F\u0435\u0440\u0435\u0432\u043E\u0434\u0447\u0438\u043A"_q),
-		.subtitle = LocalizedNow(u"Provider, API keys, target language, translate in sheet"_q, u"\u041F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440, API-\u043A\u043B\u044E\u0447\u0438, \u044F\u0437\u044B\u043A, \u043F\u0435\u0440\u0435\u0432\u043E\u0434 \u0432 \u043F\u0430\u043D\u0435\u043B\u0438"_q),
-		.keywords = u"translate deepl google yandex baidu llm sheet popup formality skip language"_q,
+		.subtitle = LocalizedNow(u"Provider, API keys, target language"_q, u"\u041F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440, API-\u043A\u043B\u044E\u0447\u0438, \u044F\u0437\u044B\u043A"_q),
+		.keywords = u"translate deepl google yandex baidu llm skip language"_q,
 		.sectionId = ExdTranslateId(),
-		.controlId = u"exd/translate_in_sheet"_q,
+		.controlId = u"exd/translate_provider"_q,
 	});
 
 	AddCardSection(builder, tr::lng_exd_translate_messages(), [&] {
@@ -745,17 +670,6 @@ void FillTranslatePage(SectionBuilder &builder) {
 			tr::lng_exd_translate_chats(),
 			[=] { return settings->translateChatEnabled(); },
 			[=](bool v) { settings->setTranslateChatEnabled(v); });
-		AddToggle(
-			builder,
-			u"translate_in_sheet"_q,
-			Localized(
-				u"Translate in bottom sheet"_q,
-				u"\u041F\u0435\u0440\u0435\u0432\u043E\u0434 \u0432\u043E \u0432\u0441\u043F\u043B\u044B\u0432\u0430\u044E\u0449\u0435\u0439 \u043F\u0430\u043D\u0435\u043B\u0438"_q),
-			{ u"translate"_q, u"sheet"_q, u"popup"_q },
-			Localized(
-				u"Show translated text in a popup sheet instead of replacing the message"_q,
-				u"\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u043F\u0435\u0440\u0435\u0432\u043E\u0434 \u0432 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438 \u0432\u043C\u0435\u0441\u0442\u043E \u0437\u0430\u043C\u0435\u043D\u044B \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F"_q),
-			true);
 		AddChoice(
 			builder,
 			u"translate_provider"_q,
@@ -848,43 +762,18 @@ void FillTranslatePage(SectionBuilder &builder) {
 void FillMediaCameraPage(SectionBuilder &builder) {
 	RegisterSearchEntry({
 		.title = LocalizedNow(u"Media & Video"_q, u"\u041C\u0435\u0434\u0438\u0430 \u0438 \u0432\u0438\u0434\u0435\u043E"_q),
-		.subtitle = LocalizedNow(u"HDR photos, seek step, decoder, bitrate, GIFs, voice enhancements, round size"_q, u"HDR-\u0444\u043E\u0442\u043E, \u043F\u0435\u0440\u0435\u043C\u043E\u0442\u043A\u0430, \u0434\u0435\u043A\u043E\u0434\u0435\u0440, \u0431\u0438\u0442\u0440\u0435\u0439\u0442, GIF, \u0443\u043B\u0443\u0447\u0448\u0435\u043D\u0438\u0435 \u0433\u043E\u043B\u043E\u0441\u0430, \u0440\u0430\u0437\u043C\u0435\u0440 \u043A\u0440\u0443\u0436\u043A\u043E\u0432"_q),
-		.keywords = u"media camera video hdr seek decoder bitrate gif voice round pause minimize"_q,
+		.subtitle = LocalizedNow(u"HD send, original quality, seek step, auto-pause"_q, u"HD-\u043E\u0442\u043F\u0440\u0430\u0432\u043A\u0430, \u043E\u0440\u0438\u0433\u0438\u043D\u0430\u043B\u044C\u043D\u043E\u0435 \u043A\u0430\u0447\u0435\u0441\u0442\u0432\u043E, \u043F\u0435\u0440\u0435\u043C\u043E\u0442\u043A\u0430, \u0430\u0432\u0442\u043E\u043F\u0430\u0443\u0437\u0430"_q),
+		.keywords = u"media camera video hd original quality seek pause minimize"_q,
 		.sectionId = ExdMediaCameraId(),
-		.controlId = u"exd/hdr_photos"_q,
+		.controlId = u"exd/always_send_hd"_q,
 	});
 
 	AddCardSection(builder, tr::lng_exd_photos_videos(), [&] {
 		AddToggle(builder, u"always_send_hd"_q, tr::lng_exd_send_hd());
 		AddToggle(
 			builder,
-			u"hdr_photos"_q,
-			Localized(
-				u"HDR photos"_q,
-				u"HDR-\u0444\u043E\u0442\u043E"_q),
-			{ u"hdr"_q, u"photo"_q, u"image"_q },
-			Localized(
-				u"Preserve extended dynamic range when viewing supported photos"_q,
-				u"\u0421\u043E\u0445\u0440\u0430\u043D\u044F\u0442\u044C \u0440\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u043D\u044B\u0439 \u0434\u0438\u043D\u0430\u043C\u0438\u0447\u0435\u0441\u043A\u0438\u0439 \u0434\u0438\u0430\u043F\u0430\u0437\u043E\u043D \u043F\u0440\u0438 \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0435 HDR-\u0444\u043E\u0442\u043E"_q),
-			true);
-		AddToggle(
-			builder,
 			u"prefer_original_quality"_q,
 			tr::lng_exd_original_quality());
-		AddToggle(
-			builder,
-			u"enhanced_video_bitrate"_q,
-			Localized(
-				u"Enhanced video bitrate"_q,
-				u"\u041F\u043E\u0432\u044B\u0448\u0435\u043D\u043D\u044B\u0439 \u0431\u0438\u0442\u0440\u0435\u0439\u0442 \u0432\u0438\u0434\u0435\u043E"_q),
-			{ u"video"_q, u"bitrate"_q, u"quality"_q });
-		AddToggle(
-			builder,
-			u"show_small_gif"_q,
-			Localized(
-				u"Compact GIF previews"_q,
-				u"\u041A\u043E\u043C\u043F\u0430\u043A\u0442\u043D\u044B\u0435 \u043F\u0440\u0435\u0432\u044C\u044E GIF"_q),
-			{ u"gif"_q, u"small"_q, u"compact"_q });
 		AddValueChoice(
 			builder,
 			u"video_seek_step"_q,
@@ -893,46 +782,6 @@ void FillMediaCameraPage(SectionBuilder &builder) {
 			[](int value) {
 				return tr::lng_exd_seconds(tr::now, lt_count, value);
 			});
-		AddLocalizedChoice(
-			builder,
-			u"double_tap_seek_duration"_q,
-			u"Double-click seek duration"_q,
-			u"\u0428\u0430\u0433 \u043F\u0435\u0440\u0435\u043C\u043E\u0442\u043A\u0438 \u0434\u0432\u043E\u0439\u043D\u044B\u043C \u043A\u043B\u0438\u043A\u043E\u043C"_q,
-			{
-				{ u"5 s"_q, u"5 \u0441\u0435\u043A."_q },
-				{ u"10 s"_q, u"10 \u0441\u0435\u043A."_q },
-				{ u"15 s"_q, u"15 \u0441\u0435\u043A."_q },
-				{ u"30 s"_q, u"30 \u0441\u0435\u043A."_q },
-			},
-			nullptr,
-			std::nullopt,
-			{ u"seek"_q, u"double"_q, u"tap"_q, u"video"_q });
-		AddLocalizedChoice(
-			builder,
-			u"video_player_decoder"_q,
-			u"Video player decoder"_q,
-			u"\u0414\u0435\u043A\u043E\u0434\u0435\u0440 \u0432\u0438\u0434\u0435\u043E\u043F\u043B\u0435\u0435\u0440\u0430"_q,
-			{
-				{ u"Auto"_q, u"\u0410\u0432\u0442\u043E"_q },
-				{ u"Hardware"_q, u"\u0410\u043F\u043F\u0430\u0440\u0430\u0442\u043D\u044B\u0439"_q },
-				{ u"Software"_q, u"\u041F\u0440\u043E\u0433\u0440\u0430\u043C\u043C\u043D\u044B\u0439"_q },
-			},
-			nullptr,
-			std::nullopt,
-			{ u"decoder"_q, u"hardware"_q, u"software"_q, u"video"_q });
-		AddLocalizedChoice(
-			builder,
-			u"exd_round_size"_q,
-			u"Round video message size"_q,
-			u"\u0420\u0430\u0437\u043C\u0435\u0440 \u0432\u0438\u0434\u0435\u043E\u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 (\u043A\u0440\u0443\u0436\u043A\u043E\u0432)"_q,
-			{
-				{ u"Default"_q, u"\u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E"_q },
-				{ u"Compact"_q, u"\u041A\u043E\u043C\u043F\u0430\u043A\u0442\u043D\u044B\u0439"_q },
-				{ u"Large"_q, u"\u041A\u0440\u0443\u043F\u043D\u044B\u0439"_q },
-			},
-			nullptr,
-			std::nullopt,
-			{ u"round"_q, u"video"_q, u"size"_q });
 	});
 
 	AddCardSection(
@@ -941,24 +790,6 @@ void FillMediaCameraPage(SectionBuilder &builder) {
 			u"Voice & Audio"_q,
 			u"\u0413\u043E\u043B\u043E\u0441 \u0438 \u0430\u0443\u0434\u0438\u043E"_q),
 		[&] {
-			AddToggle(
-				builder,
-				u"voice_enhancements"_q,
-				Localized(
-					u"Voice enhancements"_q,
-					u"\u0423\u043B\u0443\u0447\u0448\u0435\u043D\u0438\u0435 \u0433\u043E\u043B\u043E\u0441\u0430"_q),
-				{ u"voice"_q, u"noise"_q, u"enhance"_q },
-				Localized(
-					u"Apply noise suppression and clarity enhancement for voice notes"_q,
-					u"\u041F\u0440\u0438\u043C\u0435\u043D\u044F\u0442\u044C \u0448\u0443\u043C\u043E\u043F\u043E\u0434\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u0438 \u0443\u043B\u0443\u0447\u0448\u0435\u043D\u0438\u0435 \u0447\u0435\u0442\u043A\u043E\u0441\u0442\u0438 \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u044B\u0445"_q),
-				true);
-			AddToggle(
-				builder,
-				u"dont_auto_play_next_voice"_q,
-				Localized(
-					u"Don't auto-play next voice message"_q,
-					u"\u041D\u0435 \u0432\u043E\u0441\u043F\u0440\u043E\u0438\u0437\u0432\u043E\u0434\u0438\u0442\u044C \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0435 \u0433\u043E\u043B\u043E\u0441\u043E\u0432\u043E\u0435"_q),
-				{ u"voice"_q, u"autoplay"_q, u"next"_q });
 			builder.addSectionButton({
 				.title = tr::lng_molten_voice_title(),
 				.targetSection = ExdVoiceChangerId(),

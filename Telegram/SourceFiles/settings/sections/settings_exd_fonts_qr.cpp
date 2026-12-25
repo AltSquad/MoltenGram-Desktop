@@ -18,7 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rp_widget.h"
 #include "ui/style/style_core_font.h"
 #include "ui/widgets/buttons.h"
-#include "ui/widgets/continuous_sliders.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
@@ -50,11 +49,8 @@ using Builder::SectionBuilder;
 using Builder::WidgetContext;
 
 const auto kKeyUseSystemFonts = u"use_system_fonts"_q;
-const auto kKeyNdotHeaders = u"ndot_font_headers"_q;
 const auto kKeyFontLegacy = u"custom_font_path"_q;
-const auto kKeyFontHeader = u"custom_font_header_path"_q;
 const auto kKeyFontBody = u"custom_font_body_path"_q;
-const auto kKeyFontMono = u"custom_font_mono_path"_q;
 
 const auto kKeyQrMd3Card = u"qr_md3_card"_q;
 const auto kKeyQrDotStyle = u"qr_dot_style"_q;
@@ -65,8 +61,6 @@ const auto kKeyQrTopRight = u"qr_top_right_shape"_q;
 const auto kKeyQrBottomLeft = u"qr_bottom_left_shape"_q;
 
 const auto kKeyAvatarById = u"avatar_shapes_by_id"_q;
-const auto kKeySingleCorner = u"single_corner_radius"_q;
-const auto kKeyAvatarCornerRadius = u"avatar_corner_radius"_q;
 
 [[nodiscard]] QString LoadFontFamilyFromFile(const QString &rawPath) {
 	const auto path = rawPath.trimmed();
@@ -405,10 +399,10 @@ void RegisterFontSearchEntries(bool isRu) {
 	const auto id = ExdFontsId();
 	RegisterSearchEntry({
 		.title = LocalizedNow(u"Custom Fonts"_q, u"\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u0438\u0435 \u0448\u0440\u0438\u0444\u0442\u044B"_q),
-		.subtitle = LocalizedNow(u"Header, body and monospace font files"_q, u"\u0417\u0430\u0433\u043E\u043B\u043E\u0432\u043A\u0438, \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 \u0438 \u043C\u043E\u043D\u043E\u0448\u0438\u0440\u0438\u043D\u043D\u044B\u0439"_q),
-		.keywords = u"font ttf otf custom header body mono typography"_q,
+		.subtitle = LocalizedNow(u"Custom body font file (.ttf / .otf)"_q, u"\u041E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 \u0444\u0430\u0439\u043B \u0448\u0440\u0438\u0444\u0442\u0430 (.ttf / .otf)"_q),
+		.keywords = u"font ttf otf custom body typography"_q,
 		.sectionId = id,
-		.controlId = u"exd/fonts_header_picker"_q,
+		.controlId = u"exd/fonts_body_picker"_q,
 	});
 	RegisterSearchEntry({
 		.title = LocalizedNow(u"Use System Fonts"_q, u"\u0421\u0438\u0441\u0442\u0435\u043C\u043D\u044B\u0435 \u0448\u0440\u0438\u0444\u0442\u044B"_q),
@@ -416,13 +410,6 @@ void RegisterFontSearchEntries(bool isRu) {
 		.keywords = u"system font os default"_q,
 		.sectionId = id,
 		.controlId = u"exd/use_system_fonts"_q,
-	});
-	RegisterSearchEntry({
-		.title = LocalizedNow(u"Ndot Headers Font"_q, u"\u0428\u0440\u0438\u0444\u0442 Ndot \u0434\u043B\u044F \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043A\u043E\u0432"_q),
-		.subtitle = LocalizedNow(u"Use dot-matrix display style for headers"_q, u"\u0422\u043E\u0447\u0435\u0447\u043D\u044B\u0439 \u0441\u0442\u0438\u043B\u044C \u0434\u043B\u044F \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043A\u043E\u0432"_q),
-		.keywords = u"ndot nothing header font display"_q,
-		.sectionId = id,
-		.controlId = u"exd/ndot_font_headers"_q,
 	});
 	Q_UNUSED(isRu);
 }
@@ -449,8 +436,8 @@ void RegisterAvatarShapesSearchEntries() {
 	const auto id = ExdAvatarShapesId();
 	RegisterSearchEntry({
 		.title = LocalizedNow(u"Avatar Shapes"_q, u"\u0424\u043E\u0440\u043C\u044B \u0430\u0432\u0430\u0442\u0430\u0440\u043E\u0432"_q),
-		.subtitle = LocalizedNow(u"44 MD3 shapes per peer type, corner radius"_q, u"44 \u0444\u043E\u0440\u043C\u044B MD3 \u0434\u043B\u044F \u0442\u0438\u043F\u043E\u0432 \u0447\u0430\u0442\u043E\u0432, \u0440\u0430\u0434\u0438\u0443\u0441 \u0443\u0433\u043B\u043E\u0432"_q),
-		.keywords = u"avatar shape squircle clover peer corner radius md3"_q,
+		.subtitle = LocalizedNow(u"44 MD3 shapes per peer type"_q, u"44 \u0444\u043E\u0440\u043C\u044B MD3 \u0434\u043B\u044F \u0442\u0438\u043F\u043E\u0432 \u0447\u0430\u0442\u043E\u0432"_q),
+		.keywords = u"avatar shape squircle clover peer md3"_q,
 		.sectionId = id,
 		.controlId = u"exd/avatar_shapes_by_id"_q,
 	});
@@ -478,20 +465,14 @@ void FillFontsPage(Builder::SectionBuilder &builder) {
 					const auto padY = style::ConvertScale(12);
 					const auto inner = frame.adjusted(padX, padY, -padX, -padY);
 					const auto sysFonts = Config().boolValue(kKeyUseSystemFonts);
-					const auto ndotHeaders = Config().boolValue(kKeyNdotHeaders);
-					const auto headerPath = Config().stringValue(kKeyFontHeader);
 					const auto bodyPath = Config().stringValue(kKeyFontBody).isEmpty()
 						? Config().stringValue(kKeyFontLegacy)
 						: Config().stringValue(kKeyFontBody);
-					const auto monoPath = Config().stringValue(kKeyFontMono);
 
 					// Resolve preview fonts
 					auto headerFont = QFont(st::semiboldFont->f);
-					if (const auto fam = LoadFontFamilyFromFile(headerPath); !fam.isEmpty()) {
+					if (const auto fam = LoadFontFamilyFromFile(bodyPath); !fam.isEmpty()) {
 						headerFont.setFamily(fam);
-					} else if (ndotHeaders) {
-						headerFont.setLetterSpacing(QFont::AbsoluteSpacing, 1.2);
-						headerFont.setCapitalization(QFont::AllUppercase);
 					} else if (sysFonts) {
 						headerFont.setFamily(QFontDatabase::systemFont(QFontDatabase::GeneralFont).family());
 					}
@@ -507,18 +488,15 @@ void FillFontsPage(Builder::SectionBuilder &builder) {
 					bodyFont.setPixelSize(style::ConvertScale(13));
 
 					auto monoFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-					if (const auto fam = LoadFontFamilyFromFile(monoPath); !fam.isEmpty()) {
-						monoFont.setFamily(fam);
-					}
 					monoFont.setPixelSize(style::ConvertScale(12));
 
 					// Header sample
 					auto y = inner.top();
 					p.setFont(st::normalFont);
 					p.setPen(tokens.onSurfaceVariant);
-					const auto headerTag = ndotHeaders && headerPath.trimmed().isEmpty()
-						? u"HEADER / NDOT"_q
-						: (isRu ? u"\u0417\u0410\u0413\u041E\u041B\u041E\u0412\u041E\u041A"_q : u"HEADER"_q);
+					const auto headerTag = isRu
+						? u"\u0417\u0410\u0413\u041E\u041B\u041E\u0412\u041E\u041A"_q
+						: u"HEADER"_q;
 					p.drawText(QRect(inner.left(), y, inner.width(), style::ConvertScale(16)), Qt::AlignLeft | Qt::AlignVCenter, headerTag);
 					y += style::ConvertScale(18);
 					p.setFont(headerFont);
@@ -565,11 +543,8 @@ void FillFontsPage(Builder::SectionBuilder &builder) {
 				},
 				{
 					kKeyUseSystemFonts,
-					kKeyNdotHeaders,
 					kKeyFontLegacy,
-					kKeyFontHeader,
 					kKeyFontBody,
-					kKeyFontMono,
 				});
 		});
 
@@ -592,46 +567,24 @@ void FillFontsPage(Builder::SectionBuilder &builder) {
 					OfferRestart(controller);
 				},
 				{ u"system"_q, u"font"_q });
-			AddReactiveToggle(
-				builder,
-				u"exd/ndot_font_headers"_q,
-				kKeyNdotHeaders,
-				Localized(u"Ndot Font for Headers"_q, u"\u0428\u0440\u0438\u0444\u0442 Ndot \u0434\u043B\u044F \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043A\u043E\u0432"_q),
-				M3Icon(&st::menuIconCustomize, kM3Purple),
-				[](bool) { Exd::Md3::RepaintAll(); },
-				{ u"ndot"_q, u"nothing"_q, u"header"_q, u"font"_q });
 		},
 		Localized(
 			u"Restart the client after changing system or body fonts for full coverage across all widgets."_q,
 			u"\u041F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 \u043A\u043B\u0438\u0435\u043D\u0442 \u043F\u043E\u0441\u043B\u0435 \u0441\u043C\u0435\u043D\u044B \u0441\u0438\u0441\u0442\u0435\u043C\u043D\u043E\u0433\u043E \u0438\u043B\u0438 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0433\u043E \u0448\u0440\u0438\u0444\u0442\u0430 \u0434\u043B\u044F \u043F\u043E\u043B\u043D\u043E\u0433\u043E \u043F\u0440\u0438\u043C\u0435\u043D\u0435\u043D\u0438\u044F."_q));
 
-	// 3. Separate Header / Body / Mono Font Pickers (.ttf / .otf)
+	// 3. Body Font Picker (.ttf / .otf)
 	AddCardSection(
 		builder,
 		Localized(
-			u"Custom Font Files (.ttf / .otf)"_q,
-			u"\u0424\u0430\u0439\u043B\u044B \u0448\u0440\u0438\u0444\u0442\u043E\u0432 (.ttf / .otf)"_q),
+			u"Custom Font File (.ttf / .otf)"_q,
+			u"\u0424\u0430\u0439\u043B \u0448\u0440\u0438\u0444\u0442\u0430 (.ttf / .otf)"_q),
 		[&] {
-			AddFontPickerRow(
-				builder,
-				u"exd/fonts_header_picker"_q,
-				LocalizedNow(u"Header Font"_q, u"\u0428\u0440\u0438\u0444\u0442 \u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043A\u043E\u0432"_q),
-				kKeyFontHeader,
-				false,
-				isRu);
 			AddFontPickerRow(
 				builder,
 				u"exd/fonts_body_picker"_q,
 				LocalizedNow(u"Body Font"_q, u"\u041E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 \u0448\u0440\u0438\u0444\u0442"_q),
 				kKeyFontBody,
 				true,
-				isRu);
-			AddFontPickerRow(
-				builder,
-				u"exd/fonts_mono_picker"_q,
-				LocalizedNow(u"Monospace Font"_q, u"\u041C\u043E\u043D\u043E\u0448\u0438\u0440\u0438\u043D\u043D\u044B\u0439 \u0448\u0440\u0438\u0444\u0442"_q),
-				kKeyFontMono,
-				false,
 				isRu);
 			builder.addButton({
 				.id = u"exd/fonts_reset_all"_q,
@@ -640,11 +593,8 @@ void FillFontsPage(Builder::SectionBuilder &builder) {
 					u"\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0432\u0441\u0435 \u0448\u0440\u0438\u0444\u0442\u044B"_q),
 				.icon = M3Icon(&st::menuIconRestore, kM3Coral),
 				.onClick = [=] {
-					Config().setString(kKeyFontHeader, QString());
 					Config().setString(kKeyFontBody, QString());
-					Config().setString(kKeyFontMono, QString());
 					Config().setString(kKeyFontLegacy, QString());
-					Config().setBool(kKeyNdotHeaders, false);
 					Config().setBool(kKeyUseSystemFonts, false);
 					settings->setCustomFontFamily(QString());
 					Core::App().saveSettings();
@@ -814,11 +764,6 @@ void FillAvatarShapesPage(Builder::SectionBuilder &builder) {
 					const auto slotW = frame.width() / std::max(1, count);
 					const auto shapeSide = float64(style::ConvertScale(46));
 					const auto topY = frame.top() + style::ConvertScale(18);
-					const auto cornerR = std::clamp(
-						Config().intValue(kKeyAvatarCornerRadius),
-						0,
-						50);
-					const auto singleCorner = Config().boolValue(kKeySingleCorner);
 
 					for (auto i = 0; i < count; ++i) {
 						const auto type = peerTypes[i];
@@ -830,24 +775,11 @@ void FillAvatarShapesPage(Builder::SectionBuilder &builder) {
 							shapeSide,
 							shapeSide);
 
-						if (shapeId == Exd::AvatarShapes::kShapeCircle && cornerR > 0) {
-							const auto rPx = (cornerR / 100.0) * shapeSide;
-							p.setPen(Qt::NoPen);
-							p.setBrush(tokens.primary);
-							if (singleCorner) {
-								p.drawRoundedRect(rect, rPx, rPx);
-							} else {
-								QPainterPath path;
-								path.addRoundedRect(rect, rPx, rPx * 0.45);
-								p.drawPath(path);
-							}
-						} else {
-							Exd::AvatarShapes::PaintShapePreview(
-								p,
-								shapeId,
-								rect,
-								tokens.primary);
-						}
+						Exd::AvatarShapes::PaintShapePreview(
+							p,
+							shapeId,
+							rect,
+							tokens.primary);
 
 						p.setFont(st::normalFont);
 						p.setPen(tokens.onSurface);
@@ -879,15 +811,13 @@ void FillAvatarShapesPage(Builder::SectionBuilder &builder) {
 					u"avatar_shape_groups"_q,
 					u"avatar_shape_channels"_q,
 					kKeyAvatarById,
-					kKeyAvatarCornerRadius,
-					kKeySingleCorner,
 				});
 		});
 
-	// 2. Mode & Corner Radius
+	// 2. Mode
 	AddCardSection(
 		builder,
-		Localized(u"Mode & Corners"_q, u"\u0420\u0435\u0436\u0438\u043C \u0438 \u0441\u043A\u0440\u0443\u0433\u043B\u0435\u043D\u0438\u0435"_q),
+		Localized(u"Mode"_q, u"\u0420\u0435\u0436\u0438\u043C"_q),
 		[&] {
 			AddReactiveToggle(
 				builder,
@@ -899,75 +829,6 @@ void FillAvatarShapesPage(Builder::SectionBuilder &builder) {
 				M3Icon(&st::menuIconProfile, kM3SkyBlue),
 				[](bool v) { Exd::AvatarShapes::SetShapesByIdEnabled(v); },
 				{ u"avatar"_q, u"id"_q, u"shape"_q });
-			AddReactiveToggle(
-				builder,
-				u"exd/single_corner_radius"_q,
-				kKeySingleCorner,
-				Localized(
-					u"Single Corner Radius"_q,
-					u"\u0415\u0434\u0438\u043D\u044B\u0439 \u0440\u0430\u0434\u0438\u0443\u0441 \u0443\u0433\u043B\u043E\u0432"_q),
-				M3Icon(&st::menuIconCustomize, kM3RoyalBlue),
-				[](bool) { Exd::Md3::RepaintAll(); },
-				{ u"corner"_q, u"radius"_q, u"single"_q });
-
-			// Corner Radius Slider (0..50)
-			builder.add([=](const WidgetContext &ctx) {
-				auto wrap = object_ptr<Ui::RpWidget>(ctx.container);
-				const auto raw = wrap.data();
-				const auto h = style::ConvertScale(64);
-				raw->setMinimumHeight(h);
-				raw->setMaximumHeight(h);
-
-				const auto padX = style::ConvertScale(18);
-				const auto slider = Ui::CreateChild<Ui::MediaSlider>(raw, st::settingsScale);
-				const auto curVal = std::clamp(Config().intValue(kKeyAvatarCornerRadius), 0, 50);
-				slider->setValue(curVal / 50.0);
-
-				const auto valueText = raw->lifetime().make_state<int>(curVal);
-
-				slider->setChangeProgressCallback([=](float64 v) {
-					const auto intVal = std::clamp(int(std::lround(v * 50.0)), 0, 50);
-					*valueText = intVal;
-					Config().setInt(kKeyAvatarCornerRadius, intVal);
-					raw->update();
-				});
-				slider->setChangeFinishedCallback([=](float64 v) {
-					const auto intVal = std::clamp(int(std::lround(v * 50.0)), 0, 50);
-					*valueText = intVal;
-					Config().setInt(kKeyAvatarCornerRadius, intVal);
-					Config().saveNow();
-					Exd::Md3::RepaintAll();
-					raw->update();
-				});
-
-				raw->paintRequest() | rpl::on_next([=] {
-					auto p = QPainter(raw);
-					const auto tokens = SafeM3Surface();
-					p.setFont(st::normalFont);
-					p.setPen(tokens.onSurface);
-					p.drawText(
-						QRect(padX, style::ConvertScale(10), raw->width() - padX * 2, st::normalFont->height),
-						Qt::AlignLeft | Qt::AlignVCenter,
-						isRu ? u"\u0420\u0430\u0434\u0438\u0443\u0441 \u0443\u0433\u043B\u043E\u0432 \u0430\u0432\u0430\u0442\u0430\u0440\u0430"_q : u"Avatar Corner Radius"_q);
-					p.setPen(tokens.primary);
-					p.drawText(
-						QRect(padX, style::ConvertScale(10), raw->width() - padX * 2, st::normalFont->height),
-						Qt::AlignRight | Qt::AlignVCenter,
-						QString::number(*valueText) + u"%"_q);
-				}, raw->lifetime());
-
-				raw->sizeValue() | rpl::on_next([=](QSize s) {
-					slider->setGeometry(
-						padX,
-						style::ConvertScale(34),
-						std::max(10, s.width() - padX * 2),
-						style::ConvertScale(20));
-				}, raw->lifetime());
-
-				return SectionBuilder::WidgetToAdd{
-					.widget = std::move(wrap),
-				};
-			});
 		});
 
 	// 3. Peer Type Selector + Inline 44-Shape Grid
@@ -1174,7 +1035,6 @@ void FillAvatarShapesPage(Builder::SectionBuilder &builder) {
 							type,
 							Exd::AvatarShapes::kShapeCircle);
 					}
-					Config().setInt(kKeyAvatarCornerRadius, 0);
 					Config().saveNow();
 					Exd::Md3::RepaintAll();
 				},

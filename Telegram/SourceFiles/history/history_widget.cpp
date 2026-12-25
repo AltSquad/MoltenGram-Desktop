@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "exd/exd_plugins.h"
+#include "exd/exd_home.h"
 #include "exd/exd_md3.h"
 #include "exd/exd_safety.h"
 #include "ui/wrap/fade_wrap.h"
@@ -599,6 +600,14 @@ HistoryWidget::HistoryWidget(
 		fieldChanged();
 	}, _field->lifetime());
 	Exd::Safety::SetupSecretBar(this, _field, _scroll->geometryValue());
+	Exd::Config::Instance().changes() | rpl::filter([](const QString &key) {
+		return key.startsWith(u"md3_home"_q) || key == u"md3"_q;
+	}) | rpl::on_next([=] {
+		exdUpdateHome();
+		if (_exdHome) {
+			_exdHome->update();
+		}
+	}, lifetime());
 	Data::AmPremiumValue(&session()) | rpl::on_next([=] {
 		checkCharsLimitation();
 		updateAiButtonVisibility();
@@ -4603,6 +4612,7 @@ bool HistoryWidget::canWriteMessage() const {
 }
 
 void HistoryWidget::updateControlsVisibility() {
+	exdUpdateHome();
 	auto fieldDisabledRemoved = (_fieldDisabled != nullptr);
 	auto fieldVisibilityChanged = false;
 	const auto hideExtra = hideExtraButtons();
@@ -6173,6 +6183,9 @@ void HistoryWidget::hideChildWidgets() {
 		_businessBotStatus->hide();
 	}
 	hideChildren();
+	if (_exdHome) {
+		crl::on_main(this, [=] { exdUpdateHome(); });
+	}
 }
 
 void HistoryWidget::hideSelectorControlsAnimated() {
@@ -6825,6 +6838,8 @@ void HistoryWidget::showAnimated(
 	_preserveScrollTop = false;
 	_stickerToast = nullptr;
 
+	// Capture the home screen once. The slide owns the transition until doneShow().
+	exdUpdateHome();
 	auto newContentCache = Ui::GrabWidget(this);
 
 	hideChildWidgets();
@@ -6849,6 +6864,7 @@ void HistoryWidget::showAnimated(
 
 void HistoryWidget::showFast() {
 	validateSubsectionTabs();
+	exdUpdateHome();
 	show();
 }
 
@@ -8987,6 +9003,32 @@ void HistoryWidget::updateControlsGeometry() {
 		width - topShadowLeft - topShadowRight,
 		_topBar->exdFloating() ? 0 : st::lineWidth);
 	Ui::Md3StackRefresh(this);
+	if (_exdHome && _exdHome->isVisible()) {
+		_exdHome->setGeometry(rect());
+		_exdHome->raise();
+	}
+}
+
+void HistoryWidget::exdUpdateHome() {
+	if (_showAnimation) {
+		return;
+	}
+	const auto chatShown = bool(controller()->activeChatCurrent());
+	if (!_peer && !chatShown && Exd::HomeScreen::Enabled()) {
+		if (!_exdHome) {
+			_exdHome.create(this, controller());
+			controller()->activeChatChanges(
+			) | rpl::on_next([=] {
+				crl::on_main(this, [=] { exdUpdateHome(); });
+			}, _exdHome->lifetime());
+		}
+		_exdHome->setGeometry(rect());
+		_exdHome->show();
+		_exdHome->raise();
+	} else if (_exdHome) {
+		_exdHome->hide();
+		_exdHome->resetPrivacy();
+	}
 }
 
 void HistoryWidget::itemRemoved(not_null<const HistoryItem*> item) {

@@ -170,74 +170,6 @@ void AddAppearanceChoice(
 	});
 }
 
-void AddAppearanceSlider(
-		SectionBuilder &builder,
-		const QString &key,
-		int def,
-		int minVal,
-		int maxVal,
-		const QString &enTitle,
-		const QString &ruTitle,
-		const QString &keywords,
-		Fn<QString(int)> fmt) {
-	const auto id = u"exd/"_q + key;
-	RegisterAppearanceSearch(id, enTitle, ruTitle, keywords);
-	builder.addControl({
-		.factory = [=](not_null<Ui::VerticalLayout*> container) {
-			auto result = object_ptr<Ui::VerticalLayout>(container);
-			const auto raw = result.data();
-			Ui::SetupGroupedRowBackground(raw);
-			const auto title = raw->add(
-				object_ptr<Ui::FlatLabel>(
-					raw,
-					Localized(enTitle, ruTitle),
-					st::defaultFlatLabel),
-				QMargins(
-					style::ConvertScale(20),
-					style::ConvertScale(8),
-					style::ConvertScale(20),
-					0));
-			title->setAttribute(Qt::WA_TransparentForMouseEvents);
-			auto sliderWithLabel = MakeSliderWithLabel(
-				raw,
-				st::settingsScale,
-				st::settingsScaleLabel,
-				st::normalFont->spacew * 2,
-				st::settingsScaleLabel.style.font->width(fmt(maxVal)),
-				true);
-			raw->add(
-				std::move(sliderWithLabel.widget),
-				QMargins(
-					style::ConvertScale(20),
-					style::ConvertScale(2),
-					style::ConvertScale(20),
-					style::ConvertScale(8)));
-			const auto slider = sliderWithLabel.slider;
-			const auto valLabel = sliderWithLabel.label;
-			slider->setMaterialStyle(Exd::Md3::Sliders());
-			const auto steps = maxVal - minVal + 1;
-			const auto cur = IntOrDefault(key, def, minVal, maxVal);
-			valLabel->setText(fmt(cur));
-			const auto applyVal = [=](int v) {
-				valLabel->setText(fmt(v));
-				if (IntOrDefault(key, def, minVal, maxVal) != v) {
-					Config().setInt(key, v);
-				}
-				Exd::Md3::RepaintAll();
-			};
-			slider->setPseudoDiscrete(
-				steps,
-				[=](int idx) { return minVal + idx; },
-				cur,
-				applyVal,
-				applyVal);
-			return object_ptr<Ui::RpWidget>(std::move(result));
-		},
-		.id = id,
-		.keywords = keywords.split(QLatin1Char(' '), Qt::SkipEmptyParts),
-	});
-}
-
 void PaintAvatarPreview(QPainter &p, QRect frame, int corners) {
 	const auto size = st::exdPreviewAvatar;
 	const auto left = frame.x() + st::exdPreviewSkip;
@@ -578,6 +510,13 @@ void FillAppearancePage(SectionBuilder &builder) {
 			.onClick = [=] { Exd::Md3::ShowSettingsBox(controller); },
 			.keywords = { u"material"_q, u"md3"_q, u"design"_q },
 		});
+		builder.addButton({
+			.id = u"exd/md3_home"_q,
+			.title = tr::lng_exd_md3_home(),
+			.icon = M3Icon(&st::menuIconChatBubble, kM3SkyBlue),
+			.onClick = [=] { Exd::Md3::ShowHomeSettingsBox(controller); },
+			.keywords = { u"home"_q, u"screen"_q, u"clock"_q, u"welcome"_q },
+		});
 	});
 
 	AddCardSection(
@@ -685,137 +624,61 @@ void FillAppearancePage(SectionBuilder &builder) {
 				u"bubble_radius"_q,
 				st::exdPreviewBubblesHeight,
 				PaintBubbleRadiusPreview);
-			AddAppearanceChoice(
-				builder,
-				u"header_blur_style"_q,
-				0,
-				u"Header Blur Style"_q,
-				u"\u0421\u0442\u0438\u043B\u044C \u0440\u0430\u0437\u043C\u044B\u0442\u0438\u044F \u0448\u0430\u043F\u043A\u0438"_q,
-				{
-					{ u"Default"_q, u"\u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E"_q },
-					{ u"Frosted"_q, u"\u041C\u0430\u0442\u043E\u0432\u044B\u0439"_q },
-					{ u"Soft"_q, u"\u041C\u044F\u0433\u043A\u0438\u0439"_q },
-					{ u"Off"_q, u"\u0412\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u043E"_q },
-				},
-				st::menuIconCustomize,
-				kM3Cyan,
-				u"header blur style top bar frosted soft"_q);
-			AddAppearanceChoice(
-				builder,
-				u"nav_bar_style"_q,
-				0,
-				u"Navigation Bar Style"_q,
-				u"\u0421\u0442\u0438\u043B\u044C \u043F\u0430\u043D\u0435\u043B\u0438 \u043D\u0430\u0432\u0438\u0433\u0430\u0446\u0438\u0438"_q,
-				{
-					{ u"Default"_q, u"\u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E"_q },
-					{ u"Floating Pill"_q, u"\u041F\u043B\u0430\u0432\u0430\u044E\u0449\u0430\u044F \u043A\u0430\u043F\u0441\u0443\u043B\u0430"_q },
-					{ u"Compact"_q, u"\u041A\u043E\u043C\u043F\u0430\u043A\u0442\u043D\u044B\u0439"_q },
-				},
-				st::menuIconReorder,
-				kM3RoyalBlue,
-				u"navigation bar style pill compact bottom"_q);
-			AddAppearanceToggle(
-				builder,
-				u"center_title"_q,
-				false,
-				u"Center Header Title"_q,
-				u"\u0417\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A \u043F\u043E \u0446\u0435\u043D\u0442\u0440\u0443"_q,
-				st::menuIconInfo,
-				kM3SkyBlue,
-				u"center title header action bar"_q);
-			AddAppearanceToggle(
-				builder,
-				u"hide_action_bar_status"_q,
-				false,
-				u"Hide Action Bar Status"_q,
-				u"\u0421\u043A\u0440\u044B\u0442\u044C \u0441\u0442\u0430\u0442\u0443\u0441 \u0432 \u0448\u0430\u043F\u043A\u0435"_q,
-				st::menuIconStealth,
-				kM3Slate,
-				u"hide action bar status subtitle header"_q);
-			AddAppearanceToggle(
-				builder,
-				u"new_chat_header_style"_q,
-				false,
-				u"New Chat Header Style"_q,
-				u"\u041D\u043E\u0432\u044B\u0439 \u0441\u0442\u0438\u043B\u044C \u0448\u0430\u043F\u043A\u0438 \u0447\u0430\u0442\u0430"_q,
-				st::menuIconChats,
-				kM3Green,
-				u"new chat header style chrome"_q);
-			AddAppearanceToggle(
-				builder,
-				u"new_profile_actions_style"_q,
-				false,
-				u"New Profile Actions Style"_q,
-				u"\u041D\u043E\u0432\u044B\u0439 \u0441\u0442\u0438\u043B\u044C \u043A\u043D\u043E\u043F\u043E\u043A \u043F\u0440\u043E\u0444\u0438\u043B\u044F"_q,
-				st::menuIconProfile,
-				kM3Purple,
-				u"new profile actions buttons style"_q);
-			AddAppearanceToggle(
-				builder,
-				u"new_loading_style"_q,
-				false,
-				u"New Loading Animation Style"_q,
-				u"\u041D\u043E\u0432\u044B\u0439 \u0441\u0442\u0438\u043B\u044C \u0438\u043D\u0434\u0438\u043A\u0430\u0442\u043E\u0440\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438"_q,
-				st::menuIconSelect,
-				kM3Amber,
-				u"new loading spinner progress style"_q);
-			AddAppearanceToggle(
-				builder,
-				u"ios_chat_header"_q,
-				false,
-				u"iOS Chat Header"_q,
-				u"\u0428\u0430\u043F\u043A\u0430 \u0447\u0430\u0442\u0430 \u0432 \u0441\u0442\u0438\u043B\u0435 iOS"_q,
-				st::menuIconChatBubble,
-				kM3Orange,
-				u"ios chat header style centered avatar"_q);
 		},
 		tr::lng_exd_single_corner_about());
 
 	AddCardSection(
 		builder,
 		Localized(
-			u"3D Cylinder Scroll"_q,
-			u"3D-\u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0430 \u0447\u0430\u0442\u0430"_q),
+			u"Winter & Snow"_q,
+			u"\u0417\u0438\u043C\u0430 \u0438 \u0441\u043D\u0435\u0433"_q),
 		[&] {
+			AddAppearanceChoice(
+				builder,
+				u"winter_mode"_q,
+				0,
+				u"Winter Mode"_q,
+				u"\u0417\u0438\u043C\u043D\u0438\u0439 \u0440\u0435\u0436\u0438\u043C"_q,
+				{
+					{ u"Auto"_q, u"\u0410\u0432\u0442\u043E"_q },
+					{ u"Always"_q, u"\u0412\u0441\u0435\u0433\u0434\u0430"_q },
+					{ u"Off"_q, u"\u0412\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u043E"_q },
+				},
+				st::menuIconCustomize,
+				kM3SkyBlue,
+				u"winter snow season mode auto always off"_q);
 			AddAppearanceToggle(
 				builder,
-				u"chat_3d_scroll"_q,
-				false,
-				u"Enable 3D Scroll Effect"_q,
-				u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C 3D-\u044D\u0444\u0444\u0435\u043A\u0442 \u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0438"_q,
+				u"winter_snow"_q,
+				true,
+				u"Snow Overlay"_q,
+				u"\u0421\u043D\u0435\u0433 \u043D\u0430 \u044D\u043A\u0440\u0430\u043D\u0435"_q,
 				st::menuIconShowAll,
-				kM3Purple,
-				u"chat 3d scroll cylinder perspective effect"_q);
-			AddAppearanceSlider(
+				kM3Cyan,
+				u"winter snow overlay flakes"_q);
+			AddAppearanceToggle(
 				builder,
-				u"chat_3d_scroll_intensity"_q,
-				50,
-				0,
-				100,
-				u"3D Scroll Intensity"_q,
-				u"\u0418\u043D\u0442\u0435\u043D\u0441\u0438\u0432\u043D\u043E\u0441\u0442\u044C 3D-\u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0438"_q,
-				u"chat 3d scroll intensity strength"_q,
-				[](int v) { return QString::number(v) + u"%"_q; });
-			AddAppearanceSlider(
+				u"winter_hat"_q,
+				true,
+				u"Logo Hat"_q,
+				u"\u0428\u0430\u043F\u043A\u0430 \u043D\u0430 \u043B\u043E\u0433\u043E\u0442\u0438\u043F\u0435"_q,
+				st::menuIconProfile,
+				kM3Coral,
+				u"winter hat logo decoration"_q);
+			AddAppearanceChoice(
 				builder,
-				u"chat_3d_scroll_angle"_q,
-				25,
-				0,
-				60,
-				u"3D Tilt Angle"_q,
-				u"\u0423\u0433\u043E\u043B \u043D\u0430\u043A\u043B\u043E\u043D\u0430 3D"_q,
-				u"chat 3d scroll angle tilt perspective"_q,
-				[](int v) { return QString::number(v) + u" deg"_q; });
-			AddAppearanceSlider(
-				builder,
-				u"chat_3d_scroll_size"_q,
-				50,
-				10,
-				100,
-				u"3D Cylinder Zone Size"_q,
-				u"\u0420\u0430\u0437\u043C\u0435\u0440 \u0437\u043E\u043D\u044B 3D-\u0446\u0438\u043B\u0438\u043D\u0434\u0440\u0430"_q,
-				u"chat 3d scroll size radius zone"_q,
-				[](int v) { return QString::number(v) + u"%"_q; });
+				u"winter_density"_q,
+				1,
+				u"Snow Density"_q,
+				u"\u041F\u043B\u043E\u0442\u043D\u043E\u0441\u0442\u044C \u0441\u043D\u0435\u0433\u0430"_q,
+				{
+					{ u"Light"_q, u"\u041B\u0451\u0433\u043A\u0430\u044F"_q },
+					{ u"Medium"_q, u"\u0421\u0440\u0435\u0434\u043D\u044F\u044F"_q },
+					{ u"Heavy"_q, u"\u0421\u0438\u043B\u044C\u043D\u0430\u044F"_q },
+				},
+				st::menuIconReorder,
+				kM3Slate,
+				u"winter snow density amount"_q);
 		});
 
 	AddCardSection(builder, tr::lng_exd_folders(), [&] {
@@ -834,15 +697,6 @@ void FillAppearancePage(SectionBuilder &builder) {
 			.targetSection = ExdFabId(),
 			.icon = M3Icon(&st::menuIconEdit, kM3Coral),
 		});
-		AddAppearanceToggle(
-			builder,
-			u"local_premium_folder_icons"_q,
-			false,
-			u"Local Custom Folder Icons"_q,
-			u"\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0438\u043A\u043E\u043D\u043A\u0438 \u043F\u0430\u043F\u043E\u043A"_q,
-			st::menuIconPremium,
-			kM3Amber,
-			u"local premium folder icons custom emoji"_q);
 		AddChoice(
 			builder,
 			u"folder_title_style"_q,
@@ -865,10 +719,6 @@ void FillAppearancePage(SectionBuilder &builder) {
 				&tr::lng_exd_counter_all,
 				&tr::lng_exd_counter_unmuted,
 			});
-		AddToggle(
-			builder,
-			u"hide_all_chats"_q,
-			tr::lng_exd_hide_all_chats());
 		AddChoice(
 			builder,
 			u"startup_folder"_q,
@@ -891,50 +741,6 @@ void FillAppearancePage(SectionBuilder &builder) {
 			.targetSection = ExdHideElementsId(),
 			.icon = M3Icon(&st::menuIconStealth, kM3Slate),
 		});
-		AddAppearanceChoice(
-			builder,
-			u"title_text"_q,
-			0,
-			u"Chat List Title Text"_q,
-			u"\u0417\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A \u0441\u043F\u0438\u0441\u043A\u0430 \u0447\u0430\u0442\u043E\u0432"_q,
-			{
-				{ u"App Name"_q, u"\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043F\u0440\u0438\u043B\u043E\u0436\u0435\u043D\u0438\u044F"_q },
-				{ u"Username"_q, u"\u042E\u0437\u0435\u0440\u043D\u0435\u0439\u043C"_q },
-				{ u"First Name"_q, u"\u0418\u043C\u044F"_q },
-				{ u"Chats"_q, u"\u0427\u0430\u0442\u044B"_q },
-			},
-			st::menuIconFont,
-			kM3RoyalBlue,
-			u"title text app username name chats header"_q);
-		AddAppearanceToggle(
-			builder,
-			u"sort_by_unread"_q,
-			false,
-			u"Sort Chats by Unread"_q,
-			u"\u0421\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043F\u043E \u043D\u0435\u043F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u043D\u044B\u043C"_q,
-			st::menuIconReorder,
-			kM3Green,
-			u"sort by unread dialogs chat list"_q);
-		AddAppearanceToggle(
-			builder,
-			u"unlimited_pinned_dialogs"_q,
-			false,
-			u"Unlimited Pinned Chats"_q,
-			u"\u0411\u0435\u0437\u043B\u0438\u043C\u0438\u0442\u043D\u043E\u0435 \u0437\u0430\u043A\u0440\u0435\u043F\u043B\u0435\u043D\u0438\u0435 \u0447\u0430\u0442\u043E\u0432"_q,
-			st::menuIconPin,
-			kM3Coral,
-			u"unlimited pinned dialogs chats limit"_q);
-		AddAppearanceToggle(
-			builder,
-			u"disable_unarchive_swipe"_q,
-			false,
-			u"Disable Unarchive Swipe"_q,
-			u"\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0441\u0432\u0430\u0439\u043F \u0440\u0430\u0437\u0430\u0440\u0445\u0438\u0432\u0438\u0440\u043E\u0432\u0430\u043D\u0438\u044F"_q,
-			st::menuIconUnarchive,
-			kM3Slate,
-			u"disable unarchive swipe gesture archive"_q);
-		AddToggle(builder, u"hide_status"_q, tr::lng_exd_hide_status());
-		AddToggle(builder, u"hide_stories"_q, tr::lng_exd_hide_stories());
 		AddToggle(builder, u"sender_mini_avatars"_q, tr::lng_exd_mini_avatars());
 	}, tr::lng_exd_chat_list_about());
 

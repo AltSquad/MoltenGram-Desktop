@@ -746,27 +746,18 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 			const auto pressed = raw->isDown();
 			const auto accent = useMd3 ? tokens.primary : st::windowBgActive->c;
 
-			if (chipStyle == 2 && globalGlass.enabled) {
+			if (chipStyle == 2 && globalGlass.enabled && Exd::Bool(u"glass_folders"_q)) {
 				auto glass = globalGlass;
 				glass.shadow = 0;
+				glass.rim = active ? std::min(glass.rim, 35) : 0;
+				glass.refraction = active ? std::min(glass.refraction, 25) : 0;
+				glass.dispersion = 0;
 				glass.opacity = active
-					? std::clamp(globalGlass.opacity / 2, 18, 30)
-					: (hovered ? 18 : 12);
+					? std::clamp(globalGlass.opacity / 2, 18, 32)
+					: (hovered ? 18 : 10);
 				Exd::Md3::PaintLiquidGlass(p, r, rad, glass);
-				if (active) {
-					const auto penW = style::ConvertScaleExact(1.25);
-					const auto strokeR = r.adjusted(
-						penW / 2., penW / 2., -penW / 2., -penW / 2.);
-					const auto sRad = std::min(
-						rad, std::min(strokeR.width(), strokeR.height()) / 2.);
-					auto border = accent;
-					border.setAlpha(155);
-					p.setBrush(Qt::NoBrush);
-					p.setPen(QPen(border, penW));
-					p.drawRoundedRect(strokeR, sRad, sRad);
-				}
 			} else if (chipStyle == 1) {
-				const auto penW = style::ConvertScaleExact(active ? 1.5 : 1.);
+				const auto penW = style::ConvertScaleExact(active ? 1.0 : 0.75);
 				const auto strokeR = r.adjusted(
 					penW / 2., penW / 2., -penW / 2., -penW / 2.);
 				const auto sRad = std::min(
@@ -774,7 +765,7 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 				auto fill = QColor(0, 0, 0, 0);
 				if (active) {
 					fill = accent;
-					fill.setAlpha(pressed ? 44 : hovered ? 38 : 30);
+					fill.setAlpha(pressed ? 44 : hovered ? 36 : 28);
 				} else if (pressed || hovered) {
 					fill = Exd::Md3::StateLayerColor(
 						tokens.onSurface,
@@ -782,27 +773,20 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 						expressive);
 				}
 				auto border = active ? accent : tokens.outlineVariant;
-				border.setAlpha(active ? 210 : (hovered ? 180 : 120));
+				border.setAlpha(active ? 140 : (hovered ? 95 : 55));
 				p.setBrush(fill);
 				p.setPen(QPen(border, penW));
 				p.drawRoundedRect(strokeR, sRad, sRad);
 			} else {
 				if (active) {
 					auto fill = accent;
-					fill.setAlpha(pressed ? 48 : hovered ? 42 : 34);
-					const auto penW = style::ConvertScaleExact(1.);
-					const auto strokeR = r.adjusted(
-						penW / 2., penW / 2., -penW / 2., -penW / 2.);
-					const auto sRad = std::min(
-						rad, std::min(strokeR.width(), strokeR.height()) / 2.);
-					auto border = accent;
-					border.setAlpha(90);
+					fill.setAlpha(pressed ? 46 : hovered ? 38 : 30);
+					p.setPen(Qt::NoPen);
 					p.setBrush(fill);
-					p.setPen(QPen(border, penW));
-					p.drawRoundedRect(strokeR, sRad, sRad);
+					p.drawRoundedRect(r, rad, rad);
 				} else {
 					auto fill = tokens.onSurface;
-					fill.setAlpha(pressed ? 28 : hovered ? 20 : 11);
+					fill.setAlpha(pressed ? 24 : hovered ? 16 : 9);
 					p.setPen(Qt::NoPen);
 					p.setBrush(fill);
 					p.drawRoundedRect(r, rad, rad);

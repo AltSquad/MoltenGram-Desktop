@@ -325,6 +325,9 @@ void Attach(not_null<Ui::RpWidget*> body) {
 
 // Hat
 void PaintHat(QPainter &p, QRect logo) {
+	if (!Bool(u"winter_hat"_q)) {
+		return;
+	}
 	const auto side = float64(logo.width());
 	p.save();
 	auto hq = PainterHighQualityEnabler(p);

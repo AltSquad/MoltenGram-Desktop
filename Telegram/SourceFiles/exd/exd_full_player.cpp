@@ -239,7 +239,12 @@ constexpr auto kMaxCoverBytes = qint64(8 * 1024 * 1024);
 }
 
 [[nodiscard]] bool PlayerShowLyricsCard() {
-	return ConfigBoolDefaultTrue(u"player_lrclib_lyrics"_q);
+	return ConfigBoolDefaultTrue(u"player_lrclib_lyrics"_q)
+		&& ConfigBoolDefaultTrue(u"player_lyrics"_q);
+}
+
+[[nodiscard]] bool PlayerSideHidden() {
+	return ConfigBoolDefault(u"player_side_hidden"_q, false);
 }
 
 [[nodiscard]] bool PlayerLyricsTranslate() {
@@ -963,11 +968,19 @@ View::View(
 			|| key == u"ui_style_preset"_q) {
 			refreshFonts();
 		} else if (key == u"player_lrclib_lyrics"_q
+			|| key == u"player_lyrics"_q
 			|| key == u"player_lyrics_source"_q
 			|| key == u"player_lyrics_translate"_q
 			|| key == u"player_lyrics_romanize"_q
 			|| key.startsWith(u"player_lyrics_provider_"_q)) {
+			if (key == u"player_lyrics"_q && !PlayerShowLyricsCard()
+				&& _tab == PlayerLibrary::Tab::Lyrics) {
+				setTab(PlayerLibrary::Tab::Queue);
+			}
 			requestLyrics();
+		} else if (key == u"player_side_hidden"_q) {
+			layoutSidePanel();
+			syncLyricsSkeleton();
 		} else if (key == u"player_crossfade"_q && !PlayerCrossfadeEnabled()) {
 			restoreCrossfadeVolume();
 		} else if (key == u"player_online_cover"_q && OnlineCoverEnabled() && _cover.isNull()) {
@@ -1016,6 +1029,9 @@ View::View(
 
 	_pendingLyrics = new LoadingSkeleton(this, LoadingSkeleton::Shape::Lyrics);
 	_pendingLyrics->hide();
+	_tab = PlayerShowLyricsCard()
+		? PlayerLibrary::Tab::Lyrics
+		: PlayerLibrary::Tab::Queue;
 	_tabs = Ui::CreateChild<PlayerLibrary::Tabs>(
 		this,
 		_tab,
@@ -2127,7 +2143,7 @@ QPoint View::buttonCenter(Button button) const {
 }
 
 QRect View::lyricsCardRect() const {
-	if (!PlayerShowLyricsCard() || width() < S(460)) {
+	if (PlayerSideHidden() || width() < S(460)) {
 		return QRect();
 	}
 	const auto left = columnLeft() + columnWidth() + S(36);
@@ -2629,11 +2645,6 @@ void View::paintEvent(QPaintEvent *e) {
 				cardRadius,
 				0.65);
 			p.fillPath(card, colors.card);
-			auto rim = colors.fg;
-			rim.setAlphaF(0.07);
-			p.setPen(QPen(rim, 1.0));
-			p.setBrush(Qt::NoBrush);
-			p.drawPath(card);
 		} else {
 			auto card = QPainterPath();
 			card.addRoundedRect(lyricsCard, cardRadius, cardRadius);
@@ -2698,13 +2709,6 @@ void View::paintEvent(QPaintEvent *e) {
 		p.setFont(_placeholderFont->f);
 		p.drawText(cover, Qt::AlignCenter, QString(QChar(0x266B)));
 	}
-	if (colors.md3) {
-		auto coverRim = colors.fg;
-		coverRim.setAlphaF(0.09);
-		p.setPen(QPen(coverRim, 1.0));
-		p.setBrush(Qt::NoBrush);
-		p.drawPath(path);
-	}
 
 	paintTopActions(p, colors, glass, useGlass);
 	paintControls(p, colors, glass, useGlass);
@@ -2756,13 +2760,6 @@ void View::paintTopActions(
 					colors.accent,
 					Exd::Md3::StateLayer::Hover));
 				p.drawRoundedRect(r, pillR, pillR);
-			}
-			if (!active) {
-				auto rim = colors.fg;
-				rim.setAlphaF(hovered ? 0.16 : 0.09);
-				p.setPen(QPen(rim, 1.0));
-				p.setBrush(Qt::NoBrush);
-				p.drawRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), pillR, pillR);
 			}
 		}
 		p.setPen(active ? colors.accent : (hovered || pressed ? colors.fg : colors.sub));
@@ -3468,6 +3465,19 @@ void View::contextMenuEvent(QContextMenuEvent *e) {
 		isRu ? u"Мои плейлисты"_q : u"My Playlists"_q,
 		[=] { Exd::Playlists::ShowPlaylistsBox(_controller); },
 		&st::menuIconFave);
+	{
+		const auto sideHidden = PlayerSideHidden();
+		_pluginMenu->addAction(
+			sideHidden
+				? (isRu ? u"\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0431\u043E\u043A\u043E\u0432\u0443\u044E \u043F\u0430\u043D\u0435\u043B\u044C"_q : u"Show Side Panel"_q)
+				: (isRu ? u"\u0421\u043A\u0440\u044B\u0442\u044C \u0431\u043E\u043A\u043E\u0432\u0443\u044E \u043F\u0430\u043D\u0435\u043B\u044C"_q : u"Hide Side Panel"_q),
+			[=] {
+				Exd::Config::Instance().setBool(
+					u"player_side_hidden"_q,
+					!sideHidden);
+			},
+			&st::menuIconInfo);
+	}
 	_pluginMenu->addAction(
 		isRu ? u"Распознать трек (SongRec)"_q : u"Identify Music (SongRec)"_q,
 		[=] { Exd::SongRec::RecognizeCurrentPlayback(_controller); },

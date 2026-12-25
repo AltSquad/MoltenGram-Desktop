@@ -27,6 +27,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class QPainter;
 
+namespace Exd {
+class HomeScreen;
+} // namespace Exd
+
 enum class SendMediaType;
 class MessageLinksParser;
 struct InlineBotQuery;
@@ -753,6 +757,7 @@ private:
 	[[nodiscard]] bool fieldHasSendText() const;
 	[[nodiscard]] bool hasSendableContent() const;
 	[[nodiscard]] bool hideExtraButtons() const;
+	void exdUpdateHome();
 
 	void unregisterDraftSources();
 	void registerDraftSource();
@@ -868,6 +873,7 @@ private:
 	int _exdTopInset = 0;
 	int _exdBottomInset = 0;
 	std::unique_ptr<Ui::RpWidget> _exdFieldBack;
+	object_ptr<Exd::HomeScreen> _exdHome = { nullptr };
 
 	std::unique_ptr<HistoryView::TranslateBar> _translateBar;
 	int _translateBarHeight = 0;

@@ -714,6 +714,10 @@ void PaintFabButtonSurface(
 		glassStyle.tint = bg;
 		glassStyle.tintAmount = std::max(glassStyle.tintAmount, 38);
 		glassStyle.shadow = 0; // Avoid double/clipped outer shadow inside clipPath
+		glassStyle.rim = 0;
+		glassStyle.refraction = 0;
+		glassStyle.dispersion = 0;
+		glassStyle.outlineStyle = 3; // Never draw any border/rim/outline on FAB
 		const auto radius = std::clamp(
 			glassRadius,
 			0.0,
@@ -721,28 +725,6 @@ void PaintFabButtonSurface(
 		p.save();
 		p.setClipPath(path, Qt::IntersectClip);
 		Exd::Md3::PaintLiquidGlass(p, rect, radius, glassStyle);
-
-		// Shape-following 45-deg specular rim contour across all 44 shapes (Android FragmentFloatingButton)
-		if (!dark) {
-			auto lightSep = tokens.onSurface;
-			lightSep.setAlphaF(0.14);
-			p.setPen(QPen(lightSep, style::ConvertScaleExact(1.8), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-			p.setBrush(Qt::NoBrush);
-			p.drawPath(path);
-		}
-		QLinearGradient rimGrad(rect.topLeft(), rect.bottomRight());
-		auto rimTop = QColor(255, 255, 255);
-		rimTop.setAlphaF(dark ? 0.34 : 0.52);
-		auto rimMid = QColor(255, 255, 255);
-		rimMid.setAlphaF(dark ? 0.08 : 0.14);
-		auto rimBot = QColor(255, 255, 255);
-		rimBot.setAlphaF(dark ? 0.22 : 0.32);
-		rimGrad.setColorAt(0.0, rimTop);
-		rimGrad.setColorAt(0.48, rimMid);
-		rimGrad.setColorAt(1.0, rimBot);
-		p.setPen(QPen(QBrush(rimGrad), style::ConvertScaleExact(1.5), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-		p.setBrush(Qt::NoBrush);
-		p.drawPath(path);
 		p.restore();
 	} else {
 		const auto elevScale = pressed
@@ -753,16 +735,6 @@ void PaintFabButtonSurface(
 		p.setPen(Qt::NoPen);
 		p.setBrush(bg);
 		p.drawPath(path);
-		p.save();
-		p.setClipPath(path, Qt::IntersectClip);
-		auto sep = md3Enabled
-			? Exd::Md3::CurrentSurfaceTokens().surface
-			: st::dialogsBg->c;
-		sep.setAlphaF(0.65);
-		p.setPen(QPen(sep, style::ConvertScaleExact(2.5)));
-		p.setBrush(Qt::NoBrush);
-		p.drawPath(path);
-		p.restore();
 	}
 
 	// Hover (+8%) / Pressed (+12%) tonal state layer
@@ -2270,6 +2242,10 @@ void Widget::paintEvent(QPaintEvent *e) {
 				glassStyle.tint = idleColors.pillBg;
 				glassStyle.tintAmount = std::max(glassStyle.tintAmount, 30);
 				glassStyle.shadow = 0;
+				glassStyle.rim = 0;
+				glassStyle.refraction = 0;
+				glassStyle.dispersion = 0;
+				glassStyle.outlineStyle = 3; // Borderless pills
 				p.save();
 				p.setClipPath(pillPath, Qt::IntersectClip);
 				Exd::Md3::PaintLiquidGlass(p, baseRect, radius, glassStyle);
@@ -2280,34 +2256,14 @@ void Widget::paintEvent(QPaintEvent *e) {
 				p.setPen(Qt::NoPen);
 				p.setBrush(idleColors.pillBg);
 				p.drawPath(pillPath);
-				if (md3Enabled && (itemStyle == ItemStyle::Card || CurrentColorStyle() == ColorStyle::SurfaceHigh)) {
-					p.save();
-					p.setClipPath(pillPath, Qt::IntersectClip);
-					auto hairline = Exd::Md3::CurrentSurfaceTokens().outlineVariant;
-					hairline.setAlphaF(dark ? 0.30 : 0.42);
-					p.setPen(QPen(hairline, style::ConvertScaleExact(1.5)));
-					p.setBrush(Qt::NoBrush);
-					p.drawPath(pillPath);
-					p.restore();
-				}
 			}
 
 			if (isPressed || isHovered || isFocused) {
 				auto state = idleColors.pillFg;
-				state.setAlphaF(isPressed ? 0.12 : (isFocused ? 0.10 : 0.08));
+				state.setAlphaF(isPressed ? 0.14 : (isFocused ? 0.14 : 0.08));
 				p.setPen(Qt::NoPen);
 				p.setBrush(state);
 				p.drawPath(pillPath);
-			}
-			if (isFocused) {
-				p.save();
-				p.setClipPath(pillPath, Qt::IntersectClip);
-				auto focusRing = idleColors.pillFg;
-				focusRing.setAlphaF(0.40);
-				p.setPen(QPen(focusRing, style::ConvertScaleExact(2.0)));
-				p.setBrush(Qt::NoBrush);
-				p.drawPath(pillPath);
-				p.restore();
 			}
 
 			if (_rippleActive && !_rippleOnFab && _rippleActionIdx == i) {

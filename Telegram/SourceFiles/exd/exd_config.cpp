@@ -405,8 +405,6 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"winter_density"_q, 1 },
 		{ u"player_lyrics"_q, true },
 		{ u"player_side_hidden"_q, false },
-		{ u"exd_update_attempt"_q, QString() },
-		{ u"exd_update_attempts"_q, 0 },
 		{ u"noto_animated_emoji"_q, true },
 		{ u"show_reg_date"_q, true },
 		{ u"pillstack_enabled"_q, true },

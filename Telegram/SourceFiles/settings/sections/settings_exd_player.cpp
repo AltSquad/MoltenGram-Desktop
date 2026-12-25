@@ -733,93 +733,7 @@ void FillPlayerPage(Builder::SectionBuilder &builder) {
 				[](int) { Exd::Md3::RepaintAll(); });
 		});
 
-	// 4. Chat Media & Classic Player Seekbars (Gap #68)
-	AddCardSection(
-		builder,
-		Localized(
-			u"Chat Media & Classic Player Seekbars"_q,
-			u"\u041F\u043E\u043B\u043E\u0441\u044B \u0432 \u0447\u0430\u0442\u0435 \u0438 \u043A\u043B\u0430\u0441\u0441\u0438\u0447\u0435\u0441\u043A\u043E\u043C \u043F\u043B\u0435\u0435\u0440\u0435"_q),
-		[&] {
-			AddLivePreview(
-				builder,
-				[] { return style::ConvertScale(54); },
-				[](QPainter &p, QRect frame) {
-					const auto styleIdx = ReadInt(u"media_seekbar_style"_q, 1, 0, 2);
-					PaintSeekbarPreview(
-						p,
-						frame,
-						styleIdx + 1,
-						4,
-						4,
-						ReadInt(u"media_seekbar_indicator"_q, 1, 0, 2));
-				},
-				{
-					u"chat_media_seekbar_enabled"_q,
-					u"classic_player_seekbar_enabled"_q,
-					u"media_seekbar_style"_q,
-					u"media_seekbar_indicator"_q,
-				});
-			AddLocToggle(
-				builder,
-				u"exd/chat_media_seekbar_enabled"_q,
-				u"chat_media_seekbar_enabled"_q,
-				u"Chat Media Seekbar"_q,
-				u"\u041F\u043E\u043B\u043E\u0441\u0430 \u043F\u0435\u0440\u0435\u043C\u043E\u0442\u043A\u0438 \u043C\u0435\u0434\u0438\u0430 \u0432 \u0447\u0430\u0442\u0435"_q,
-				u"Enable styled seekbar on chat audio/video messages"_q,
-				u"\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u0441\u0442\u0438\u043B\u0438\u0437\u043E\u0432\u0430\u043D\u043D\u0443\u044E \u043F\u043E\u043B\u043E\u0441\u0443 \u0432 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F\u0445"_q,
-				true,
-				st::menuIconSoundOn,
-				kM3Cyan,
-				u"chat media seekbar enabled"_q,
-				[](bool) { Exd::Md3::RepaintAll(); });
-			AddLocToggle(
-				builder,
-				u"exd/classic_player_seekbar_enabled"_q,
-				u"classic_player_seekbar_enabled"_q,
-				u"Classic Player Seekbar"_q,
-				u"\u041F\u043E\u043B\u043E\u0441\u0430 \u043A\u043B\u0430\u0441\u0441\u0438\u0447\u0435\u0441\u043A\u043E\u0433\u043E \u043F\u043B\u0435\u0435\u0440\u0430"_q,
-				u"Apply styled seekbar inside the classic audio bar"_q,
-				u"\u041F\u0440\u0438\u043C\u0435\u043D\u044F\u0442\u044C \u0441\u0442\u0438\u043B\u044C \u043A \u043A\u043B\u0430\u0441\u0441\u0438\u0447\u0435\u0441\u043A\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438 \u043F\u043B\u0435\u0435\u0440\u0430"_q,
-				true,
-				st::menuIconSoundOn,
-				kM3Slate,
-				u"classic player seekbar enabled"_q,
-				[](bool) { Exd::Md3::RepaintAll(); });
-			AddLocChoice(
-				builder,
-				u"exd/media_seekbar_style"_q,
-				u"media_seekbar_style"_q,
-				u"Media Seekbar Style"_q,
-				u"\u0421\u0442\u0438\u043B\u044C \u043F\u043E\u043B\u043E\u0441\u044B \u043C\u0435\u0434\u0438\u0430"_q,
-				{
-					{ 0, u"Default"_q, u"\u041F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E"_q },
-					{ 1, u"Material 3"_q, u"Material 3"_q },
-					{ 2, u"Wavy"_q, u"\u0412\u043E\u043B\u043D\u043E\u043E\u0431\u0440\u0430\u0437\u043D\u0430\u044F"_q },
-				},
-				1,
-				st::menuIconPalette,
-				kM3Orange,
-				u"media seekbar style wavy md3"_q,
-				[](int) { Exd::Md3::RepaintAll(); });
-			AddLocChoice(
-				builder,
-				u"exd/media_seekbar_indicator"_q,
-				u"media_seekbar_indicator"_q,
-				u"Media Seekbar Indicator"_q,
-				u"\u041F\u043E\u043B\u0437\u0443\u043D\u043E\u043A \u043F\u043E\u043B\u043E\u0441\u044B \u043C\u0435\u0434\u0438\u0430"_q,
-				{
-					{ 0, u"Hidden"_q, u"\u0421\u043A\u0440\u044B\u0442"_q },
-					{ 1, u"Circle"_q, u"\u041A\u0440\u0443\u0433"_q },
-					{ 2, u"Bar"_q, u"\u0427\u0435\u0440\u0442\u0430"_q },
-				},
-				1,
-				st::menuIconEdit,
-				kM3Amber,
-				u"media seekbar indicator handle"_q,
-				[](int) { Exd::Md3::RepaintAll(); });
-		});
-
-	// 5. Crossfade (Gap #63)
+	// 4. Crossfade (Gap #63)
 	AddCardSection(
 		builder,
 		Localized(
@@ -867,13 +781,37 @@ void FillPlayerPage(Builder::SectionBuilder &builder) {
 				u"player crossfade fade in"_q);
 		});
 
-	// 6. Lyrics & Providers (Gaps #62, #64)
+	// 5. Lyrics & Providers (Gaps #62, #64)
 	AddCardSection(
 		builder,
 		Localized(
 			u"Lyrics & Providers"_q,
 			u"\u0422\u0435\u043A\u0441\u0442\u044B \u043F\u0435\u0441\u0435\u043D \u0438 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u044B"_q),
 		[&] {
+			AddLocToggle(
+				builder,
+				u"exd/player_lyrics"_q,
+				u"player_lyrics"_q,
+				u"Show Lyrics Panel"_q,
+				u"\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u043F\u0430\u043D\u0435\u043B\u044C \u0442\u0435\u043A\u0441\u0442\u0430"_q,
+				u"Show the Lyrics tab inside the full player side panel"_q,
+				u"\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u0432\u043A\u043B\u0430\u0434\u043A\u0443 \u0442\u0435\u043A\u0441\u0442\u0430 \u0432 \u0431\u043E\u043A\u043E\u0432\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438 \u043F\u043B\u0435\u0435\u0440\u0430"_q,
+				true,
+				st::menuIconChats,
+				kM3SkyBlue,
+				u"player lyrics tab panel show hide"_q);
+			AddLocToggle(
+				builder,
+				u"exd/player_side_hidden"_q,
+				u"player_side_hidden"_q,
+				u"Hide Side Panel"_q,
+				u"\u0421\u043A\u0440\u044B\u0442\u044C \u0431\u043E\u043A\u043E\u0432\u0443\u044E \u043F\u0430\u043D\u0435\u043B\u044C"_q,
+				u"Collapse the lyrics and queue side panel in full player"_q,
+				u"\u0421\u0432\u043E\u0440\u0430\u0447\u0438\u0432\u0430\u0442\u044C \u0431\u043E\u043A\u043E\u0432\u0443\u044E \u043F\u0430\u043D\u0435\u043B\u044C \u0442\u0435\u043A\u0441\u0442\u0430 \u0438 \u043E\u0447\u0435\u0440\u0435\u0434\u0438"_q,
+				false,
+				st::menuIconReorder,
+				kM3Slate,
+				u"player side panel hide collapse queue lyrics"_q);
 			AddLocToggle(
 				builder,
 				u"exd/player_lrclib_lyrics"_q,
@@ -1074,7 +1012,7 @@ void FillPlayerPage(Builder::SectionBuilder &builder) {
 			}
 		});
 
-	// 7. Mini Player (Gap #65 — all 11 options)
+	// 6. Mini Player
 	AddCardSection(
 		builder,
 		Localized(
@@ -1089,146 +1027,9 @@ void FillPlayerPage(Builder::SectionBuilder &builder) {
 				M3Icon(&st::menuIconSoundOn, kM3Cyan),
 				[](bool) { Exd::Md3::RepaintAll(); },
 				{ u"mini"_q, u"player"_q, u"md3"_q });
-			AddLocToggle(
-				builder,
-				u"exd/player_mini_wavy"_q,
-				u"player_mini_wavy"_q,
-				u"Wavy Progress Bar"_q,
-				u"\u0412\u043E\u043B\u043D\u043E\u043E\u0431\u0440\u0430\u0437\u043D\u044B\u0439 \u043F\u0440\u043E\u0433\u0440\u0435\u0441\u0441"_q,
-				u"Use wavy seekbar in the mini player"_q,
-				u"\u0412\u043E\u043B\u043D\u043E\u043E\u0431\u0440\u0430\u0437\u043D\u0430\u044F \u043F\u043E\u043B\u043E\u0441\u0430 \u0432 \u043C\u0438\u043D\u0438-\u043F\u043B\u0435\u0435\u0440\u0435"_q,
-				true,
-				st::menuIconSoundOn,
-				kM3Green,
-				u"mini player wavy progress"_q,
-				[](bool) { Exd::Md3::RepaintAll(); });
-			AddLocChoice(
-				builder,
-				u"exd/player_mini_cover_shape"_q,
-				u"player_mini_cover_shape"_q,
-				u"Mini Cover Shape"_q,
-				u"\u0424\u043E\u0440\u043C\u0430 \u043E\u0431\u043B\u043E\u0436\u043A\u0438 \u043C\u0438\u043D\u0438-\u043F\u043B\u0435\u0435\u0440\u0430"_q,
-				{
-					{ -1, u"Rounded Rect"_q, u"\u0421\u043A\u0440\u0443\u0433\u043B\u0451\u043D\u043D\u044B\u0439 \u043A\u0432\u0430\u0434\u0440\u0430\u0442"_q },
-					{ 0, u"Circle"_q, u"\u041A\u0440\u0443\u0433"_q },
-					{ 1, u"Squircle"_q, u"\u0421\u043A\u0432\u0438\u0440\u043A\u043B"_q },
-					{ 2, u"Square"_q, u"\u041A\u0432\u0430\u0434\u0440\u0430\u0442"_q },
-				},
-				-1,
-				st::menuIconPhoto,
-				kM3Orange,
-				u"mini player cover shape"_q,
-				[](int) { Exd::Md3::RepaintAll(); });
-			AddLocChoice(
-				builder,
-				u"exd/player_mini_pos"_q,
-				u"player_mini_pos"_q,
-				u"Mini Player Position"_q,
-				u"\u041F\u043E\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u043C\u0438\u043D\u0438-\u043F\u043B\u0435\u0435\u0440\u0430"_q,
-				{
-					{ 0, u"Top"_q, u"\u0421\u0432\u0435\u0440\u0445\u0443"_q },
-					{ 1, u"Bottom"_q, u"\u0421\u043D\u0438\u0437\u0443"_q },
-					{ 2, u"Floating"_q, u"\u041F\u043B\u0430\u0432\u0430\u044E\u0449\u0438\u0439"_q },
-				},
-				0,
-				st::menuIconPin,
-				kM3RoyalBlue,
-				u"mini player position top bottom floating"_q,
-				[](int) { Exd::Md3::RepaintAll(); });
-			AddLocToggle(
-				builder,
-				u"exd/player_mini_show_prev"_q,
-				u"player_mini_show_prev"_q,
-				u"Show Previous Button"_q,
-				u"\u041A\u043D\u043E\u043F\u043A\u0430 \u00AB\u041D\u0430\u0437\u0430\u0434\u00BB"_q,
-				QString(),
-				QString(),
-				true,
-				st::menuIconCancel,
-				kM3Slate,
-				u"mini player previous button"_q,
-				[](bool) { Exd::Md3::RepaintAll(); });
-			AddLocToggle(
-				builder,
-				u"exd/player_mini_show_next"_q,
-				u"player_mini_show_next"_q,
-				u"Show Next Button"_q,
-				u"\u041A\u043D\u043E\u043F\u043A\u0430 \u00AB\u0412\u043F\u0435\u0440\u0451\u0434\u00BB"_q,
-				QString(),
-				QString(),
-				true,
-				st::menuIconForward,
-				kM3Slate,
-				u"mini player next button"_q,
-				[](bool) { Exd::Md3::RepaintAll(); });
-			AddLocToggle(
-				builder,
-				u"exd/player_mini_show_close"_q,
-				u"player_mini_show_close"_q,
-				u"Show Close Button"_q,
-				u"\u041A\u043D\u043E\u043F\u043A\u0430 \u0437\u0430\u043A\u0440\u044B\u0442\u0438\u044F"_q,
-				QString(),
-				QString(),
-				true,
-				st::menuIconDelete,
-				kM3Coral,
-				u"mini player close button"_q,
-				[](bool) { Exd::Md3::RepaintAll(); });
-			AddLocToggle(
-				builder,
-				u"exd/player_mini_show_progress"_q,
-				u"player_mini_show_progress"_q,
-				u"Show Progress Bar"_q,
-				u"\u041F\u043E\u043A\u0430\u0437\u044B\u0432\u0430\u0442\u044C \u043F\u0440\u043E\u0433\u0440\u0435\u0441\u0441-\u0431\u0430\u0440"_q,
-				QString(),
-				QString(),
-				true,
-				st::menuIconSoundOn,
-				kM3Cyan,
-				u"mini player show progress bar"_q,
-				[](bool) { Exd::Md3::RepaintAll(); });
-			AddLocToggle(
-				builder,
-				u"exd/player_mini_blur"_q,
-				u"player_mini_blur"_q,
-				u"Blur Background"_q,
-				u"\u0420\u0430\u0437\u043C\u044B\u0442\u044B\u0439 \u0444\u043E\u043D"_q,
-				u"Apply translucent blur behind the mini player"_q,
-				u"\u041F\u0440\u043E\u0437\u0440\u0430\u0447\u043D\u043E\u0435 \u0440\u0430\u0437\u043C\u044B\u0442\u0438\u0435 \u0444\u043E\u043D\u0430 \u043C\u0438\u043D\u0438-\u043F\u043B\u0435\u0435\u0440\u0430"_q,
-				false,
-				st::menuIconPalette,
-				kM3Purple,
-				u"mini player blur glass"_q,
-				[](bool) { Exd::Md3::RepaintAll(); });
-			AddLocToggle(
-				builder,
-				u"exd/player_mini_compact"_q,
-				u"player_mini_compact"_q,
-				u"Compact Mode"_q,
-				u"\u041A\u043E\u043C\u043F\u0430\u043A\u0442\u043D\u044B\u0439 \u0440\u0435\u0436\u0438\u043C"_q,
-				u"Use a slimmer height for the mini player bar"_q,
-				u"\u0423\u043C\u0435\u043D\u044C\u0448\u0435\u043D\u043D\u0430\u044F \u0432\u044B\u0441\u043E\u0442\u0430 \u043C\u0438\u043D\u0438-\u043F\u043B\u0435\u0435\u0440\u0430"_q,
-				false,
-				st::menuIconManage,
-				kM3Amber,
-				u"mini player compact height slim"_q,
-				[](bool) { Exd::Md3::RepaintAll(); });
-			AddLocToggle(
-				builder,
-				u"exd/player_mini_marquee"_q,
-				u"player_mini_marquee"_q,
-				u"Marquee Title Scrolling"_q,
-				u"\u0411\u0435\u0433\u0443\u0449\u0430\u044F \u0441\u0442\u0440\u043E\u043A\u0430 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044F"_q,
-				u"Scroll long track titles smoothly"_q,
-				u"\u041F\u043B\u0430\u0432\u043D\u043E \u043F\u0440\u043E\u043A\u0440\u0443\u0447\u0438\u0432\u0430\u0442\u044C \u0434\u043B\u0438\u043D\u043D\u044B\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044F"_q,
-				true,
-				st::menuIconEdit,
-				kM3SkyBlue,
-				u"mini player marquee scroll title"_q,
-				[](bool) { Exd::Md3::RepaintAll(); });
 		});
 
-	// 8. SongRec Music Recognition (Gap #66)
+	// 7. SongRec Music Recognition (Gap #66)
 	AddCardSection(
 		builder,
 		tr::lng_molten_songrec_title(),

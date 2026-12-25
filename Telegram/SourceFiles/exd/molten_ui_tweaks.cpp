@@ -132,7 +132,7 @@ void OpenIndexedSetting(
 	} else if (id == u"plugins"_q) {
 		Exd::Plugins::ShowPluginsWindow(controller);
 	} else if (id == u"plugin_store"_q) {
-		Exd::PluginStore::ShowStoreBox(controller);
+		Exd::Plugins::ShowPluginStoreWindow(controller);
 	} else if (id == u"ai_chat"_q) {
 		Exd::ShowAiChatSection(controller);
 	} else if (id == u"ai_catalog"_q) {
@@ -358,31 +358,58 @@ void ShowSettingsSearchBox(not_null<Window::SessionController*> controller) {
 			}
 			weakList->clear();
 			const auto needle = queryField->getLastText().trimmed().toLower();
-			const auto card = Exd::Md3::AddCard(weakList);
+			const auto c = weakController.get();
 			auto any = false;
-			for (const auto &entry : SettingsIndex()) {
-				if (!needle.isEmpty()
-					&& !entry.titleEn.toLower().contains(needle)
-					&& !entry.titleRu.toLower().contains(needle)
-					&& !entry.tags.toLower().contains(needle)) {
-					continue;
+			if (c && !needle.isEmpty()) {
+				const auto groups = Settings::ExdSearchAll(c, needle);
+				for (const auto &group : groups) {
+					if (group.list.empty()) {
+						continue;
+					}
+					if (!group.title.isEmpty()) {
+						Exd::Md3::AddSectionLabel(weakList, group.title);
+					}
+					const auto card = Exd::Md3::AddCard(weakList);
+					for (const auto &found : group.list) {
+						any = true;
+						Exd::Md3::AddCardRow(
+							card,
+							found.title.text,
+							QString(),
+							[=] {
+								box->closeBox();
+								if (const auto ctrl = weakController.get()) {
+									Settings::OpenExdFound(
+										ctrl,
+										found,
+										[=](Settings::Type type) {
+											ctrl->showSettings(type);
+										});
+								}
+							});
+					}
 				}
-				any = true;
-				Exd::Md3::AddCardRow(
-					card,
-					isRu ? entry.titleRu : entry.titleEn,
-					QString(),
-					[=] {
-						box->closeBox();
-						if (const auto c = weakController.get()) {
-							OpenIndexedSetting(c, entry.id);
-						}
-					});
+			} else {
+				const auto card = Exd::Md3::AddCard(weakList);
+				for (const auto &entry : SettingsIndex()) {
+					any = true;
+					Exd::Md3::AddCardRow(
+						card,
+						isRu ? entry.titleRu : entry.titleEn,
+						QString(),
+						[=] {
+							box->closeBox();
+							if (const auto ctrl = weakController.get()) {
+								OpenIndexedSetting(ctrl, entry.id);
+							}
+						});
+				}
 			}
 			if (!any) {
-				card->add(
+				const auto emptyCard = Exd::Md3::AddCard(weakList);
+				emptyCard->add(
 					object_ptr<Ui::FlatLabel>(
-						card,
+						emptyCard,
 						rpl::single(isRu ? u"Ничего не найдено"_q : u"Nothing found"_q),
 						st::boxDividerLabel),
 					style::margins(style::ConvertScale(16), style::ConvertScale(12), style::ConvertScale(16), style::ConvertScale(12)));

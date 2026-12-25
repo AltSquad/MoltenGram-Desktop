@@ -592,15 +592,15 @@ void FillPage(
 	installButton->setClickedCallback([=] {
 		Exd::Plugins::ChooseAndInstall(controller);
 	});
-	const auto hooksButton = Ui::CreateChild<Ui::RoundButton>(
+	const auto storeButton = Ui::CreateChild<Ui::RoundButton>(
 		header,
-		rpl::single(u"MoltenHook"_q),
+		tr::lng_exd_catalog_nav(),
 		st::exdWideTonal);
-	hooksButton->setFullRadius(true);
-	hooksButton->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
-	hooksButton->setBrushOverride(WideBox::TonalBrush(WideBox::SideFill()));
-	hooksButton->setClickedCallback([=] {
-		Exd::Plugins::ShowMoltenHookBox(controller);
+	storeButton->setFullRadius(true);
+	storeButton->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
+	storeButton->setBrushOverride(WideBox::TonalBrush(WideBox::SideFill()));
+	storeButton->setClickedCallback([=] {
+		Exd::Plugins::ShowPluginStoreWindow(controller);
 	});
 	const auto scroll = Ui::CreateChild<Ui::ScrollArea>(
 		root,
@@ -624,12 +624,12 @@ void FillPage(
 			pad,
 			(headerHeight - installButton->height()) / 2,
 			size.width());
-		hooksButton->moveToRight(
+		storeButton->moveToRight(
 			pad + installButton->width() + Px(8),
-			(headerHeight - hooksButton->height()) / 2,
+			(headerHeight - storeButton->height()) / 2,
 			size.width());
 		const auto titleLeft = backButton->x() + backButton->width() + Px(8);
-		const auto titleRight = hooksButton->x() - Px(12);
+		const auto titleRight = storeButton->x() - Px(12);
 		title->resizeToWidth(std::max(titleRight - titleLeft, Px(80)));
 		title->moveToLeft(
 			titleLeft,
@@ -818,7 +818,9 @@ Side::Side(
 		::Settings::CallsId());
 	title(rpl::single(u"MoltenGram"_q));
 	row(
-		tr::lng_exd_settings_general(),
+		rpl::single(Lang::LanguageIdOrDefault(Lang::Id()).startsWith(u"ru"_q)
+			? u"\u041E\u0431\u0437\u043E\u0440"_q
+			: u"Overview"_q),
 		st::exdIconLogo,
 		::Settings::ExdId());
 	row(
@@ -849,10 +851,6 @@ Side::Side(
 		tr::lng_exd_other(),
 		st::exdIconOther,
 		::Settings::ExdOtherId());
-	row(
-		tr::lng_exd_cat_network(),
-		st::menuIconNetwork,
-		::Settings::ExdNetworkId());
 	row(
 		tr::lng_exd_cat_updates(),
 		st::menuIconRestore,
@@ -1016,7 +1014,8 @@ void Side::setCurrent(::Settings::Type type) {
 		_current = ::Settings::ExdAiHubId();
 	} else if (type == ::Settings::ExdCloudId()) {
 		_current = ::Settings::ExdOtherId();
-	} else if (type == ::Settings::ExdProfileStylingId()) {
+	} else if (type == ::Settings::ExdProfileStylingId()
+		|| type == ::Settings::ExdNetworkId()) {
 		_current = ::Settings::ExdGeneralId();
 	} else if (type == ::Settings::ExdPluginsEngineId()) {
 		_current = ::Settings::ExdPluginsId();

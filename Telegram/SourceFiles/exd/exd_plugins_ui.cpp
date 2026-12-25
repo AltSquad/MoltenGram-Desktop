@@ -1,4 +1,5 @@
 #include "exd/exd_plugins_ui.h"
+#include "exd/molten_plugin_store.h"
 #include "base/event_filter.h"
 
 #include "base/unixtime.h"
@@ -118,11 +119,11 @@ void PwShowBox(
 [[nodiscard]] QString MoltenHookStatusLabel(const QString &status, bool ru) {
 	const auto lower = status.toLower();
 	if (lower == u"mapped"_q || lower == u"translated"_q) {
-		return ru ? u"ПЕРЕВЕДЕНО"_q : u"MAPPED"_q;
+		return ru ? u"\u041F\u0415\u0420\u0415\u0412\u0415\u0414\u0415\u041D\u041E"_q : u"MAPPED"_q;
 	} else if (lower == u"adapted"_q) {
-		return ru ? u"АДАПТИРОВАНО"_q : u"ADAPTED"_q;
+		return ru ? u"\u0410\u0414\u0410\u041F\u0422\u0418\u0420\u041E\u0412\u0410\u041D\u041E"_q : u"ADAPTED"_q;
 	}
-	return ru ? u"НЕ ПОДДЕРЖ."_q : u"UNSUPPORTED"_q;
+	return ru ? u"\u041D\u0415 \u041F\u041E\u0414\u0414\u0415\u0420\u0416."_q : u"UNSUPPORTED"_q;
 }
 
 [[nodiscard]] QColor MoltenHookStatusTint(
@@ -173,7 +174,7 @@ void ShowMoltenHookBoxImpl(
 
 		box->setWidth(Exd::Md3::BoxWidth());
 		box->setTitle(rpl::single(ru
-			? u"Движок MoltenHook"_q
+			? u"\u0414\u0432\u0438\u0436\u043E\u043A MoltenHook"_q
 			: u"MoltenHook Engine"_q));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto weakBox = base::make_weak(box.get());
@@ -181,44 +182,44 @@ void ShowMoltenHookBoxImpl(
 		const auto content = box->verticalLayout();
 		Exd::Md3::AddHeroHeader(
 			content,
-			ru ? u"Движок MoltenHook"_q : u"MoltenHook Engine"_q,
+			ru ? u"\u0414\u0432\u0438\u0436\u043E\u043A MoltenHook"_q : u"MoltenHook Engine"_q,
 			pluginId.isEmpty()
 				? (ru
-					? u"Единый движок хуков и офлайн-транслятор плагинов Android в Desktop"_q
+					? u"\u0415\u0434\u0438\u043D\u044B\u0439 \u0434\u0432\u0438\u0436\u043E\u043A \u0445\u0443\u043A\u043E\u0432 \u0438 \u043E\u0444\u043B\u0430\u0439\u043D-\u0442\u0440\u0430\u043D\u0441\u043B\u044F\u0442\u043E\u0440 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432 Android \u0432 Desktop"_q
 					: u"Unified hook engine and deterministic offline Android-to-Desktop plugin translator"_q)
 				: (ru
-					? (u"Отчёт трансляции: "_q + pluginId)
+					? (u"\u041E\u0442\u0447\u0451\u0442 \u0442\u0440\u0430\u043D\u0441\u043B\u044F\u0446\u0438\u0438: "_q + pluginId)
 					: (u"Translation report: "_q + pluginId)),
 			&st::exdIconPlugins,
 			u"HOOK"_q);
 
 		Exd::Md3::AddSectionLabel(
 			content,
-			ru ? u"Состояние движка"_q : u"Engine Status"_q);
+			ru ? u"\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0434\u0432\u0438\u0436\u043A\u0430"_q : u"Engine Status"_q);
 		const auto statusCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardRow(
 			statusCard,
-			ru ? u"Python-рантайм"_q : u"Python Runtime"_q,
+			ru ? u"Python-\u0440\u0430\u043D\u0442\u0430\u0439\u043C"_q : u"Python Runtime"_q,
 			started
 				? (ru
-					? u"Хуки и транслятор активны"_q
+					? u"\u0425\u0443\u043A\u0438 \u0438 \u0442\u0440\u0430\u043D\u0441\u043B\u044F\u0442\u043E\u0440 \u0430\u043A\u0442\u0438\u0432\u043D\u044B"_q
 					: u"Hook engine and offline translator ready"_q)
 				: (ru
-					? u"Движок плагинов не запущен"_q
+					? u"\u0414\u0432\u0438\u0436\u043E\u043A \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432 \u043D\u0435 \u0437\u0430\u043F\u0443\u0449\u0435\u043D"_q
 					: u"Plugin engine is not running yet"_q),
 			nullptr,
 			started
-				? (ru ? u"АКТИВЕН"_q : u"ACTIVE"_q)
-				: (ru ? u"ВЫКЛ"_q : u"OFFLINE"_q),
+				? (ru ? u"\u0410\u041A\u0422\u0418\u0412\u0415\u041D"_q : u"ACTIVE"_q)
+				: (ru ? u"\u0412\u042B\u041A\u041B"_q : u"OFFLINE"_q),
 			badgeBg,
 			started ? goodFg : mutedFg,
 			started);
 
 		Exd::Md3::AddCardRow(
 			statusCard,
-			ru ? u"Активные хуки"_q : u"Active Hooks"_q,
+			ru ? u"\u0410\u043A\u0442\u0438\u0432\u043D\u044B\u0435 \u0445\u0443\u043A\u0438"_q : u"Active Hooks"_q,
 			ru
-				? QString(u"Вызовов: %1  |  Ошибок: %2"_q)
+				? QString(u"\u0412\u044B\u0437\u043E\u0432\u043E\u0432: %1  |  \u041E\u0448\u0438\u0431\u043E\u043A: %2"_q)
 					.arg(stats.totalCalls)
 					.arg(stats.totalErrors)
 				: QString(u"Calls: %1  |  Errors: %2"_q)
@@ -234,13 +235,13 @@ void ShowMoltenHookBoxImpl(
 		const auto hasTripped = (stats.trippedHooks > 0);
 		Exd::Md3::AddCardRow(
 			statusCard,
-			ru ? u"Сработавшие предохранители"_q : u"Tripped Circuit-Breakers"_q,
+			ru ? u"\u0421\u0440\u0430\u0431\u043E\u0442\u0430\u0432\u0448\u0438\u0435 \u043F\u0440\u0435\u0434\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0435\u043B\u0438"_q : u"Tripped Circuit-Breakers"_q,
 			hasTripped
 				? (ru
-					? u"Нажмите, чтобы сбросить и вернуть хуки в работу"_q
+					? u"\u041D\u0430\u0436\u043C\u0438\u0442\u0435, \u0447\u0442\u043E\u0431\u044B \u0441\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u0438 \u0432\u0435\u0440\u043D\u0443\u0442\u044C \u0445\u0443\u043A\u0438 \u0432 \u0440\u0430\u0431\u043E\u0442\u0443"_q
 					: u"Click to reset tripped circuit-breakers"_q)
 				: (ru
-					? u"Все хуки работают штатно"_q
+					? u"\u0412\u0441\u0435 \u0445\u0443\u043A\u0438 \u0440\u0430\u0431\u043E\u0442\u0430\u044E\u0442 \u0448\u0442\u0430\u0442\u043D\u043E"_q
 					: u"All hooks operating normally"_q),
 			hasTripped ? Fn<void()>([=] {
 				ResetMoltenHookBreaker(pluginId, QString(), [=](bool ok) {
@@ -250,10 +251,10 @@ void ShowMoltenHookBoxImpl(
 					}
 					strong->showToast(ok
 						? (ru
-							? u"Предохранители MoltenHook сброшены"_q
+							? u"\u041F\u0440\u0435\u0434\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0435\u043B\u0438 MoltenHook \u0441\u0431\u0440\u043E\u0448\u0435\u043D\u044B"_q
 							: u"MoltenHook circuit-breakers reset"_q)
 						: (ru
-							? u"Не удалось сбросить предохранители"_q
+							? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u043F\u0440\u0435\u0434\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0435\u043B\u0438"_q
 							: u"Failed to reset circuit-breakers"_q));
 					if (ok) {
 						if (const auto openBox = weakBox.get()) {
@@ -271,7 +272,7 @@ void ShowMoltenHookBoxImpl(
 			}) : nullptr,
 			hasTripped
 				? (ru
-					? (u"СБРОСИТЬ ("_q + QString::number(stats.trippedHooks) + u")"_q)
+					? (u"\u0421\u0411\u0420\u041E\u0421\u0418\u0422\u042C ("_q + QString::number(stats.trippedHooks) + u")"_q)
 					: (u"RESET ("_q + QString::number(stats.trippedHooks) + u")"_q))
 				: u"OK"_q,
 			badgeBg,
@@ -281,15 +282,15 @@ void ShowMoltenHookBoxImpl(
 
 		Exd::Md3::AddSectionLabel(
 			content,
-			ru ? u"Офлайн-перевод плагина"_q : u"Offline Translation"_q);
+			ru ? u"\u041E\u0444\u043B\u0430\u0439\u043D-\u043F\u0435\u0440\u0435\u0432\u043E\u0434 \u043F\u043B\u0430\u0433\u0438\u043D\u0430"_q : u"Offline Translation"_q);
 		const auto toolsCard = Exd::Md3::AddCard(content);
 		Exd::Md3::AddCardRow(
 			toolsCard,
 			ru
-				? u"Перевести Android-плагин (.plugin / .py)"_q
+				? u"\u041F\u0435\u0440\u0435\u0432\u0435\u0441\u0442\u0438 Android-\u043F\u043B\u0430\u0433\u0438\u043D (.plugin / .py)"_q
 				: u"Translate Android Plugin (.plugin / .py)"_q,
 			ru
-				? u"Детерминированный перевод без API-ключа"_q
+				? u"\u0414\u0435\u0442\u0435\u0440\u043C\u0438\u043D\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0439 \u043F\u0435\u0440\u0435\u0432\u043E\u0434 \u0431\u0435\u0437 API-\u043A\u043B\u044E\u0447\u0430"_q
 				: u"Deterministic offline conversion with zero API key needed"_q,
 			[=] {
 				const auto strong = weakController.get();
@@ -298,14 +299,14 @@ void ShowMoltenHookBoxImpl(
 				}
 				if (!Started()) {
 					strong->showToast(ru
-						? u"Запустите движок плагинов перед переводом"_q
+						? u"\u0417\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 \u0434\u0432\u0438\u0436\u043E\u043A \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432 \u043F\u0435\u0440\u0435\u0434 \u043F\u0435\u0440\u0435\u0432\u043E\u0434\u043E\u043C"_q
 						: u"Start the plugin engine before translating"_q);
 					return;
 				}
 				FileDialog::GetOpenPath(
 					Core::App().getFileDialogParent(),
 					ru
-						? u"Выберите Android-плагин"_q
+						? u"\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 Android-\u043F\u043B\u0430\u0433\u0438\u043D"_q
 						: u"Select Android Plugin"_q,
 					u"Android Plugin (*.plugin *.py);;All files (*)"_q,
 					[=](FileDialog::OpenResult &&result) {
@@ -327,12 +328,12 @@ void ShowMoltenHookBoxImpl(
 								}
 								if (!ok) {
 									target->showToast(ru
-										? u"Не удалось перевести плагин через MoltenHook"_q
+										? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0435\u0440\u0435\u0432\u0435\u0441\u0442\u0438 \u043F\u043B\u0430\u0433\u0438\u043D \u0447\u0435\u0440\u0435\u0437 MoltenHook"_q
 										: u"MoltenHook failed to translate plugin"_q);
 									return;
 								}
 								target->showToast(ru
-									? QString(u"Готово: %1 переведено, %2 адаптировано, %3 не поддерж."_q)
+									? QString(u"\u0413\u043E\u0442\u043E\u0432\u043E: %1 \u043F\u0435\u0440\u0435\u0432\u0435\u0434\u0435\u043D\u043E, %2 \u0430\u0434\u0430\u043F\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u043E, %3 \u043D\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436."_q)
 										.arg(newReport.translatedCount)
 										.arg(newReport.adaptedCount)
 										.arg(newReport.unsupportedCount)
@@ -363,7 +364,7 @@ void ShowMoltenHookBoxImpl(
 			Exd::Md3::AddCardRow(
 				toolsCard,
 				ru
-					? u"Установить переведённый плагин"_q
+					? u"\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u043F\u0435\u0440\u0435\u0432\u0435\u0434\u0451\u043D\u043D\u044B\u0439 \u043F\u043B\u0430\u0433\u0438\u043D"_q
 					: u"Install Translated Plugin"_q,
 				QDir::toNativeSeparators(translatedPath),
 				[=] {
@@ -376,7 +377,7 @@ void ShowMoltenHookBoxImpl(
 						ShowInstallBox(target, translatedPath, false);
 					});
 				},
-				ru ? u"УСТАНОВИТЬ"_q : u"INSTALL"_q,
+				ru ? u"\u0423\u0421\u0422\u0410\u041D\u041E\u0412\u0418\u0422\u042C"_q : u"INSTALL"_q,
 				badgeBg,
 				goodFg,
 				true,
@@ -386,11 +387,11 @@ void ShowMoltenHookBoxImpl(
 		Exd::Md3::AddSectionLabel(
 			content,
 			ru
-				? u"Таблица команд (Android -> Desktop)"_q
+				? u"\u0422\u0430\u0431\u043B\u0438\u0446\u0430 \u043A\u043E\u043C\u0430\u043D\u0434 (Android -> Desktop)"_q
 				: u"Command Translation Table (Android -> Desktop)"_q);
 		const auto tableCard = Exd::Md3::AddCard(content);
 		const auto summaryText = ru
-			? QString(u"Переведено: %1  |  Адаптировано: %2  |  Не поддерж.: %3"_q)
+			? QString(u"\u041F\u0435\u0440\u0435\u0432\u0435\u0434\u0435\u043D\u043E: %1  |  \u0410\u0434\u0430\u043F\u0442\u0438\u0440\u043E\u0432\u0430\u043D\u043E: %2  |  \u041D\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436.: %3"_q)
 				.arg(report.translatedCount)
 				.arg(report.adaptedCount)
 				.arg(report.unsupportedCount)
@@ -400,7 +401,7 @@ void ShowMoltenHookBoxImpl(
 				.arg(report.unsupportedCount);
 		Exd::Md3::AddCardRow(
 			tableCard,
-			ru ? u"Сводка"_q : u"Summary"_q,
+			ru ? u"\u0421\u0432\u043E\u0434\u043A\u0430"_q : u"Summary"_q,
 			summaryText,
 			nullptr,
 			report.isAndroid
@@ -412,13 +413,13 @@ void ShowMoltenHookBoxImpl(
 		if (report.entries.empty()) {
 			Exd::Md3::AddCardRow(
 				tableCard,
-				ru ? u"Нет записей трансляции"_q : u"No translation entries"_q,
+				ru ? u"\u041D\u0435\u0442 \u0437\u0430\u043F\u0438\u0441\u0435\u0439 \u0442\u0440\u0430\u043D\u0441\u043B\u044F\u0446\u0438\u0438"_q : u"No translation entries"_q,
 				started
 					? (ru
-						? u"Загрузите Android-плагин или нажмите «Перевести Android-плагин» выше"_q
+						? u"\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 Android-\u043F\u043B\u0430\u0433\u0438\u043D \u0438\u043B\u0438 \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u00AB\u041F\u0435\u0440\u0435\u0432\u0435\u0441\u0442\u0438 Android-\u043F\u043B\u0430\u0433\u0438\u043D\u00BB \u0432\u044B\u0448\u0435"_q
 						: u"Load an Android plugin or click Translate Android Plugin above"_q)
 					: (ru
-						? u"Запустите движок плагинов для просмотра отчётов"_q
+						? u"\u0417\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 \u0434\u0432\u0438\u0436\u043E\u043A \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432 \u0434\u043B\u044F \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430 \u043E\u0442\u0447\u0451\u0442\u043E\u0432"_q
 						: u"Start the plugin engine to inspect live reports"_q),
 				nullptr);
 		} else {
@@ -456,7 +457,7 @@ void ShowMoltenHookBoxImpl(
 				Exd::Md3::AddCardRow(
 					tableCard,
 					ru
-						? QString(u"И ещё %1 записей..."_q).arg(moreCount)
+						? QString(u"\u0418 \u0435\u0449\u0451 %1 \u0437\u0430\u043F\u0438\u0441\u0435\u0439..."_q).arg(moreCount)
 						: QString(u"And %1 more entries..."_q).arg(moreCount),
 					QString(),
 					nullptr);
@@ -466,7 +467,7 @@ void ShowMoltenHookBoxImpl(
 		if (!report.warnings.isEmpty()) {
 			Exd::Md3::AddSectionLabel(
 				content,
-				ru ? u"Предупреждения"_q : u"Warnings"_q);
+				ru ? u"\u041F\u0440\u0435\u0434\u0443\u043F\u0440\u0435\u0436\u0434\u0435\u043D\u0438\u044F"_q : u"Warnings"_q);
 			const auto warnCard = Exd::Md3::AddCard(content);
 			for (const auto &warning : report.warnings) {
 				Exd::Md3::AddCardRow(
@@ -474,7 +475,7 @@ void ShowMoltenHookBoxImpl(
 					warning,
 					QString(),
 					nullptr,
-					ru ? u"ВНИМ."_q : u"WARN"_q,
+					ru ? u"\u0412\u041D\u0418\u041C."_q : u"WARN"_q,
 					badgeBg,
 					badFg);
 			}
@@ -1801,64 +1802,26 @@ void FillPluginsList(
 	const auto fill = [=] {
 		container->clear();
 		{
-			const auto ru = MoltenHookIsRu();
 			const auto stats = HookStatsSnapshot();
-			auto combined = MoltenHookReport();
-			if (Started()) {
-				FetchMoltenHookReport(QString(), [&](MoltenHookReport r) {
-					combined = std::move(r);
-				});
-			}
-			const auto surface = Exd::Md3::CurrentSurfaceTokens();
-			const auto badgeBg = surface.surfaceContainerHigh;
-			const auto hasTripped = (stats.trippedHooks > 0);
-			const auto badgeFg = Exd::Md3::EnsureWcagAaBody(
-				hasTripped
-					? st::attentionButtonFg->c
-					: (Started()
-						? st::boxTextFgGood->c
-						: surface.onSurfaceVariant),
-				badgeBg);
-			const auto hookCard = Exd::Md3::AddCard(container);
-			const auto weakCtrl = base::make_weak(controller);
-			const auto subtitle = ru
-				? QString(u"Хуков: %1  |  Переведено команд: %2  |  Сбросов: %3"_q)
-					.arg(stats.activeHooks)
-					.arg(combined.translatedCount)
-					.arg(stats.trippedHooks)
-				: QString(u"Hooks: %1  |  Translated: %2  |  Tripped: %3"_q)
-					.arg(stats.activeHooks)
-					.arg(combined.translatedCount)
-					.arg(stats.trippedHooks);
-			Exd::Md3::AddCardRow(
-				hookCard,
-				ru ? u"Движок MoltenHook"_q : u"MoltenHook Engine"_q,
-				subtitle,
-				[=] {
-					if (const auto strong = weakCtrl.get()) {
-						ShowMoltenHookBox(strong);
-					}
-				},
-				hasTripped
-					? (ru
-						? (u"СБРОСИТЬ ("_q + QString::number(stats.trippedHooks) + u")"_q)
-						: (u"TRIPPED ("_q + QString::number(stats.trippedHooks) + u")"_q))
-					: (Started()
-						? (ru ? u"АКТИВЕН"_q : u"ACTIVE"_q)
-						: (ru ? u"ВЫКЛ"_q : u"OFF"_q)),
-				badgeBg,
-				badgeFg,
-				hasTripped,
-				&st::exdIconPlugins);
-			if (hasTripped) {
+			if (stats.trippedHooks > 0) {
+				const auto ru = MoltenHookIsRu();
+				const auto surface = Exd::Md3::CurrentSurfaceTokens();
+				const auto badgeBg = surface.surfaceContainerHigh;
+				const auto badgeFg = Exd::Md3::EnsureWcagAaBody(
+					st::attentionButtonFg->c,
+					badgeBg);
+				const auto hookCard = Exd::Md3::AddCard(container);
+				const auto weakCtrl = base::make_weak(controller);
 				Exd::Md3::AddCardRow(
 					hookCard,
 					ru
-						? u"Сбросить предохранители"_q
-						: u"Reset Tripped Circuit-Breakers"_q,
+						? u"\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u043F\u0440\u0435\u0434\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0435\u043B\u0438 MoltenHook"_q
+						: u"Reset Tripped MoltenHook Breakers"_q,
 					ru
-						? u"Восстановить отключённые хуки в один клик"_q
-						: u"One-click recovery for tripped hooks"_q,
+						? QString(u"\u041E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u0445\u0443\u043A\u043E\u0432: %1. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \u0434\u043B\u044F \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F."_q)
+							.arg(stats.trippedHooks)
+						: QString(u"Tripped hooks: %1. Click to recover."_q)
+							.arg(stats.trippedHooks),
 					[=] {
 						ResetMoltenHookBreaker(
 							QString(),
@@ -1870,20 +1833,18 @@ void FillPluginsList(
 								}
 								strong->showToast(ok
 									? (ru
-										? u"Предохранители сброшены"_q
+										? u"\u041F\u0440\u0435\u0434\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0435\u043B\u0438 \u0441\u0431\u0440\u043E\u0448\u0435\u043D\u044B"_q
 										: u"Circuit-breakers reset"_q)
 									: (ru
-										? u"Не удалось сбросить предохранители"_q
+										? u"\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u0431\u0440\u043E\u0441\u0438\u0442\u044C \u043F\u0440\u0435\u0434\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0435\u043B\u0438"_q
 										: u"Failed to reset circuit-breakers"_q));
 								notifyListChanged();
 							});
 					},
-					ru ? u"СБРОС"_q : u"RESET"_q,
+					ru ? u"\u0421\u0411\u0420\u041E\u0421"_q : u"RESET"_q,
 					badgeBg,
-					Exd::Md3::EnsureWcagAaBody(
-						st::attentionButtonFg->c,
-						badgeBg),
-					false,
+					badgeFg,
+					true,
 					&st::menuIconRestore);
 			}
 		}
@@ -2100,7 +2061,7 @@ void FillPluginsList(
 				}
 				raw->addAction(
 					MoltenHookIsRu()
-						? u"Отчёт MoltenHook"_q
+						? u"\u041E\u0442\u0447\u0451\u0442 MoltenHook"_q
 						: u"MoltenHook Report"_q,
 					[=] { ShowMoltenHookBox(controller, id); },
 					&st::exdInstallTranslate);
@@ -5284,7 +5245,7 @@ void ShowPortResult(
 			lt_model,
 			(progress.offlineMoltenHook && info.provider == 0)
 				? (MoltenHookIsRu()
-					? u"MoltenHook (офлайн)"_q
+					? u"MoltenHook (\u043E\u0444\u043B\u0430\u0439\u043D)"_q
 					: u"MoltenHook (offline)"_q)
 				: (PortServiceName(info.provider)
 					+ (info.model.isEmpty() ? QString() : (u" / "_q + info.model))));
@@ -6025,7 +5986,7 @@ void ShowPortSetupBox(
 			object_ptr<Ui::FlatLabel>(
 				box,
 				rpl::single(MoltenHookIsRu()
-					? u"MoltenHook сначала выполнит детерминированный офлайн-перевод без API-ключа. LLM используется только как опциональная доработка, если останутся неподдерживаемые команды."_q
+					? u"MoltenHook \u0441\u043D\u0430\u0447\u0430\u043B\u0430 \u0432\u044B\u043F\u043E\u043B\u043D\u0438\u0442 \u0434\u0435\u0442\u0435\u0440\u043C\u0438\u043D\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0439 \u043E\u0444\u043B\u0430\u0439\u043D-\u043F\u0435\u0440\u0435\u0432\u043E\u0434 \u0431\u0435\u0437 API-\u043A\u043B\u044E\u0447\u0430. LLM \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0435\u0442\u0441\u044F \u0442\u043E\u043B\u044C\u043A\u043E \u043A\u0430\u043A \u043E\u043F\u0446\u0438\u043E\u043D\u0430\u043B\u044C\u043D\u0430\u044F \u0434\u043E\u0440\u0430\u0431\u043E\u0442\u043A\u0430, \u0435\u0441\u043B\u0438 \u043E\u0441\u0442\u0430\u043D\u0443\u0442\u0441\u044F \u043D\u0435\u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u043C\u044B\u0435 \u043A\u043E\u043C\u0430\u043D\u0434\u044B."_q
 					: u"MoltenHook runs deterministically offline first with zero API key required. LLM settings are optional polish only when unsupported commands remain."_q),
 				st::exdInstallVersion),
 			st::exdInstallVersionPadding,
@@ -7015,7 +6976,9 @@ protected:
 				: Exd::Md3::CurrentSurfaceTokens().surfaceContainerLow)
 			: (isOver() ? PwSurface(0.08) : PwSurface(0.04));
 		if (_selected) {
-			fill = PwMix(fill, st::windowActiveTextFg->c, 0.12);
+			fill = md3
+				? Exd::Md3::CurrentSurfaceTokens().secondaryContainer
+				: PwMix(fill, st::windowActiveTextFg->c, 0.14);
 		}
 		if (md3) {
 			Exd::Md3::PaintSquircle(p, QRectF(rect()), fill, radius);
@@ -7023,18 +6986,6 @@ protected:
 			p.setPen(Qt::NoPen);
 			p.setBrush(fill);
 			p.drawRoundedRect(rect(), radius, radius);
-		}
-		if (_selected) {
-			auto ring = st::windowActiveTextFg->c;
-			ring.setAlphaF(0.42);
-			p.setPen(QPen(ring, 1.));
-			p.setBrush(Qt::NoBrush);
-			const auto inner = QRectF(rect()).marginsRemoved({ 0.5, 0.5, 0.5, 0.5 });
-			if (md3) {
-				p.drawPath(Exd::Md3::SquirclePath(inner, radius));
-			} else {
-				p.drawRoundedRect(inner, radius, radius);
-			}
 		}
 		const auto padding = _grid ? Px(16) : Px(14);
 		const auto iconSize = _iconSize;
@@ -7198,915 +7149,10 @@ private:
 	return QString::number(size / (1024. * 1024.), 'f', 1) + u" MB"_q;
 }
 
-// KPM
-
-constexpr auto kKpmPageSize = 60;
-
-[[nodiscard]] QStringList KpmBases() {
-	return {
-		u"https://git.kangel.xyz/KangelPlugins/Plugins-Store/raw/branch/main/"_q,
-		u"https://raw.githubusercontent.com/Kangel-Plugins/Plugins-Store/main/"_q,
-		u"https://codeberg.org/Kangel/Plugins-Store/raw/branch/main/"_q,
-		u"https://gitverse.ru/api/repos/bigfishtheory/Plugins-Store/raw/branch/main/"_q,
-	};
-}
-
-[[nodiscard]] QStringList KpmCandidates(const QString &url) {
-	auto result = QStringList{ url };
-	for (const auto &base : KpmBases()) {
-		if (url.startsWith(base)) {
-			const auto tail = url.mid(base.size());
-			result.clear();
-			for (const auto &other : KpmBases()) {
-				result.push_back(other + tail);
-			}
-			break;
-		}
-	}
-	return result;
-}
-
-struct KpmItem {
-	QString id;
-	QString name;
-	QString version;
-	QString author;
-	QString description;
-	QString changelog;
-	QString icon;
-	QString status;
-	QString url;
-	QString hash;
-	QString signature;
-	QString minVersion;
-	QStringList dependencies;
-	QStringList requirements;
-	std::vector<std::pair<QString, QJsonObject>> legacy;
-};
-
-[[nodiscard]] bool KpmVerify(const KpmItem &item) {
-	return Exd::PluginTrust::KpmValid(
-		item.id,
-		item.version,
-		item.hash,
-		item.signature);
-}
-
-void KpmFetch(
-		not_null<QNetworkAccessManager*> manager,
-		QStringList urls,
-		Fn<void(QByteArray)> done,
-		Fn<void()> fail) {
-	if (urls.isEmpty()) {
-		fail();
-		return;
-	}
-	const auto url = urls.takeFirst();
-	auto request = QNetworkRequest{ QUrl(url) };
-	request.setRawHeader("User-Agent", "Mozilla/5.0");
-	request.setTransferTimeout(15000);
-	const auto reply = manager->get(request);
-	QObject::connect(reply, &QNetworkReply::finished, reply, [=] {
-		reply->deleteLater();
-		const auto status = reply->attribute(
-			QNetworkRequest::HttpStatusCodeAttribute).toInt();
-		if (reply->error() == QNetworkReply::NoError
-			&& (status == 0 || status == 200)) {
-			done(reply->readAll());
-		} else {
-			KpmFetch(manager, urls, done, fail);
-		}
-	});
-}
-
-[[nodiscard]] std::vector<KpmItem> KpmParse(const QByteArray &data) {
-	auto result = std::vector<KpmItem>();
-	const auto object = QJsonDocument::fromJson(data).object();
-	for (auto i = object.begin(); i != object.end(); ++i) {
-		const auto info = i.value().toObject();
-		const auto url = info.value(u"url"_q).toString();
-		if (url.isEmpty()) {
-			continue;
-		}
-		const auto language = Lang::LanguageIdOrDefault(
-			Lang::GetInstance().id()).left(2).toLower();
-		const auto localized = info.value(
-			u"description_"_q + language).toString();
-		auto dependencies = QStringList();
-		for (const auto &value : info.value(u"dependencies"_q).toArray()) {
-			if (!value.toString().isEmpty()) {
-				dependencies.push_back(value.toString());
-			}
-		}
-		auto requirements = QStringList();
-		for (const auto &value : info.value(u"requirements"_q).toArray()) {
-			if (!value.toString().isEmpty()) {
-				requirements.push_back(value.toString());
-			}
-		}
-		auto legacy = std::vector<std::pair<QString, QJsonObject>>();
-		const auto versions = info.value(u"legacy_version"_q).toObject();
-		for (auto j = versions.begin(); j != versions.end(); ++j) {
-			const auto entry = j.value().toObject();
-			if (!entry.value(u"url"_q).toString().isEmpty()) {
-				legacy.emplace_back(j.key(), entry);
-			}
-		}
-		ranges::sort(legacy, [](const auto &a, const auto &b) {
-			return a.first > b.first;
-		});
-		result.push_back({
-			.id = i.key(),
-			.name = info.value(u"name"_q).toString(i.key()),
-			.version = info.value(u"version"_q).toString(),
-			.author = info.value(u"author"_q).toString(),
-			.description = localized.isEmpty()
-				? info.value(u"description"_q).toString()
-				: localized,
-			.changelog = info.value(u"changelog"_q).toString(),
-			.icon = info.value(u"icon"_q).toString(),
-			.status = info.value(u"status"_q).toString(u"plugin"_q),
-			.url = url,
-			.hash = info.value(u"hash"_q).toString().toLower(),
-			.signature = info.value(u"signature"_q).toString(),
-			.minVersion = info.value(u"min_version"_q).toString(),
-			.dependencies = dependencies,
-			.requirements = requirements,
-			.legacy = std::move(legacy),
-		});
-	}
-	ranges::sort(result, [](const KpmItem &a, const KpmItem &b) {
-		return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
-	});
-	return result;
-}
-
-[[nodiscard]] QString KpmStatusTitle(const QString &status) {
-	return (status == u"utilities"_q)
-		? tr::lng_exd_kpm_status_utilities(tr::now)
-		: (status == u"customization"_q)
-		? tr::lng_exd_kpm_status_customization(tr::now)
-		: (status == u"fun"_q)
-		? tr::lng_exd_kpm_status_fun(tr::now)
-		: (status == u"informational"_q)
-		? tr::lng_exd_kpm_status_informational(tr::now)
-		: (status == u"messages"_q)
-		? tr::lng_exd_kpm_status_messages(tr::now)
-		: (status == u"library"_q)
-		? tr::lng_exd_kpm_status_library(tr::now)
-		: tr::lng_exd_kpm_status_plugin(tr::now);
-}
-
-[[nodiscard]] std::map<QString, QString> KpmInstalled() {
-	auto result = std::map<QString, QString>();
-	for (const auto &entry : Call(u"list"_q).toArray()) {
-		const auto info = entry.toObject();
-		result[info.value(u"id"_q).toString()]
-			= info.value(u"version"_q).toString();
-	}
-	return result;
-}
-
-[[nodiscard]] int KpmCompareVersions(const QString &a, const QString &b) {
-	static const auto split = QRegularExpression(u"[^0-9]+"_q);
-	const auto left = a.split(split, Qt::SkipEmptyParts);
-	const auto right = b.split(split, Qt::SkipEmptyParts);
-	for (auto i = 0; i < std::max(left.size(), right.size()); ++i) {
-		const auto x = (i < left.size()) ? left[i].toLongLong() : 0LL;
-		const auto y = (i < right.size()) ? right[i].toLongLong() : 0LL;
-		if (x != y) {
-			return (x < y) ? -1 : 1;
-		}
-	}
-	return 0;
-}
-
-[[nodiscard]] std::map<QString, QString>::const_iterator KpmFindInstalled(
-		const std::map<QString, QString> &installed,
-		const QString &id) {
-	const auto i = installed.find(id);
-	return (i != end(installed)) ? i : installed.find(id + u"_exd"_q);
-}
-
-[[nodiscard]] QString KpmInstallText(
-		const KpmItem &item,
-		const std::map<QString, QString> &installed) {
-	const auto i = KpmFindInstalled(installed, item.id);
-	return (i == end(installed))
-		? tr::lng_exd_kpm_install(tr::now)
-		: (KpmCompareVersions(i->second, item.version) < 0)
-		? tr::lng_exd_kpm_update(tr::now)
-		: tr::lng_exd_kpm_installed(tr::now);
-}
-
-[[nodiscard]] std::vector<KpmItem> &KpmCatalog() {
-	static auto result = std::vector<KpmItem>();
-	return result;
-}
-
-[[nodiscard]] KpmItem KpmLegacyItem(
-		const KpmItem &item,
-		const QString &version,
-		const QJsonObject &entry) {
-	auto result = item;
-	result.version = version;
-	result.url = entry.value(u"url"_q).toString();
-	result.hash = entry.value(u"hash"_q).toString().toLower();
-	result.signature = entry.value(u"signature"_q).toString();
-	result.legacy.clear();
-	return result;
-}
-
-void KpmInstallOne(
+void ShowPluginsWindowImpl(
 		not_null<Window::SessionController*> controller,
-		not_null<QNetworkAccessManager*> manager,
-		const KpmItem &item);
-
-void KpmInstallTree(
-		not_null<Window::SessionController*> controller,
-		not_null<QNetworkAccessManager*> manager,
-		const KpmItem &item,
-		const std::map<QString, QString> &installed,
-		base::flat_set<QString> &visited) {
-	if (visited.contains(item.id)) {
-		return;
-	}
-	visited.emplace(item.id);
-	for (const auto &dependency : item.dependencies) {
-		if (KpmFindInstalled(installed, dependency) != end(installed)) {
-			continue;
-		}
-		const auto &catalog = KpmCatalog();
-		const auto i = ranges::find(catalog, dependency, &KpmItem::id);
-		if (i != end(catalog)) {
-			KpmInstallTree(controller, manager, *i, installed, visited);
-		}
-	}
-	KpmInstallOne(controller, manager, item);
-}
-
-void KpmInstall(
-		not_null<Window::SessionController*> controller,
-		not_null<QNetworkAccessManager*> manager,
-		const KpmItem &item) {
-	auto visited = base::flat_set<QString>();
-	KpmInstallTree(controller, manager, item, KpmInstalled(), visited);
-}
-
-void KpmInstallOne(
-		not_null<Window::SessionController*> controller,
-		not_null<QNetworkAccessManager*> manager,
-		const KpmItem &item) {
-	controller->showToast(tr::lng_exd_kpm_downloading(tr::now));
-	const auto weak = base::make_weak(controller);
-	KpmFetch(manager, KpmCandidates(item.url), [=](QByteArray data) {
-		const auto strong = weak.get();
-		if (!strong) {
-			return;
-		}
-		const auto hash = QString::fromLatin1(QCryptographicHash::hash(
-			data,
-			QCryptographicHash::Sha256).toHex());
-		if (hash != item.hash || !KpmVerify(item)) {
-			strong->showToast(tr::lng_exd_kpm_bad_signature(tr::now));
-			return;
-		}
-		auto name = QUrl(item.url).fileName();
-		if (name.isEmpty()) {
-			name = item.id + u".plugin"_q;
-		}
-		const auto folder = QDir(QDir::tempPath()).filePath(u"exd_kpm"_q);
-		QDir().mkpath(folder);
-		const auto path = QDir(folder).filePath(name);
-		auto file = QFile(path);
-		if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size()) {
-			strong->showToast(tr::lng_exd_kpm_download_failed(tr::now));
-			return;
-		}
-		file.close();
-		ShowInstallBox(strong, path, true);
-	}, [=] {
-		if (const auto strong = weak.get()) {
-			strong->showToast(tr::lng_exd_kpm_download_failed(tr::now));
-		}
-	});
-}
-
-void ShowKpmNotice(not_null<Window::SessionController*> controller) {
-	static auto shown = false;
-	if (shown) {
-		return;
-	}
-	shown = true;
-	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(tr::lng_exd_kpm_notice_title());
-		box->setCloseByOutsideClick(false);
-		box->setCloseByEscape(false);
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_kpm_notice_text(),
-				st::boxLabel),
-			st::boxRowPadding);
-		struct State {
-			int left = 5;
-			rpl::variable<QString> text;
-			base::Timer timer;
-		};
-		const auto state = box->lifetime().make_state<State>();
-		const auto label = [=] {
-			return (state->left > 0)
-				? (tr::lng_exd_kpm_notice_ok(tr::now)
-					+ u" ("_q
-					+ QString::number(state->left)
-					+ ')')
-				: tr::lng_exd_kpm_notice_ok(tr::now);
-		};
-		state->text = label();
-		state->timer.setCallback([=] {
-			--state->left;
-			state->text = label();
-			if (state->left <= 0) {
-				state->timer.cancel();
-				box->setCloseByOutsideClick(true);
-				box->setCloseByEscape(true);
-			}
-		});
-		state->timer.callEach(1000);
-		box->addButton(state->text.value(), [=] {
-			if (state->left <= 0) {
-				box->closeBox();
-			}
-		});
-	}));
-}
-
-void ShowKpmDetails(
-		not_null<Window::SessionController*> controller,
-		not_null<QNetworkAccessManager*> manager,
-		const KpmItem &item) {
-	const auto installed = KpmInstalled();
-	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(rpl::single(item.name));
-		box->setWidth(st::boxWideWidth);
-		const auto top = box->addRow(
-			object_ptr<Ui::RpWidget>(box),
-			st::boxRowPadding);
-		top->resize(top->width(), Px(56));
-		const auto icon = Ui::CreateChild<Ui::AbstractButton>(top);
-		icon->setAttribute(Qt::WA_TransparentForMouseEvents);
-		SetupPluginIcon(icon, controller, item.icon, Px(56), 0);
-		icon->moveToLeft(0, 0);
-		const auto meta = Ui::CreateChild<Ui::FlatLabel>(
-			top,
-			rpl::single(u"v"_q
-				+ item.version
-				+ (item.author.isEmpty() ? QString() : (u" · "_q + item.author))
-				+ u"\n"_q
-				+ KpmStatusTitle(item.status)),
-			st::exdUpdateCardText);
-		top->widthValue() | rpl::on_next([=](int width) {
-			meta->resizeToWidth(std::max(width - Px(70), 1));
-			meta->moveToLeft(Px(70), (Px(56) - meta->height()) / 2);
-		}, meta->lifetime());
-		if (!item.description.isEmpty()) {
-			const auto about = box->addRow(
-				object_ptr<Ui::FlatLabel>(box, st::boxLabel),
-				st::boxRowPadding);
-			about->setMarkedText(WithLinks(item.description));
-			about->setSelectable(true);
-		}
-		if (!item.changelog.isEmpty()) {
-			Ui::AddSkip(box->verticalLayout());
-			Ui::AddSubsectionTitle(
-				box->verticalLayout(),
-				tr::lng_exd_kpm_changelog());
-			const auto changelog = box->addRow(
-				object_ptr<Ui::FlatLabel>(
-					box,
-					rpl::single(item.changelog),
-					st::boxLabel),
-				st::boxRowPadding);
-			changelog->setSelectable(true);
-		}
-		if (!item.dependencies.isEmpty()) {
-			box->addRow(
-				object_ptr<Ui::FlatLabel>(
-					box,
-					tr::lng_exd_kpm_dependencies(
-						tr::now,
-						lt_list,
-						item.dependencies.join(u", "_q)),
-					st::exdAbout),
-				st::boxRowPadding);
-		}
-		if (!item.requirements.isEmpty()) {
-			box->addRow(
-				object_ptr<Ui::FlatLabel>(
-					box,
-					tr::lng_exd_kpm_requirements(
-						tr::now,
-						lt_list,
-						item.requirements.join(u", "_q)),
-					st::exdAbout),
-				st::boxRowPadding);
-		}
-		if (!item.legacy.empty()) {
-			Ui::AddSkip(box->verticalLayout());
-			Ui::AddSubsectionTitle(
-				box->verticalLayout(),
-				tr::lng_exd_kpm_other_versions());
-			for (const auto &[version, entry] : item.legacy) {
-				const auto old = KpmLegacyItem(item, version, entry);
-				const auto button = box->verticalLayout()->add(
-					object_ptr<Ui::SettingsButton>(
-						box->verticalLayout(),
-						rpl::single(u"v"_q + version),
-						st::settingsButtonNoIcon));
-				button->setClickedCallback([=] {
-					box->closeBox();
-					KpmInstall(controller, manager, old);
-				});
-			}
-		}
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_kpm_moderated(),
-				st::exdAbout),
-			st::boxRowPadding);
-		const auto text = KpmInstallText(item, installed);
-		const auto same = (text == tr::lng_exd_kpm_installed(tr::now));
-		if (!same) {
-			box->addButton(rpl::single(text), [=] {
-				box->closeBox();
-				KpmInstall(controller, manager, item);
-			});
-		}
-		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
-	}));
-}
-
-class KpmCard final : public Ui::AbstractButton {
-public:
-	KpmCard(
-		QWidget *parent,
-		not_null<Window::SessionController*> controller,
-		const KpmItem &item,
-		QString installText,
-		bool primary,
-		Fn<void()> open,
-		Fn<void()> install)
-	: AbstractButton(parent)
-	, _name(item.name)
-	, _meta(u"v"_q
-		+ item.version
-		+ (item.author.isEmpty() ? QString() : (u" · "_q + item.author)))
-	, _tags({ PwTag{
-		KpmStatusTitle(item.status),
-		st::windowSubTextFg->c,
-		PwSurface(0.08) } }) {
-		if (KpmVerify(item)) {
-			_tags.insert(_tags.begin(), PwTag{
-				tr::lng_exd_kpm_signed(tr::now),
-				st::boxTextFgGood->c,
-				PwSurface(0.08) });
-		}
-		if (!item.minVersion.isEmpty()
-			&& KpmCompareVersions(u"13.2.2"_q, item.minVersion) < 0) {
-			_tags.push_back(PwTag{
-				tr::lng_exd_kpm_needs_newer(tr::now, lt_version, item.minVersion),
-				st::attentionButtonFg->c,
-				PwSurface(0.08) });
-		}
-		if (!item.dependencies.isEmpty()) {
-			_tags.push_back(PwTag{
-				tr::lng_exd_kpm_needs_library(tr::now),
-				st::windowSubTextFg->c,
-				PwSurface(0.08) });
-		}
-		_description.setMarkedText(
-			st::defaultTextStyle,
-			WithLinks(item.description),
-			Ui::ItemTextDefaultOptions());
-		_icon = Ui::CreateChild<Ui::AbstractButton>(this);
-		_icon->setAttribute(Qt::WA_TransparentForMouseEvents);
-		SetupPluginIcon(
-			_icon,
-			controller,
-			item.icon,
-			Px(44),
-			0,
-			[=] { return isOver() ? PwSurface(0.08) : PwSurface(0.04); });
-		_install = Ui::CreateChild<PwPillButton>(
-			this,
-			rpl::single(installText),
-			nullptr,
-			primary);
-		_install->setClickedCallback(std::move(install));
-		setClickedCallback(std::move(open));
-		resize(width(), Px(190));
-	}
-
-protected:
-	void resizeEvent(QResizeEvent *e) override {
-		const auto padding = Px(16);
-		_icon->moveToLeft(padding, padding);
-		_install->moveToLeft(
-			width() - padding - _install->width(),
-			height() - Px(12) - _install->height());
-	}
-
-	void paintEvent(QPaintEvent *e) override {
-		auto p = QPainter(this);
-		auto hq = PainterHighQualityEnabler(p);
-		const auto md3 = Exd::Md3::Enabled();
-		const auto radius = Px(18);
-		const auto fill = md3
-			? (isOver()
-				? Exd::Md3::CurrentSurfaceTokens().surfaceContainerHigh
-				: Exd::Md3::CurrentSurfaceTokens().surfaceContainerLow)
-			: (isOver() ? PwSurface(0.08) : PwSurface(0.04));
-		if (md3) {
-			Exd::Md3::PaintSquircle(p, QRectF(rect()), fill, radius);
-		} else {
-			p.setPen(Qt::NoPen);
-			p.setBrush(fill);
-			p.drawRoundedRect(rect(), radius, radius);
-		}
-		const auto padding = Px(16);
-		const auto iconSize = Px(44);
-		const auto textLeft = padding + iconSize + Px(12);
-		const auto nameWidth = std::max(width() - textLeft - padding, 0);
-		const auto nameTop = padding
-			+ (iconSize - st::semiboldFont->height - st::normalFont->height) / 2;
-		p.setPen(st::windowFg);
-		p.setFont(st::semiboldFont);
-		p.drawText(
-			textLeft,
-			nameTop + st::semiboldFont->ascent,
-			st::semiboldFont->elided(_name, nameWidth));
-		p.setPen(st::windowSubTextFg);
-		p.setFont(st::normalFont);
-		p.drawText(
-			textLeft,
-			nameTop + st::semiboldFont->height + st::normalFont->ascent,
-			st::normalFont->elided(_meta, nameWidth));
-		const auto descTop = padding + iconSize + Px(10);
-		p.setPen(st::windowFg);
-		_description.draw(p, {
-			.position = { padding, descTop },
-			.availableWidth = width() - padding * 2,
-			.palette = &st::defaultTextPalette,
-			.now = crl::now(),
-			.elisionLines = 2,
-		});
-		PwPaintTags(
-			p,
-			_tags,
-			padding,
-			height() - Px(12) - (_install->height() + st::normalFont->height + Px(6)) / 2,
-			_install->x() - Px(8));
-	}
-
-private:
-	QString _name;
-	QString _meta;
-	std::vector<PwTag> _tags;
-	Ui::Text::String _description;
-	Ui::AbstractButton *_icon = nullptr;
-	PwPillButton *_install = nullptr;
-
-};
-
-class KpmGrid final : public Ui::RpWidget {
-public:
-	using RpWidget::RpWidget;
-
-	void clear() {
-		for (const auto card : _cards) {
-			delete card.get();
-		}
-		_cards.clear();
-	}
-
-	void add(not_null<Ui::RpWidget*> card) {
-		_cards.push_back(card);
-		card->show();
-	}
-
-protected:
-	int resizeGetHeight(int newWidth) override {
-		if (_cards.empty()) {
-			return 0;
-		}
-		const auto gap = Px(12);
-		const auto columns = std::max(1, (newWidth + gap) / (Px(250) + gap));
-		const auto cardWidth = (newWidth - gap * (columns - 1)) / columns;
-		auto top = 0;
-		auto rowHeight = 0;
-		for (auto i = 0; i != int(_cards.size()); ++i) {
-			const auto column = i % columns;
-			if (column == 0 && i > 0) {
-				top += rowHeight + gap;
-			}
-			const auto card = _cards[i];
-			card->resize(cardWidth, card->height());
-			card->moveToLeft(column * (cardWidth + gap), top);
-			rowHeight = card->height();
-		}
-		return top + rowHeight;
-	}
-
-private:
-	std::vector<not_null<Ui::RpWidget*>> _cards;
-
-};
-
-void SetupKpmCatalog(
-		not_null<Ui::RpWidget*> page,
-		not_null<Window::SessionController*> controller,
-		Fn<void()> back) {
-	struct State {
-		std::vector<KpmItem> items;
-		std::map<QString, QString> installed;
-		QString query;
-		QString status;
-		int shown = kKpmPageSize;
-		bool loading = false;
-		bool failed = false;
-		rpl::event_stream<> changes;
-	};
-	const auto state = page->lifetime().make_state<State>();
-	const auto manager = page->lifetime().make_state<QNetworkAccessManager>();
-	page->paintRequest() | rpl::on_next([=] {
-		auto p = QPainter(page);
-		p.fillRect(page->rect(), st::boxBg);
-	}, page->lifetime());
-
-	const auto header = Ui::CreateChild<Ui::RpWidget>(page);
-	const auto backButton = Ui::CreateChild<PwIconButton>(
-		header,
-		st::infoTopBarBackIcon,
-		40);
-	backButton->setClickedCallback(back);
-	const auto title = Ui::CreateChild<Ui::FlatLabel>(
-		header,
-		tr::lng_exd_kpm_title(),
-		st::exdUpdateCardTitle);
-	title->setTextColorOverride(st::windowFg->c);
-
-	const auto searchWrap = Ui::CreateChild<Ui::RpWidget>(page);
-	searchWrap->paintRequest() | rpl::on_next([=] {
-		auto p = QPainter(searchWrap);
-		auto hq = PainterHighQualityEnabler(p);
-		p.setPen(Qt::NoPen);
-		p.setBrush(PwSurface(0.05));
-		p.drawRoundedRect(
-			searchWrap->rect(),
-			searchWrap->height() / 2.,
-			searchWrap->height() / 2.);
-		st::menuIconSearch.paint(
-			p,
-			Px(10),
-			(searchWrap->height() - st::menuIconSearch.height()) / 2,
-			searchWrap->width(),
-			st::windowSubTextFg->c);
-	}, searchWrap->lifetime());
-	const auto search = Ui::CreateChild<Ui::InputField>(
-		searchWrap,
-		st::defaultMultiSelectSearchField,
-		tr::lng_exd_kpm_search());
-	search->changes() | rpl::on_next([=] {
-		state->query = search->getLastText().trimmed();
-		state->shown = kKpmPageSize;
-		state->changes.fire({});
-	}, search->lifetime());
-
-	const auto chips = Ui::CreateChild<Ui::RpWidget>(page);
-	auto chipList = std::vector<not_null<PwChip*>>();
-	const auto addChip = [&](QString text, QString status) {
-		const auto chip = Ui::CreateChild<PwChip>(
-			chips,
-			std::move(text),
-			[=] { return state->status == status; });
-		chip->setClickedCallback([=] {
-			state->status = status;
-			state->shown = kKpmPageSize;
-			state->changes.fire({});
-		});
-		chipList.push_back(chip);
-	};
-	addChip(tr::lng_exd_kpm_all(tr::now), QString());
-	for (const auto &status : {
-			u"utilities"_q,
-			u"customization"_q,
-			u"fun"_q,
-			u"informational"_q,
-			u"messages"_q,
-			u"library"_q }) {
-		addChip(KpmStatusTitle(status), status);
-	}
-	const auto chipsOrder = page->lifetime().make_state<
-		std::vector<not_null<PwChip*>>>(std::move(chipList));
-	chips->widthValue() | rpl::on_next([=](int width) {
-		auto left = 0;
-		auto top = 0;
-		for (const auto chip : *chipsOrder) {
-			if (left > 0 && left + chip->width() > width) {
-				left = 0;
-				top += chip->height() + Px(6);
-			}
-			chip->moveToLeft(left, top);
-			left += chip->width() + Px(6);
-		}
-		const auto last = chipsOrder->back();
-		chips->resize(width, top + last->height());
-	}, chips->lifetime());
-
-	const auto scroll = Ui::CreateChild<Ui::ScrollArea>(
-		page,
-		st::defaultSolidScroll);
-	const auto inner = scroll->setOwnedWidget(
-		object_ptr<Ui::VerticalLayout>(scroll));
-	const auto status = inner->add(
-		object_ptr<Ui::FlatLabel>(
-			inner,
-			QString(),
-			st::exdUpdateCardText),
-		style::margins(0, Px(4), 0, Px(10)));
-	const auto grid = inner->add(object_ptr<KpmGrid>(inner));
-	const auto more = inner->add(
-		object_ptr<Ui::RpWidget>(inner),
-		style::margins(0, Px(12), 0, Px(20)));
-	more->resize(more->width(), Px(38));
-	const auto moreButton = Ui::CreateChild<PwPillButton>(
-		more,
-		tr::lng_exd_kpm_more(),
-		nullptr,
-		false);
-	more->widthValue() | rpl::on_next([=](int width) {
-		moreButton->moveToLeft((width - moreButton->width()) / 2, 0);
-	}, moreButton->lifetime());
-	moreButton->setClickedCallback([=] {
-		state->shown += kKpmPageSize;
-		state->changes.fire({});
-	});
-
-	const auto relayout = [=] {
-		const auto size = page->size();
-		header->setGeometry(0, 0, size.width(), Px(56));
-		backButton->moveToLeft(Px(8), Px(8));
-		title->resizeToWidth(std::max(size.width() - Px(64), 1));
-		title->moveToLeft(Px(56), (Px(56) - title->height()) / 2);
-		const auto content = std::min(size.width() - Px(32), Px(1100));
-		const auto left = (size.width() - content) / 2;
-		searchWrap->setGeometry(left, Px(60), content, Px(40));
-		search->setGeometry(
-			Px(34),
-			(Px(40) - search->height()) / 2,
-			content - Px(44),
-			search->height());
-		chips->resizeToWidth(content);
-		chips->moveToLeft(left, Px(112));
-		const auto top = Px(112) + chips->height() + Px(12);
-		scroll->setGeometry(left, top, content, size.height() - top);
-		inner->resizeToWidth(content);
-	};
-	page->sizeValue() | rpl::on_next(relayout, page->lifetime());
-	chips->heightValue() | rpl::on_next(relayout, chips->lifetime());
-
-	const auto fill = [=] {
-		grid->clear();
-		for (const auto chip : *chipsOrder) {
-			chip->update();
-		}
-		if (state->loading || state->failed) {
-			status->setText(state->loading
-				? tr::lng_exd_kpm_loading(tr::now)
-				: tr::lng_exd_kpm_failed(tr::now));
-			more->hide();
-			inner->resizeToWidth(inner->width());
-			return;
-		}
-		auto matched = std::vector<const KpmItem*>();
-		const auto query = state->query.toLower();
-		for (const auto &item : state->items) {
-			if (!state->status.isEmpty() && item.status != state->status) {
-				continue;
-			}
-			if (!query.isEmpty()
-				&& !item.name.toLower().contains(query)
-				&& !item.id.toLower().contains(query)
-				&& !item.author.toLower().contains(query)
-				&& !item.description.toLower().contains(query)) {
-				continue;
-			}
-			matched.push_back(&item);
-		}
-		auto updates = std::vector<KpmItem>();
-		for (const auto &item : state->items) {
-			if (KpmInstallText(item, state->installed)
-				== tr::lng_exd_kpm_update(tr::now)) {
-				updates.push_back(item);
-			}
-		}
-		auto line = TextWithEntities{ matched.empty()
-			? tr::lng_exd_kpm_empty(tr::now)
-			: (tr::lng_exd_kpm_count(tr::now)
-				+ u": "_q
-				+ QString::number(matched.size())) };
-		if (!updates.empty()) {
-			line.append(u" \u00B7 "_q).append(Ui::Text::Link(
-				tr::lng_exd_kpm_update_all(
-					tr::now,
-					lt_amount,
-					QString::number(updates.size())),
-				u"internal:exd_kpm_update_all"_q));
-		}
-		status->setMarkedText(line);
-		status->setClickHandlerFilter([=](const auto &...) {
-			for (const auto &item : updates) {
-				KpmInstall(controller, manager, item);
-			}
-			return false;
-		});
-		const auto count = std::min(int(matched.size()), state->shown);
-		for (auto i = 0; i != count; ++i) {
-			const auto item = *matched[i];
-			const auto text = KpmInstallText(item, state->installed);
-			const auto same = (text == tr::lng_exd_kpm_installed(tr::now));
-			grid->add(Ui::CreateChild<KpmCard>(
-				grid,
-				controller,
-				item,
-				text,
-				!same,
-				[=] { ShowKpmDetails(controller, manager, item); },
-				[=] {
-					if (same) {
-						ShowKpmDetails(controller, manager, item);
-					} else {
-						KpmInstall(controller, manager, item);
-					}
-				}));
-		}
-		more->setVisible(int(matched.size()) > count);
-		inner->resizeToWidth(inner->width());
-	};
-	state->changes.events() | rpl::on_next(fill, page->lifetime());
-
-	const auto load = [=] {
-		state->loading = true;
-		state->failed = false;
-		state->installed = KpmInstalled();
-		state->changes.fire({});
-		auto urls = QStringList();
-		for (const auto &base : KpmBases()) {
-			urls.push_back(base + u"store.json"_q);
-		}
-		const auto weak = base::make_weak(page);
-		KpmFetch(manager, urls, [=](QByteArray data) {
-			if (!weak) {
-				return;
-			}
-			Exd::PluginTrust::KpmRemember(data);
-			state->items = KpmParse(data);
-			KpmCatalog() = state->items;
-			state->loading = false;
-			state->failed = state->items.empty();
-			state->changes.fire({});
-		}, [=] {
-			if (!weak) {
-				return;
-			}
-			state->loading = false;
-			state->failed = true;
-			state->changes.fire({});
-		});
-	};
-	listChanges(
-	) | rpl::on_next([=] {
-		crl::on_main(page, [=] {
-			state->installed = KpmInstalled();
-			state->changes.fire({});
-		});
-	}, page->lifetime());
-	page->shownValue(
-	) | rpl::filter([](bool shown) {
-		return shown;
-	}) | rpl::on_next([=] {
-		if (state->items.empty() && !state->loading) {
-			load();
-		}
-	}, page->lifetime());
-}
-
-} // namespace
-
-void ShowPluginsWindow(
-		not_null<Window::SessionController*> controller,
-		bool engine) {
+		bool engine,
+		bool startOnStore) {
 	[[maybe_unused]] const auto screenHook
 		= Exd::Plugins::InterceptClientEvent(
 			u"screen_open"_q,
@@ -8303,42 +7349,19 @@ void ShowPluginsWindow(
 			}));
 		}, engineToggle->lifetime());
 
-		const auto engineSettings = sideInner->add(
-			object_ptr<PwNavButton>(
-				sideInner,
-				st::menuIconSettings,
-				tr::lng_exd_pw_engine_settings(tr::now),
-				-1,
-				[=] { return state->engineOpen; }),
-			style::margins(Px(12), 0, Px(12), Px(2)));
-		engineSettings->setGroup(false, false);
+		const auto initialUpdates = Exd::PluginStore::CachedUpdatesCount();
 		const auto catalogNav = sideInner->add(
 			object_ptr<PwNavButton>(
 				sideInner,
 				st::menuIconDownload,
-				tr::lng_exd_kpm_nav(tr::now),
-				-1,
-				[=] { return state->catalogOpen; }),
-			style::margins(Px(12), 0, Px(12), Px(2)));
-		catalogNav->setGroup(false, false);
-		const auto hookStatsInitial = HookStatsSnapshot();
-		const auto hookNavBadge = (hookStatsInitial.trippedHooks > 0)
-			? hookStatsInitial.trippedHooks
-			: hookStatsInitial.activeHooks;
-		const auto moltenHookNav = sideInner->add(
-			object_ptr<PwNavButton>(
-				sideInner,
-				st::menuIconBotCommands,
 				MoltenHookIsRu()
-					? u"Движок MoltenHook"_q
-					: u"MoltenHook Engine"_q,
-				hookNavBadge > 0 ? hookNavBadge : -1,
-				[] { return false; }),
+					? u"\u041C\u0430\u0433\u0430\u0437\u0438\u043D \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432"_q
+					: u"Plugin Store"_q,
+				initialUpdates > 0 ? initialUpdates : -1,
+				[=] { return state->catalogOpen; }),
 			style::margins(Px(12), 0, Px(12), Px(4)));
-		moltenHookNav->setGroup(false, true);
-		moltenHookNav->setClickedCallback([=] {
-			ShowMoltenHookBox(controller);
-		});
+		catalogNav->setGroup(false, true);
+
 		sideInner->add(
 			object_ptr<Ui::FlatLabel>(
 				sideInner,
@@ -8441,7 +7464,6 @@ void ShowPluginsWindow(
 			}
 		};
 		engineBack->setClickedCallback([=] { showEngine(false); });
-		engineSettings->setClickedCallback([=] { showEngine(true); });
 		const auto showCatalog = [=](bool show) {
 			if (state->catalogOpen == show) {
 				return;
@@ -8456,19 +7478,88 @@ void ShowPluginsWindow(
 				cover->raise();
 			}
 			layers->raise();
-			if (show) {
-				crl::on_main(root, [=] {
-					ShowKpmNotice(controller);
-					layers->raise();
-				});
+		};
+		const auto weakCatalogNav = QPointer<PwNavButton>(catalogNav);
+		const auto weakCtrl = base::make_weak(controller);
+		Exd::PluginStore::StoreHost storeHost;
+		storeHost.showBox = [=](object_ptr<Ui::BoxContent> b) {
+			if (const auto strong = weakCtrl.get()) {
+				PwShowBox(strong, std::move(b));
 			}
 		};
-		SetupKpmCatalog(catalogPage, controller, [=] { showCatalog(false); });
+		storeHost.bindIcon = [=](
+				not_null<Ui::AbstractButton*> widget,
+				const QString &icon,
+				int size,
+				int badge) {
+			if (const auto strong = weakCtrl.get()) {
+				SetupPluginIcon(widget, strong, icon, size, badge);
+			}
+		};
+		storeHost.openPluginSettings = [=](const QString &id) {
+			if (const auto strong = weakCtrl.get()) {
+				ShowPluginSettings(strong, id);
+			}
+		};
+		storeHost.openPluginPermissions = [=](const QString &id, const QString &name) {
+			if (const auto strong = weakCtrl.get()) {
+				ShowPluginPermissions(strong, id, name);
+			}
+		};
+		storeHost.uninstallPlugin = [=](const QString &id, Fn<void()> done) {
+			if (const auto strong = weakCtrl.get()) {
+				PwShowBox(strong, Ui::MakeConfirmBox({
+					.text = tr::lng_exd_plugins_delete_sure(),
+					.confirmed = [=](Fn<void()> close) {
+						Call(u"delete"_q, QJsonObject{ { u"id"_q, id } });
+						SetPluginPinned(id, false);
+						notifyListChanged();
+						if (done) {
+							done();
+						}
+						close();
+					},
+					.confirmText = tr::lng_exd_plugins_delete(),
+					.confirmStyle = &st::attentionBoxButton,
+				}));
+			}
+		};
+		storeHost.openInstallBox = [=](const QString &path, bool trusted) {
+			if (const auto strong = weakCtrl.get()) {
+				ShowInstallBox(strong, path, trusted);
+			}
+		};
+		storeHost.updatesCountChanged = [=](int count) {
+			if (weakCatalogNav) {
+				weakCatalogNav->setCount(count > 0 ? count : -1);
+			}
+		};
+		storeHost.onBack = [=] { showCatalog(false); };
+		auto storeOwned = Exd::PluginStore::CreateStorePage(
+			catalogPage,
+			controller,
+			std::move(storeHost));
+		const auto storePage = storeOwned.release();
+		storePage->show();
+		catalogPage->sizeValue() | rpl::on_next([=](QSize sz) {
+			storePage->setGeometry(0, 0, sz.width(), sz.height());
+		}, catalogPage->lifetime());
 		catalogNav->setClickedCallback([=] { showCatalog(true); });
+		const auto openStoreNow = startOnStore
+			|| qApp->property("exd_open_kpm").toBool();
 		if (qApp->property("exd_open_kpm").toBool()) {
 			qApp->setProperty("exd_open_kpm", false);
-			crl::on_main(root, [=] { showCatalog(true); });
 		}
+		if (openStoreNow) {
+			state->catalogOpen = true;
+		} else if (engine) {
+			crl::on_main(root, [=] { showEngine(true); });
+		}
+		Exd::PluginStore::CheckUpdatesSilently([=](int count) {
+			if (weakCatalogNav) {
+				weakCatalogNav->setCount(count > 0 ? count : -1);
+			}
+		});
 		root->sizeValue() | rpl::on_next([=](QSize size) {
 			const auto left = (size.width() < Px(640))
 				? 0
@@ -8613,6 +7704,39 @@ void ShowPluginsWindow(
 			st::menuIconDownload,
 			tr::lng_exd_pw_other(tr::now),
 			PwSource::Other);
+		sideInner->add(
+			object_ptr<Ui::FlatLabel>(
+				sideInner,
+				rpl::single(MoltenHookIsRu()
+					? u"\u0414\u043E\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C\u043D\u043E"_q
+					: u"Advanced"_q),
+				st::defaultSubsectionTitle),
+			style::margins(Px(22), Px(16), Px(22), Px(8)));
+		const auto engineSettings = sideInner->add(
+			object_ptr<PwNavButton>(
+				sideInner,
+				st::menuIconSettings,
+				tr::lng_exd_pw_engine_settings(tr::now),
+				-1,
+				[=] { return state->engineOpen; }),
+			style::margins(Px(12), 0, Px(12), Px(2)));
+		engineSettings->setGroup(true, false);
+		engineSettings->setClickedCallback([=] { showEngine(true); });
+		const auto hookStatsInitial = HookStatsSnapshot();
+		const auto moltenHookNav = sideInner->add(
+			object_ptr<PwNavButton>(
+				sideInner,
+				st::menuIconBotCommands,
+				MoltenHookIsRu()
+					? u"\u0414\u0432\u0438\u0436\u043E\u043A MoltenHook"_q
+					: u"MoltenHook Engine"_q,
+				hookStatsInitial.trippedHooks > 0 ? hookStatsInitial.trippedHooks : -1,
+				[] { return false; }),
+			style::margins(Px(12), 0, Px(12), Px(4)));
+		moltenHookNav->setGroup(false, true);
+		moltenHookNav->setClickedCallback([=] {
+			ShowMoltenHookBox(controller);
+		});
 		sideInner->add(
 			object_ptr<Ui::FixedHeightWidget>(sideInner, Px(18)));
 		for (auto i = 0; i != int(navButtons.size()); ++i) {
@@ -9336,7 +8460,7 @@ void ShowPluginsWindow(
 			addRow(
 				actions,
 				rpl::single(MoltenHookIsRu()
-					? u"Отчёт MoltenHook"_q
+					? u"\u041E\u0442\u0447\u0451\u0442 MoltenHook"_q
 					: u"MoltenHook Report"_q),
 				&st::exdInstallTranslate,
 				QString(),
@@ -9484,8 +8608,23 @@ void ShowPluginsWindow(
 			relayout();
 		}, root->lifetime());
 		refresh();
-		search->setFocusFast();
+		if (!state->catalogOpen && !state->engineOpen) {
+			search->setFocusFast();
+		}
 	}));
+}
+
+} // namespace
+
+void ShowPluginsWindow(
+		not_null<Window::SessionController*> controller,
+		bool engine) {
+	ShowPluginsWindowImpl(controller, engine, false);
+}
+
+void ShowPluginStoreWindow(
+		not_null<Window::SessionController*> controller) {
+	ShowPluginsWindowImpl(controller, false, true);
 }
 
 } // namespace Exd::Plugins

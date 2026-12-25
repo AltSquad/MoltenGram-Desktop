@@ -84,48 +84,6 @@ void AddLocalizedChoice(
 	});
 }
 
-void AddLocalizedValueChoice(
-		SectionBuilder &builder,
-		const QString &key,
-		const QString &enTitle,
-		const QString &ruTitle,
-		std::vector<int> values,
-		Fn<QString(int)> text,
-		QStringList keywords = {}) {
-	const auto controller = builder.controller();
-	builder.addButton({
-		.id = u"exd/"_q + key,
-		.title = Localized(enTitle, ruTitle),
-		.st = &st::settingsButtonNoIcon,
-		.label = Config().intChanges(key) | rpl::map(text),
-		.onClick = [=] {
-			if (!controller) {
-				return;
-			}
-			auto texts = std::vector<QString>();
-			auto selected = 0;
-			const auto current = Exd::Int(key);
-			for (auto i = 0; i != int(values.size()); ++i) {
-				texts.push_back(text(values[i]));
-				if (values[i] == current) {
-					selected = i;
-				}
-			}
-			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-				SingleChoiceBox(box, {
-					.title = Localized(enTitle, ruTitle),
-					.options = texts,
-					.initialSelection = selected,
-					.callback = [=](int index) {
-						Config().setInt(key, values[index]);
-					},
-				});
-			}));
-		},
-		.keywords = std::move(keywords),
-	});
-}
-
 [[nodiscard]] int RoundPreviewSide(int mode) {
 	return (mode == 1)
 		? style::ConvertScale(320)
@@ -581,46 +539,34 @@ void RegisterChatsSearchEntries() {
 			.controlId = controlId,
 		});
 	};
-	add(u"exd/sticker_shape"_q,
-		LocalizedNow(u"Sticker Shape"_q, u"\u0424\u043E\u0440\u043C\u0430 \u0441\u0442\u0438\u043A\u0435\u0440\u043E\u0432"_q),
-		LocalizedNow(u"Normal, Rounded, Squircle"_q, u"\u041E\u0431\u044B\u0447\u043D\u0430\u044F, \u0421\u043A\u0440\u0443\u0433\u043B\u0451\u043D\u043D\u0430\u044F, \u0421\u043A\u0432\u0438\u0440\u043A\u043B"_q),
-		u"sticker shape squircle rounded corner"_q);
-	add(u"exd/noto_animated_emoji"_q,
-		LocalizedNow(u"Noto Animated Emoji"_q, u"\u0410\u043D\u0438\u043C\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 \u044D\u043C\u043E\u0434\u0437\u0438 Noto"_q),
-		LocalizedNow(u"Noto emoji & big reactions"_q, u"\u042D\u043C\u043E\u0434\u0437\u0438 Noto \u0438 \u0431\u043E\u043B\u044C\u0448\u0438\u0435 \u0440\u0435\u0430\u043A\u0446\u0438\u0438"_q),
-		u"noto emoji animated reactions big"_q);
+	add(u"exd/exd_round_size"_q,
+		LocalizedNow(u"Round Video Message Size"_q, u"\u0420\u0430\u0437\u043C\u0435\u0440 \u0432\u0438\u0434\u0435\u043E\u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q),
+		LocalizedNow(u"Small, Medium, Large with live preview"_q, u"\u041C\u0430\u043B\u0435\u043D\u044C\u043A\u0438\u0439, \u0421\u0440\u0435\u0434\u043D\u0438\u0439, \u041A\u0440\u0443\u043F\u043D\u044B\u0439"_q),
+		u"round video circle size exd_round_size"_q);
 	add(u"exd/delete_animation_style"_q,
 		LocalizedNow(u"Delete Animation Style"_q, u"\u0410\u043D\u0438\u043C\u0430\u0446\u0438\u044F \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u044F"_q),
 		LocalizedNow(u"Off, MD3 Spring, Dissolve"_q, u"\u0412\u044B\u043A\u043B, MD3 Spring, \u0420\u0430\u0441\u0442\u0432\u043E\u0440\u0435\u043D\u0438\u0435"_q),
 		u"delete animation spring dissolve message"_q);
-	add(u"exd/text_anim_enabled"_q,
-		LocalizedNow(u"Text Animation Engine"_q, u"\u0410\u043D\u0438\u043C\u0430\u0446\u0438\u044F \u0442\u0435\u043A\u0441\u0442\u0430"_q),
-		LocalizedNow(u"Typing duration, blur, slide, scale, rotate, particles, cursor"_q, u"\u0414\u043B\u0438\u0442\u0435\u043B\u044C\u043D\u043E\u0441\u0442\u044C, \u0440\u0430\u0437\u043C\u044B\u0442\u0438\u0435, \u0441\u0434\u0432\u0438\u0433, \u043C\u0430\u0441\u0448\u0442\u0430\u0431, \u0447\u0430\u0441\u0442\u0438\u0446\u044B, \u043A\u0443\u0440\u0441\u043E\u0440"_q),
-		u"text animation typing blur slide scale rotate particles cursor liquid"_q);
-	add(u"exd/incoming_message_animation"_q,
-		LocalizedNow(u"Message Animations"_q, u"\u0410\u043D\u0438\u043C\u0430\u0446\u0438\u0438 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q),
-		LocalizedNow(u"Incoming & outgoing message styles"_q, u"\u0421\u0442\u0438\u043B\u0438 \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u0438 \u0438\u0441\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q),
-		u"incoming outgoing message animation fade slide scale spring"_q);
 	add(u"exd/colored_text"_q,
 		LocalizedNow(u"Colored Text"_q, u"\u0426\u0432\u0435\u0442\u043D\u043E\u0439 \u0442\u0435\u043A\u0441\u0442"_q),
 		LocalizedNow(u"Render tg://color formatted text"_q, u"\u041E\u0442\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u0435 \u0446\u0432\u0435\u0442\u043D\u043E\u0433\u043E \u0442\u0435\u043A\u0441\u0442\u0430 tg://color"_q),
 		u"color colored text link"_q);
-	add(u"exd/reply_colors"_q,
-		LocalizedNow(u"Reply Styling"_q, u"\u0421\u0442\u0438\u043B\u044C \u043E\u0442\u0432\u0435\u0442\u043E\u0432"_q),
-		LocalizedNow(u"Reply colors, emoji & background"_q, u"\u0426\u0432\u0435\u0442, \u044D\u043C\u043E\u0434\u0437\u0438 \u0438 \u0444\u043E\u043D \u043E\u0442\u0432\u0435\u0442\u043E\u0432"_q),
-		u"reply color emoji background colorful"_q);
+	add(u"exd/exd_paste_guard"_q,
+		LocalizedNow(u"Paste Guard"_q, u"\u0417\u0430\u0449\u0438\u0442\u0430 \u0432\u0441\u0442\u0430\u0432\u043A\u0438"_q),
+		LocalizedNow(u"Warn before pasting tokens or secrets"_q, u"\u041F\u0440\u0435\u0434\u0443\u043F\u0440\u0435\u0436\u0434\u0430\u0442\u044C \u043F\u0435\u0440\u0435\u0434 \u0432\u0441\u0442\u0430\u0432\u043A\u043E\u0439 \u0442\u043E\u043A\u0435\u043D\u043E\u0432"_q),
+		u"paste guard clipboard token secret exd_paste_guard"_q);
+	add(u"exd/exd_keyword_radar"_q,
+		LocalizedNow(u"Keyword Radar"_q, u"\u0420\u0430\u0434\u0430\u0440 \u043A\u043B\u044E\u0447\u0435\u0432\u044B\u0445 \u0441\u043B\u043E\u0432"_q),
+		LocalizedNow(u"Highlight watched words and name mentions"_q, u"\u041E\u0442\u0441\u043B\u0435\u0436\u0438\u0432\u0430\u0442\u044C \u043A\u043B\u044E\u0447\u0435\u0432\u044B\u0435 \u0441\u043B\u043E\u0432\u0430 \u0438 \u0443\u043F\u043E\u043C\u0438\u043D\u0430\u043D\u0438\u044F"_q),
+		u"keyword radar alert mention exd_keyword_radar"_q);
 	add(u"exd/url_cleaner_custom_rules"_q,
 		LocalizedNow(u"URL Cleaner Rules"_q, u"\u041F\u0440\u0430\u0432\u0438\u043B\u0430 \u043E\u0447\u0438\u0441\u0442\u043A\u0438 URL"_q),
 		LocalizedNow(u"Custom $removeparam tracking rules"_q, u"\u041F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044C\u0441\u043A\u0438\u0435 \u043F\u0440\u0430\u0432\u0438\u043B\u0430 $removeparam"_q),
 		u"url cleaner removeparam tracking utm rule editor"_q);
-	add(u"exd/quick_actions_loop"_q,
+	add(u"exd/menu_quick_row"_q,
 		LocalizedNow(u"Quick Actions Row"_q, u"\u0421\u0442\u0440\u043E\u043A\u0430 \u0431\u044B\u0441\u0442\u0440\u044B\u0445 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0439"_q),
-		LocalizedNow(u"Enable, loop, reversed & order"_q, u"\u0412\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435, \u0437\u0430\u0446\u0438\u043A\u043B\u0438\u0432\u0430\u043D\u0438\u0435, \u0440\u0435\u0432\u0435\u0440\u0441 \u0438 \u043F\u043E\u0440\u044F\u0434\u043E\u043A"_q),
-		u"quick actions swipe hover loop reversed order"_q);
-	add(u"exd/unread_capsule"_q,
-		LocalizedNow(u"Unread Capsule & Confirms"_q, u"\u041A\u0430\u043F\u0441\u0443\u043B\u0430 \u043D\u0435\u043F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u043D\u044B\u0445 \u0438 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F"_q),
-		LocalizedNow(u"Link preview, call/repeat confirm, markdown, hashtag"_q, u"\u041F\u0440\u0435\u0432\u044C\u044E \u0441\u0441\u044B\u043B\u043E\u043A, \u0437\u0432\u043E\u043D\u043A\u0438, markdown, \u0445\u044D\u0448\u0442\u0435\u0433"_q),
-		u"unread capsule forwarded date link preview confirm calling repeat markdown hashtag"_q);
+		LocalizedNow(u"Enable & configure quick action buttons"_q, u"\u0412\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0438 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 \u043A\u043D\u043E\u043F\u043E\u043A"_q),
+		u"quick actions swipe hover order"_q);
 	add(u"exd/molten_bookmarks"_q,
 		LocalizedNow(u"Chat Tools"_q, u"\u0418\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u044B \u0447\u0430\u0442\u043E\u0432"_q),
 		LocalizedNow(u"Bookmarks, local names, regex filters, custom commands"_q, u"\u0417\u0430\u043A\u043B\u0430\u0434\u043A\u0438, \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0438\u043C\u0435\u043D\u0430, regex-\u0444\u0438\u043B\u044C\u0442\u0440\u044B, \u043A\u043E\u043C\u0430\u043D\u0434\u044B"_q),
@@ -639,13 +585,6 @@ void FillChatsPage(SectionBuilder &builder) {
 		&tr::lng_exd_action_copy,
 		&tr::lng_exd_action_forward,
 		&tr::lng_exd_action_none,
-	};
-	const auto animStyles = std::vector<std::pair<QString, QString>>{
-		{ u"None"_q, u"\u041D\u0435\u0442"_q },
-		{ u"Fade"_q, u"\u041F\u043B\u0430\u0432\u043D\u043E\u0435"_q },
-		{ u"Slide"_q, u"\u0421\u0434\u0432\u0438\u0433"_q },
-		{ u"Scale"_q, u"\u041C\u0430\u0441\u0448\u0442\u0430\u0431"_q },
-		{ u"MD3 Spring"_q, u"MD3 Spring"_q },
 	};
 
 	// --- Sub-Pages ---
@@ -721,17 +660,6 @@ void FillChatsPage(SectionBuilder &builder) {
 			[](QPainter &p, QRect frame, int value) {
 				PaintStickerPreview(p, frame, value);
 			});
-		AddLocalizedChoice(
-			builder,
-			u"sticker_shape"_q,
-			u"Sticker Shape"_q,
-			u"\u0424\u043E\u0440\u043C\u0430 \u0441\u0442\u0438\u043A\u0435\u0440\u043E\u0432"_q,
-			{
-				{ u"Normal"_q, u"\u041E\u0431\u044B\u0447\u043D\u0430\u044F"_q },
-				{ u"Rounded"_q, u"\u0421\u043A\u0440\u0443\u0433\u043B\u0451\u043D\u043D\u0430\u044F"_q },
-				{ u"Squircle"_q, u"\u0421\u043A\u0432\u0438\u0440\u043A\u043B"_q },
-			},
-			{ u"sticker"_q, u"shape"_q, u"rounded"_q, u"squircle"_q });
 		AddChoice(
 			builder,
 			u"sticker_time"_q,
@@ -763,48 +691,6 @@ void FillChatsPage(SectionBuilder &builder) {
 			builder,
 			u"unlimited_recent_stickers"_q,
 			tr::lng_exd_unlimited_stickers());
-		AddToggle(
-			builder,
-			u"unlimited_gifs"_q,
-			Localized(
-				u"Unlimited GIFs"_q,
-				u"\u0411\u0435\u0437\u043B\u0438\u043C\u0438\u0442\u043D\u044B\u0435 GIF"_q),
-			{ u"gif"_q, u"unlimited"_q, u"recent"_q });
-		AddToggle(
-			builder,
-			u"noto_animated_emoji"_q,
-			Localized(
-				u"Noto Animated Emoji"_q,
-				u"\u0410\u043D\u0438\u043C\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 \u044D\u043C\u043E\u0434\u0437\u0438 Noto"_q),
-			{ u"noto"_q, u"emoji"_q, u"animated"_q });
-		AddToggle(
-			builder,
-			u"use_noto_big_reactions"_q,
-			Localized(
-				u"Noto for Big Reactions"_q,
-				u"Noto \u0434\u043B\u044F \u0431\u043E\u043B\u044C\u0448\u0438\u0445 \u0440\u0435\u0430\u043A\u0446\u0438\u0439"_q),
-			{ u"noto"_q, u"reactions"_q, u"big"_q });
-		AddToggle(
-			builder,
-			u"use_current_emoji_reactions"_q,
-			Localized(
-				u"Use Current Emoji for Reactions"_q,
-				u"\u0422\u0435\u043A\u0443\u0449\u0438\u0435 \u044D\u043C\u043E\u0434\u0437\u0438 \u0434\u043B\u044F \u0440\u0435\u0430\u043A\u0446\u0438\u0439"_q),
-			{ u"emoji"_q, u"reactions"_q });
-		AddToggle(
-			builder,
-			u"custom_emoji_non_premium"_q,
-			Localized(
-				u"Custom Emoji for Non-Premium"_q,
-				u"\u041A\u0430\u0441\u0442\u043E\u043C\u043D\u044B\u0435 \u044D\u043C\u043E\u0434\u0437\u0438 \u0431\u0435\u0437 Premium"_q),
-			{ u"emoji"_q, u"premium"_q, u"custom"_q });
-		AddToggle(
-			builder,
-			u"locked_emoji_as_sticker"_q,
-			Localized(
-				u"Send Locked Emoji as Sticker"_q,
-				u"\u041E\u0442\u043F\u0440\u0430\u0432\u043B\u044F\u0442\u044C \u0437\u0430\u043A\u0440\u044B\u0442\u044B\u0435 \u044D\u043C\u043E\u0434\u0437\u0438 \u043A\u0430\u043A \u0441\u0442\u0438\u043A\u0435\u0440"_q),
-			{ u"emoji"_q, u"locked"_q, u"sticker"_q });
 		builder.addButton({
 			.id = u"exd/pinned_reactions"_q,
 			.title = tr::lng_exd_pinned_reactions(),
@@ -816,16 +702,7 @@ void FillChatsPage(SectionBuilder &builder) {
 			},
 			.keywords = { u"reactions"_q, u"pin"_q, u"favorite"_q },
 		});
-		AddSwitchGroup(
-			builder,
-			u"hide_reactions"_q,
-			tr::lng_exd_hide_reactions,
-			{
-				{ u"hide_reactions_channels"_q, &tr::lng_exd_hide_reactions_channels },
-				{ u"hide_reactions_groups"_q, &tr::lng_exd_hide_reactions_groups },
-				{ u"hide_reactions_private"_q, &tr::lng_exd_hide_reactions_private },
-			});
-	}, tr::lng_exd_hide_reactions_about());
+	});
 
 	// --- Gestures & Quick Actions (Gaps #10, #59) ---
 	AddCardSection(builder, tr::lng_exd_gestures(), [&] {
@@ -863,20 +740,6 @@ void FillChatsPage(SectionBuilder &builder) {
 			{ u"menu"_q, u"quick"_q, u"swipe"_q },
 			tr::lng_exd_quick_actions_about_toggle(),
 			true);
-		AddToggle(
-			builder,
-			u"quick_actions_loop"_q,
-			Localized(
-				u"Loop Quick Actions"_q,
-				u"\u0417\u0430\u0446\u0438\u043A\u043B\u0438\u0432\u0430\u0442\u044C \u0431\u044B\u0441\u0442\u0440\u044B\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F"_q),
-			{ u"quick"_q, u"loop"_q, u"swipe"_q });
-		AddToggle(
-			builder,
-			u"quick_actions_reversed"_q,
-			Localized(
-				u"Reverse Quick Action Order"_q,
-				u"\u041E\u0431\u0440\u0430\u0442\u043D\u044B\u0439 \u043F\u043E\u0440\u044F\u0434\u043E\u043A \u0431\u044B\u0441\u0442\u0440\u044B\u0445 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0439"_q),
-			{ u"quick"_q, u"reverse"_q, u"order"_q });
 		builder.addButton({
 			.id = u"exd/menu_quick_items"_q,
 			.title = tr::lng_exd_quick_actions_buttons(),
@@ -924,87 +787,9 @@ void FillChatsPage(SectionBuilder &builder) {
 				{ u"delete"_q, u"animation"_q, u"spring"_q, u"dissolve"_q },
 				&st::menuIconDelete,
 				kM3Coral);
-			AddLocalizedChoice(
-				builder,
-				u"incoming_message_animation"_q,
-				u"Incoming Message Animation"_q,
-				u"\u0410\u043D\u0438\u043C\u0430\u0446\u0438\u044F \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q,
-				animStyles,
-				{ u"incoming"_q, u"message"_q, u"animation"_q });
-			AddLocalizedChoice(
-				builder,
-				u"outgoing_message_animation"_q,
-				u"Outgoing Message Animation"_q,
-				u"\u0410\u043D\u0438\u043C\u0430\u0446\u0438\u044F \u0438\u0441\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q,
-				animStyles,
-				{ u"outgoing"_q, u"message"_q, u"animation"_q });
-			AddToggle(
-				builder,
-				u"text_anim_enabled"_q,
-				Localized(
-					u"Enable Text Animation Engine"_q,
-					u"\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0430\u043D\u0438\u043C\u0430\u0446\u0438\u044E \u0442\u0435\u043A\u0441\u0442\u0430"_q),
-				{ u"text"_q, u"animation"_q, u"typing"_q });
-			AddLocalizedValueChoice(
-				builder,
-				u"text_anim_duration"_q,
-				u"Animation Duration"_q,
-				u"\u0414\u043B\u0438\u0442\u0435\u043B\u044C\u043D\u043E\u0441\u0442\u044C \u0430\u043D\u0438\u043C\u0430\u0446\u0438\u0438"_q,
-				{ 120, 180, 250, 350, 500 },
-				[](int ms) { return u"%1 ms"_q.arg(ms); },
-				{ u"text"_q, u"duration"_q, u"speed"_q });
-			AddToggle(
-				builder,
-				u"text_anim_blur"_q,
-				Localized(
-					u"Blur Effect"_q,
-					u"\u042D\u0444\u0444\u0435\u043A\u0442 \u0440\u0430\u0437\u043C\u044B\u0442\u0438\u044F"_q),
-				{ u"text"_q, u"blur"_q });
-			AddToggle(
-				builder,
-				u"text_anim_slide"_q,
-				Localized(
-					u"Slide Effect"_q,
-					u"\u042D\u0444\u0444\u0435\u043A\u0442 \u0441\u0434\u0432\u0438\u0433\u0430"_q),
-				{ u"text"_q, u"slide"_q });
-			AddToggle(
-				builder,
-				u"text_anim_scale"_q,
-				Localized(
-					u"Scale Effect"_q,
-					u"\u042D\u0444\u0444\u0435\u043A\u0442 \u043C\u0430\u0441\u0448\u0442\u0430\u0431\u0430"_q),
-				{ u"text"_q, u"scale"_q });
-			AddToggle(
-				builder,
-				u"text_anim_rotate"_q,
-				Localized(
-					u"Rotate Effect"_q,
-					u"\u042D\u0444\u0444\u0435\u043A\u0442 \u043F\u043E\u0432\u043E\u0440\u043E\u0442\u0430"_q),
-				{ u"text"_q, u"rotate"_q });
-			AddToggle(
-				builder,
-				u"text_anim_particles"_q,
-				Localized(
-					u"Particles"_q,
-					u"\u0427\u0430\u0441\u0442\u0438\u0446\u044B"_q),
-				{ u"text"_q, u"particles"_q });
-			AddToggle(
-				builder,
-				u"text_anim_custom_cursor"_q,
-				Localized(
-					u"Custom Cursor"_q,
-					u"\u041A\u0430\u0441\u0442\u043E\u043C\u043D\u044B\u0439 \u043A\u0443\u0440\u0441\u043E\u0440"_q),
-				{ u"text"_q, u"cursor"_q });
-			AddToggle(
-				builder,
-				u"text_anim_liquid_cursor"_q,
-				Localized(
-					u"Liquid Cursor"_q,
-					u"\u0416\u0438\u0434\u043A\u0438\u0439 \u043A\u0443\u0440\u0441\u043E\u0440"_q),
-				{ u"text"_q, u"cursor"_q, u"liquid"_q });
 		});
 
-	// --- Chats & Replies (Gaps #43, #51) ---
+	// --- Chats & Replies ---
 	AddCardSection(builder, tr::lng_exd_chats_section(), [&] {
 		AddChoice(
 			builder,
@@ -1015,14 +800,6 @@ void FillChatsPage(SectionBuilder &builder) {
 				&tr::lng_exd_bottom_discuss,
 				&tr::lng_exd_bottom_hidden,
 			});
-		AddSwitchGroup(
-			builder,
-			u"wide_posts_group"_q,
-			tr::lng_exd_wide_posts,
-			{
-				{ u"feed_wide_posts"_q, &tr::lng_exd_wide_feed },
-				{ u"wide_posts"_q, &tr::lng_exd_wide_channels },
-			});
 		AddToggle(
 			builder,
 			u"colored_text"_q,
@@ -1032,29 +809,6 @@ void FillChatsPage(SectionBuilder &builder) {
 			{ u"color"_q, u"colored"_q, u"text"_q },
 			tr::lng_molten_colored_text_about(),
 			true);
-		AddToggle(
-			builder,
-			u"reply_colors"_q,
-			Localized(
-				u"Reply Colors"_q,
-				u"\u0426\u0432\u0435\u0442\u0430 \u043E\u0442\u0432\u0435\u0442\u043E\u0432"_q),
-			{ u"reply"_q, u"color"_q });
-		AddToggle(
-			builder,
-			u"reply_emoji"_q,
-			Localized(
-				u"Reply Emoji"_q,
-				u"\u042D\u043C\u043E\u0434\u0437\u0438 \u043E\u0442\u0432\u0435\u0442\u043E\u0432"_q),
-			{ u"reply"_q, u"emoji"_q });
-		AddToggle(
-			builder,
-			u"reply_background"_q,
-			Localized(
-				u"Reply Background"_q,
-				u"\u0424\u043E\u043D \u043E\u0442\u0432\u0435\u0442\u043E\u0432"_q),
-			{ u"reply"_q, u"background"_q });
-		AddToggle(builder, u"disable_telegram_ai"_q, tr::lng_exd_disable_ai());
-		AddToggle(builder, u"disable_greeting_sticker"_q, tr::lng_exd_disable_greeting());
 		AddToggle(builder, u"exd_text_preview"_q, tr::lng_exd_text_preview());
 		AddToggle(builder, u"comma_after_mention"_q, tr::lng_exd_comma_mention());
 		AddToggle(
@@ -1078,7 +832,6 @@ void FillChatsPage(SectionBuilder &builder) {
 			{ u"quote"_q, u"reply"_q },
 			tr::lng_exd_quote_reply_about(),
 			true);
-		AddToggle(builder, u"hide_copy_toast"_q, tr::lng_exd_hide_copy_toast());
 		AddToggle(builder, u"chars_counter"_q, tr::lng_exd_chars_counter());
 		AddToggle(
 			builder,
@@ -1087,17 +840,14 @@ void FillChatsPage(SectionBuilder &builder) {
 			{ u"color"_q, u"name"_q },
 			tr::lng_exd_name_accent_about(),
 			true);
-		AddToggle(builder, u"hide_send_as"_q, tr::lng_exd_hide_send_as());
-		AddToggle(builder, u"hide_gift_button"_q, tr::lng_molten_hide_gift_button());
 	}, tr::lng_exd_hide_send_as_about());
 
-	// --- Messages & Input (Gap #55) ---
+	// --- Messages & Input ---
 	AddCardSection(builder, tr::lng_exd_messages(), [&] {
 		AddToggle(builder, u"remove_message_tail"_q, tr::lng_exd_remove_tail());
 		AddToggle(builder, u"edited_icon"_q, tr::lng_exd_edited_icon());
 		AddToggle(builder, u"online_indicator"_q, tr::lng_exd_online_indicator());
 		AddToggle(builder, u"forward_count"_q, tr::lng_exd_forward_count());
-		AddToggle(builder, u"hide_share_button"_q, tr::lng_exd_hide_share());
 		AddToggle(
 			builder,
 			u"exd_noise_collapse"_q,
@@ -1110,94 +860,6 @@ void FillChatsPage(SectionBuilder &builder) {
 			{ u"poll"_q },
 			tr::lng_exd_poll_results_about(),
 			true);
-		AddToggle(
-			builder,
-			u"unread_capsule"_q,
-			Localized(
-				u"Unread Capsule"_q,
-				u"\u041A\u0430\u043F\u0441\u0443\u043B\u0430 \u043D\u0435\u043F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u043D\u044B\u0445"_q),
-			{ u"unread"_q, u"capsule"_q, u"divider"_q });
-		AddToggle(
-			builder,
-			u"date_of_forwarded_msg"_q,
-			Localized(
-				u"Date of Forwarded Message"_q,
-				u"\u0414\u0430\u0442\u0430 \u043F\u0435\u0440\u0435\u0441\u043B\u0430\u043D\u043D\u043E\u0433\u043E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F"_q),
-			{ u"forward"_q, u"date"_q });
-		AddToggle(
-			builder,
-			u"fix_link_preview"_q,
-			Localized(
-				u"Fix Link Preview"_q,
-				u"\u0418\u0441\u043F\u0440\u0430\u0432\u043B\u044F\u0442\u044C \u043F\u0440\u0435\u0432\u044C\u044E \u0441\u0441\u044B\u043B\u043E\u043A"_q),
-			{ u"link"_q, u"preview"_q, u"fix"_q });
-		AddToggle(
-			builder,
-			u"disable_link_preview_default"_q,
-			Localized(
-				u"Disable Link Preview by Default"_q,
-				u"\u041E\u0442\u043A\u043B\u044E\u0447\u0430\u0442\u044C \u043F\u0440\u0435\u0432\u044C\u044E \u0441\u0441\u044B\u043B\u043E\u043A \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E"_q),
-			{ u"link"_q, u"preview"_q, u"disable"_q });
-		AddToggle(
-			builder,
-			u"open_link_confirmation"_q,
-			Localized(
-				u"Confirm Before Opening Links"_q,
-				u"\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0430\u0442\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u0438\u0435 \u0441\u0441\u044B\u043B\u043E\u043A"_q),
-			{ u"link"_q, u"confirm"_q, u"open"_q });
-		AddToggle(
-			builder,
-			u"ask_before_calling"_q,
-			Localized(
-				u"Ask Before Calling"_q,
-				u"\u0421\u043F\u0440\u0430\u0448\u0438\u0432\u0430\u0442\u044C \u043F\u0435\u0440\u0435\u0434 \u0437\u0432\u043E\u043D\u043A\u043E\u043C"_q),
-			{ u"call"_q, u"confirm"_q, u"ask"_q });
-		AddToggle(
-			builder,
-			u"repeat_confirm"_q,
-			Localized(
-				u"Confirm Before Repeating Message"_q,
-				u"\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0430\u0442\u044C \u043F\u043E\u0432\u0442\u043E\u0440 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F"_q),
-			{ u"repeat"_q, u"confirm"_q });
-		AddToggle(
-			builder,
-			u"disable_click_command_send"_q,
-			Localized(
-				u"Disable Tap Command to Send"_q,
-				u"\u041D\u0435 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u044F\u0442\u044C \u043A\u043E\u043C\u0430\u043D\u0434\u0443 \u043F\u043E \u043A\u043B\u0438\u043A\u0443"_q),
-			{ u"command"_q, u"bot"_q, u"click"_q, u"send"_q });
-		AddToggle(
-			builder,
-			u"disable_markdown"_q,
-			Localized(
-				u"Disable Markdown Formatting"_q,
-				u"\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u0430\u0437\u043C\u0435\u0442\u043A\u0443 Markdown"_q),
-			{ u"markdown"_q, u"format"_q });
-		AddToggle(
-			builder,
-			u"hide_keyboard_on_scroll"_q,
-			Localized(
-				u"Hide Keyboard on Scroll"_q,
-				u"\u0421\u043A\u0440\u044B\u0432\u0430\u0442\u044C \u043A\u043B\u0430\u0432\u0438\u0430\u0442\u0443\u0440\u0443 \u043F\u0440\u0438 \u043F\u0440\u043E\u043A\u0440\u0443\u0442\u043A\u0435"_q),
-			{ u"keyboard"_q, u"scroll"_q });
-		AddToggle(
-			builder,
-			u"search_hashtag_default"_q,
-			Localized(
-				u"Search Hashtag in All Chats by Default"_q,
-				u"\u041F\u043E\u0438\u0441\u043A \u0445\u044D\u0448\u0442\u0435\u0433\u043E\u0432 \u043F\u043E \u0432\u0441\u0435\u043C \u0447\u0430\u0442\u0430\u043C"_q),
-			{ u"hashtag"_q, u"search"_q });
-		AddSwitchGroup(
-			builder,
-			u"message_menu"_q,
-			tr::lng_exd_message_menu,
-			{
-				{ u"menu_copy_photo"_q, &tr::lng_exd_menu_copy_photo },
-				{ u"menu_save"_q, &tr::lng_exd_menu_save },
-				{ u"menu_repeat"_q, &tr::lng_exd_menu_repeat },
-				{ u"menu_history"_q, &tr::lng_exd_menu_history },
-				{ u"menu_details"_q, &tr::lng_exd_menu_details },
-			});
 	});
 
 	// --- Links, URL Cleaner & Safety (Gap #56) ---

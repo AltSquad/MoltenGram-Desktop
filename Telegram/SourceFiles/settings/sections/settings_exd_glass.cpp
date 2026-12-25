@@ -762,15 +762,6 @@ void FillGlassPage(SectionBuilder &builder) {
 				u"glass headers top bar info"_q);
 			AddGlassToggle(
 				builder,
-				u"glass_main_header"_q,
-				true,
-				u"Main Chat List Header"_q,
-				u"\u0413\u043B\u0430\u0432\u043D\u0430\u044F \u0448\u0430\u043F\u043A\u0430 \u0441\u043F\u0438\u0441\u043A\u0430 \u0447\u0430\u0442\u043E\u0432"_q,
-				st::menuIconChats,
-				kM3SkyBlue,
-				u"glass main header dialogs title"_q);
-			AddGlassToggle(
-				builder,
 				u"glass_dialogs"_q,
 				true,
 				u"Chat List & Sidebar"_q,
@@ -789,24 +780,6 @@ void FillGlassPage(SectionBuilder &builder) {
 				u"glass folders chips tabs"_q);
 			AddGlassToggle(
 				builder,
-				u"glass_sheets"_q,
-				true,
-				u"Bottom Sheets & Dialogs"_q,
-				u"\u041C\u043E\u0434\u0430\u043B\u044C\u043D\u044B\u0435 \u043B\u0438\u0441\u0442\u044B \u0438 \u043E\u043A\u043D\u0430"_q,
-				st::menuIconShowAll,
-				kM3Purple,
-				u"glass sheets dialogs modals layers"_q);
-			AddGlassToggle(
-				builder,
-				u"glass_header_buttons"_q,
-				true,
-				u"Header Action Buttons"_q,
-				u"\u041A\u043D\u043E\u043F\u043A\u0438 \u0432 \u0448\u0430\u043F\u043A\u0430\u0445"_q,
-				st::menuIconInfo,
-				kM3Slate,
-				u"glass header buttons actions"_q);
-			AddGlassToggle(
-				builder,
 				u"glass_messages"_q,
 				false,
 				u"Chat Message Bubbles"_q,
@@ -814,15 +787,6 @@ void FillGlassPage(SectionBuilder &builder) {
 				st::menuIconChatBubble,
 				kM3Amber,
 				u"glass messages bubbles chat"_q);
-			AddGlassToggle(
-				builder,
-				u"glass_message_menu"_q,
-				true,
-				u"Message Context Menu"_q,
-				u"\u041C\u0435\u043D\u044E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q,
-				st::menuIconSelect,
-				kM3Orange,
-				u"glass message menu context"_q);
 			AddGlassToggle(
 				builder,
 				u"glass_player"_q,
@@ -887,26 +851,6 @@ void FillGlassPage(SectionBuilder &builder) {
 				kM3Cyan,
 				u"glass messages bubble stroke border"_q,
 				false);
-			AddGlassSlider(
-				builder,
-				u"glass_messages_refraction"_q,
-				35,
-				0,
-				100,
-				u"Bubble Refraction"_q,
-				u"\u041F\u0440\u0435\u043B\u043E\u043C\u043B\u0435\u043D\u0438\u0435 \u043F\u0443\u0437\u044B\u0440\u0435\u0439"_q,
-				u"glass messages bubble refraction"_q,
-				[](int v) { return QString::number(v) + u"%"_q; });
-			AddGlassSlider(
-				builder,
-				u"glass_messages_stroke_width"_q,
-				10,
-				0,
-				30,
-				u"Bubble Stroke Width"_q,
-				u"\u0422\u043E\u043B\u0449\u0438\u043D\u0430 \u043E\u0431\u0432\u043E\u0434\u043A\u0438 \u043F\u0443\u0437\u044B\u0440\u0435\u0439"_q,
-				u"glass messages bubble stroke width border"_q,
-				[](int v) { return QString::number(v / 10.0, 'f', 1) + u" px"_q; });
 
 			RegisterGlassSearch(
 				u"exd/custom_message_bubble_bg"_q,

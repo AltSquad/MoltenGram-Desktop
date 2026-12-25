@@ -526,7 +526,7 @@ void HomeScreen::paintEvent(QPaintEvent *e) {
 			tr::lng_exd_catalog_nav(tr::now),
 			tr::lng_exd_home_rec_catalog_about(tr::now),
 			[=] {
-				Plugins::ShowPluginsWindow(controller);
+				Plugins::ShowPluginStoreWindow(controller);
 			},
 		});
 		recommendations.push_back({

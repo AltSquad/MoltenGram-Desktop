@@ -47,7 +47,6 @@ inline const auto kKeyGhostOnline = u"ghost_online"_q;
 inline const auto kKeyGhostTyping = u"ghost_typing"_q;
 inline const auto kKeyGhostOffline = u"ghost_offline"_q;
 inline const auto kKeyGhostReadAfter = u"ayu_ghost_read_after"_q;
-inline const auto kKeyAskBeforeStory = u"ask_before_opening_story"_q;
 inline const auto kKeyGhostExcludedPeers = u"ghost_excluded_peers"_q;
 
 inline const auto kKeyKeepDeleted = u"ayu_keep_deleted"_q;
@@ -56,94 +55,17 @@ inline const auto kKeySaveBots = u"ayu_save_bots"_q;
 inline const auto kKeyBypassProtection = u"ayu_bypass_protection"_q;
 inline const auto kKeySaveTtl = u"exd_save_ttl"_q;
 
-inline const auto kKeySaveDeletedPrivate = u"ayu_save_deleted_private"_q;
-inline const auto kKeySaveDeletedGroups = u"ayu_save_deleted_groups"_q;
-inline const auto kKeySaveDeletedChannels = u"ayu_save_deleted_channels"_q;
-
-inline const auto kKeySaveEditsPrivate = u"ayu_save_edits_private"_q;
-inline const auto kKeySaveEditsGroups = u"ayu_save_edits_groups"_q;
-inline const auto kKeySaveEditsChannels = u"ayu_save_edits_channels"_q;
-
-inline const auto kKeyExceptionsMode = u"ayu_exceptions_mode"_q;
-inline const auto kKeySaveInArchived = u"save_in_archived"_q;
-
-inline const auto kKeySaveMedia = u"message_saving_save_media"_q;
-inline const auto kKeySaveMediaPrivate = u"message_saving_media_private"_q;
-inline const auto kKeySaveMediaGroups = u"message_saving_media_groups"_q;
-inline const auto kKeySaveMediaChannels = u"message_saving_media_channels"_q;
-inline const auto kKeySaveMediaBots = u"message_saving_media_bots"_q;
-inline const auto kKeySaveMediaStories = u"message_saving_media_stories"_q;
-
 inline const auto kKeyDeletedMark = u"deleted_mark"_q;
 inline const auto kKeyTranslucentDeleted = u"translucent_deleted"_q;
-inline const auto kKeyDeletedMarkColor = u"deleted_mark_color"_q;
 
-inline const auto kKeySaveLocalLastSeen = u"save_local_last_seen"_q;
-inline const auto kKeySaveReadDate = u"save_read_date"_q;
 inline const auto kKeyHidePhone = u"hide_phone"_q;
 inline const auto kKeyHidePhoneMode = u"hide_phone_mode"_q;
 inline const auto kKeyCaptureProtection = u"capture_protection"_q;
-inline const auto kKeyPasteGuard = u"exd_paste_guard"_q;
-inline const auto kKeyKeywordRadar = u"exd_keyword_radar"_q;
-
-inline const auto kKeyBotPrivacyEnabled = u"bot_privacy_enabled"_q;
-inline const auto kKeyBotPrivacyAlwaysAsk = u"bot_privacy_always_ask"_q;
-inline const auto kKeyBotPrivacyUserId = u"bot_privacy_user_id"_q;
-
-[[nodiscard]] QColor ResolveDeletedMarkColor(const QString &hex) {
-	if (!hex.trimmed().isEmpty()) {
-		const auto parsed = QColor(hex.trimmed());
-		if (parsed.isValid()) {
-			return parsed;
-		}
-	}
-	return st::msgInDateFg->c;
-}
-
-[[nodiscard]] QString DeletedMarkColorLabel(const QString &hex) {
-	const auto trimmed = hex.trimmed();
-	if (trimmed.isEmpty()) {
-		return LocalizedNow(u"Theme default"_q, u"По умолчанию"_q);
-	}
-	const auto parsed = QColor(trimmed);
-	return parsed.isValid()
-		? parsed.name(QColor::HexRgb).toUpper()
-		: LocalizedNow(u"Theme default"_q, u"По умолчанию"_q);
-}
-
-[[nodiscard]] QString ExceptionModeLabel(int mode) {
-	return (mode == 1)
-		? LocalizedNow(u"Whitelist"_q, u"Белый список"_q)
-		: LocalizedNow(u"Blacklist"_q, u"Чёрный список"_q);
-}
 
 [[nodiscard]] QStringList ExcludedPeerList() {
 	return Exd::String(kKeyGhostExcludedPeers).split(
 		',',
 		Qt::SkipEmptyParts);
-}
-
-[[nodiscard]] QString BotPrivacyAccountLabel(const QString &rawUserId) {
-	const auto trimmed = rawUserId.trimmed();
-	if (trimmed.isEmpty() || trimmed == u"0"_q) {
-		return LocalizedNow(
-			u"Current account"_q,
-			u"Текущий аккаунт"_q);
-	}
-	for (const auto &[index, account] : Core::App().domain().accounts()) {
-		if (!account || !account->sessionExists()) {
-			continue;
-		}
-		const auto user = account->session().user();
-		const auto idText = QString::number(user->id.value);
-		if (idText == trimmed) {
-			const auto name = user->name().trimmed();
-			return name.isEmpty()
-				? (u"ID "_q + idText)
-				: (name + u" ("_q + idText + u")"_q);
-		}
-	}
-	return u"ID "_q + trimmed;
 }
 
 [[nodiscard]] QString HistoryDbDirectory(
@@ -227,176 +149,6 @@ void ShowExcludedChatsBox(not_null<Window::SessionController*> controller) {
 				},
 				st::attentionBoxButton);
 		}
-		box->addButton(tr::lng_cancel(), [=] {
-			box->closeBox();
-		});
-	}));
-}
-
-void ShowExceptionModeBox(not_null<Window::SessionController*> controller) {
-	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(Localized(
-			u"Exception Mode"_q,
-			u"Режим исключений"_q));
-		const auto group = std::make_shared<Ui::RadiobuttonGroup>(
-			Exd::Int(kKeyExceptionsMode) == 1 ? 1 : 0);
-		box->addRow(object_ptr<Ui::Radiobutton>(
-			box,
-			group,
-			0,
-			LocalizedNow(
-				u"Blacklist (save all except selected)"_q,
-				u"Чёрный список (сохранять все, кроме выбранных)"_q),
-			st::defaultBoxCheckbox));
-		box->addRow(object_ptr<Ui::Radiobutton>(
-			box,
-			group,
-			1,
-			LocalizedNow(
-				u"Whitelist (save only selected)"_q,
-				u"Белый список (сохранять только выбранные)"_q),
-			st::defaultBoxCheckbox));
-		box->addButton(tr::lng_settings_save(), [=] {
-			Config().setInt(kKeyExceptionsMode, group->current());
-			box->closeBox();
-		});
-		box->addButton(tr::lng_cancel(), [=] {
-			box->closeBox();
-		});
-	}));
-}
-
-void ShowDeletedMarkColorBox(
-		not_null<Window::SessionController*> controller) {
-	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(Localized(
-			u"Deleted Mark Color"_q,
-			u"Цвет метки удаления"_q));
-		const auto field = box->addRow(object_ptr<Ui::InputField>(
-			box,
-			st::defaultInputField,
-			Localized(
-				u"Hex color (e.g. #E53935)"_q,
-				u"HEX-цвет (например #E53935)"_q),
-			Exd::String(kKeyDeletedMarkColor)));
-
-		struct Swatch {
-			const char *nameEn;
-			const char *nameRu;
-			const char *hex;
-		};
-		static constexpr Swatch kSwatches[] = {
-			{ "Crimson", "Малиновый", "#E53935" },
-			{ "Coral", "Коралловый", "#F4511E" },
-			{ "Amber", "Янтарный", "#FB8C00" },
-			{ "Purple", "Фиолетовый", "#8E24AA" },
-			{ "Indigo", "Индиго", "#3949AB" },
-			{ "Teal", "Бирюзовый", "#00897B" },
-			{ "Slate", "Серый", "#607D8B" },
-		};
-
-		const auto container = box->verticalLayout();
-		for (const auto &swatch : kSwatches) {
-			const auto hex = QString::fromLatin1(swatch.hex);
-			const auto color = QColor(hex);
-			const auto row = container->add(object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(
-					LocalizedNow(
-						QString::fromUtf8(swatch.nameEn),
-						QString::fromUtf8(swatch.nameRu))
-					+ u"  "_q
-					+ hex),
-				st::settingsButtonNoIcon));
-			const auto swatchSize = style::ConvertScale(18);
-			row->paintRequest() | rpl::on_next([=] {
-				auto p = QPainter(row);
-				p.setRenderHint(QPainter::Antialiasing);
-				p.setPen(Qt::NoPen);
-				p.setBrush(color);
-				const auto r = QRect(
-					row->width() - style::ConvertScale(20) - swatchSize,
-					(row->height() - swatchSize) / 2,
-					swatchSize,
-					swatchSize);
-				p.drawEllipse(r);
-			}, row->lifetime());
-			row->setClickedCallback([=] {
-				field->setText(hex);
-			});
-		}
-
-		box->addLeftButton(
-			Localized(u"Reset"_q, u"Сбросить"_q),
-			[=] {
-				Config().setString(kKeyDeletedMarkColor, QString());
-				box->closeBox();
-			});
-		box->addButton(tr::lng_settings_save(), [=] {
-			const auto raw = field->getLastText().trimmed();
-			if (raw.isEmpty()) {
-				Config().setString(kKeyDeletedMarkColor, QString());
-				box->closeBox();
-				return;
-			}
-			const auto normalized = raw.startsWith('#') ? raw : (u"#"_q + raw);
-			const auto parsed = QColor(normalized);
-			if (!parsed.isValid()) {
-				field->showError();
-				return;
-			}
-			Config().setString(
-				kKeyDeletedMarkColor,
-				parsed.name(QColor::HexRgb).toUpper());
-			box->closeBox();
-		});
-		box->addButton(tr::lng_cancel(), [=] {
-			box->closeBox();
-		});
-	}));
-}
-
-void ShowBotPrivacyAccountBox(
-		not_null<Window::SessionController*> controller) {
-	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(Localized(
-			u"Bot Privacy Account"_q,
-			u"Аккаунт для открытия ботов"_q));
-		const auto currentRaw = Exd::String(kKeyBotPrivacyUserId).trimmed();
-		auto ids = std::vector<QString>();
-		ids.push_back(QString());
-		auto selectedIndex = 0;
-
-		for (const auto &[index, account] : Core::App().domain().accounts()) {
-			if (!account || !account->sessionExists()) {
-				continue;
-			}
-			const auto user = account->session().user();
-			const auto idText = QString::number(user->id.value);
-			if (idText == currentRaw) {
-				selectedIndex = int(ids.size());
-			}
-			ids.push_back(idText);
-		}
-
-		const auto group = std::make_shared<Ui::RadiobuttonGroup>(selectedIndex);
-		for (auto i = 0; i < int(ids.size()); ++i) {
-			box->addRow(object_ptr<Ui::Radiobutton>(
-				box,
-				group,
-				i,
-				BotPrivacyAccountLabel(ids[i]),
-				st::defaultBoxCheckbox));
-		}
-
-		box->addButton(tr::lng_settings_save(), [=] {
-			const auto idx = group->current();
-			const auto value = (idx >= 0 && idx < int(ids.size()))
-				? ids[idx]
-				: QString();
-			Config().setString(kKeyBotPrivacyUserId, value);
-			box->closeBox();
-		});
 		box->addButton(tr::lng_cancel(), [=] {
 			box->closeBox();
 		});
@@ -536,26 +288,12 @@ void DisableAllHistorySaving() {
 	cfg.setBool(kKeyEditHistory, false);
 	cfg.setBool(kKeySaveBots, false);
 	cfg.setBool(kKeySaveTtl, false);
-	cfg.setBool(kKeySaveDeletedPrivate, false);
-	cfg.setBool(kKeySaveDeletedGroups, false);
-	cfg.setBool(kKeySaveDeletedChannels, false);
-	cfg.setBool(kKeySaveEditsPrivate, false);
-	cfg.setBool(kKeySaveEditsGroups, false);
-	cfg.setBool(kKeySaveEditsChannels, false);
-	cfg.setBool(kKeySaveInArchived, false);
-	cfg.setBool(kKeySaveMedia, false);
-	cfg.setBool(kKeySaveMediaPrivate, false);
-	cfg.setBool(kKeySaveMediaGroups, false);
-	cfg.setBool(kKeySaveMediaChannels, false);
-	cfg.setBool(kKeySaveMediaBots, false);
-	cfg.setBool(kKeySaveMediaStories, false);
 }
 
 void PaintDeletedPreview(QPainter &p, QRect frame) {
 	const auto mark = Exd::Int(kKeyDeletedMark);
 	const auto translucent = Exd::Bool(kKeyTranslucentDeleted);
-	const auto markColor = ResolveDeletedMarkColor(
-		Exd::String(kKeyDeletedMarkColor));
+	const auto markColor = st::msgInDateFg->c;
 
 	const auto skip = st::exdPreviewSkip;
 	const auto &font = st::msgDateFont;
@@ -754,16 +492,6 @@ void FillPrivacyPage(Builder::SectionBuilder &builder) {
 				Localized(
 					u"Send read receipt when you reply or react in a chat."_q,
 					u"Отправлять статус прочтения при ответе или реакции в чате."_q));
-			AddToggle(
-				builder,
-				kKeyAskBeforeStory,
-				Localized(
-					u"Ask before opening story"_q,
-					u"Спрашивать перед открытием истории"_q),
-				{ u"story"_q, u"confirm"_q, u"ask"_q, u"история"_q, u"подтверждение"_q },
-				Localized(
-					u"Show a confirmation prompt before viewing stories to avoid accidental views."_q,
-					u"Показывать подтверждение перед просмотром историй, чтобы избежать случайного открытия."_q));
 			const auto excludedLabel = Config().stringChanges(
 				kKeyGhostExcludedPeers
 			) | rpl::map([](const QString &value) {
@@ -821,13 +549,6 @@ void FillPrivacyPage(Builder::SectionBuilder &builder) {
 				{ u"bot"_q, u"history"_q, u"боты"_q });
 			AddToggle(
 				builder,
-				kKeySaveInArchived,
-				Localized(
-					u"Save in archived chats"_q,
-					u"Сохранять в архивных чатах"_q),
-				{ u"archive"_q, u"history"_q, u"архив"_q });
-			AddToggle(
-				builder,
 				kKeyBypassProtection,
 				tr::lng_exd_ayu_bypass_protection(),
 				{ u"protected"_q, u"copy"_q, u"forward"_q, u"защита"_q });
@@ -837,117 +558,8 @@ void FillPrivacyPage(Builder::SectionBuilder &builder) {
 				tr::lng_exd_save_ttl(),
 				{ u"ttl"_q, u"view once"_q, u"self-destruct"_q, u"таймер"_q },
 				tr::lng_exd_save_ttl_about());
-			builder.addButton({
-				.id = u"exd/ayu_exceptions_mode"_q,
-				.title = Localized(
-					u"Exception mode"_q,
-					u"Режим исключений"_q),
-				.st = &st::settingsButtonNoIcon,
-				.label = Config().intChanges(kKeyExceptionsMode)
-					| rpl::map([](int mode) { return ExceptionModeLabel(mode); }),
-				.onClick = [=] {
-					if (controller) {
-						ShowExceptionModeBox(controller);
-					}
-				},
-				.keywords = { u"whitelist"_q, u"blacklist"_q, u"exceptions"_q, u"список"_q },
-			});
 		},
 		tr::lng_exd_ayu_about());
-
-	// --- Per-Chat-Type History Rules (Gap #71) ---
-	AddCardSection(
-		builder,
-		Localized(
-			u"Deleted Messages by Chat Type"_q,
-			u"Удалённые по типам чатов"_q),
-		[&] {
-			AddToggle(
-				builder,
-				kKeySaveDeletedPrivate,
-				Localized(u"Private chats"_q, u"Личные чаты"_q),
-				{ u"deleted"_q, u"private"_q, u"личные"_q });
-			AddToggle(
-				builder,
-				kKeySaveDeletedGroups,
-				Localized(u"Groups"_q, u"Группы"_q),
-				{ u"deleted"_q, u"groups"_q, u"группы"_q });
-			AddToggle(
-				builder,
-				kKeySaveDeletedChannels,
-				Localized(u"Channels"_q, u"Каналы"_q),
-				{ u"deleted"_q, u"channels"_q, u"каналы"_q });
-		});
-
-	AddCardSection(
-		builder,
-		Localized(
-			u"Edit History by Chat Type"_q,
-			u"История правок по типам чатов"_q),
-		[&] {
-			AddToggle(
-				builder,
-				kKeySaveEditsPrivate,
-				Localized(u"Private chats"_q, u"Личные чаты"_q),
-				{ u"edit"_q, u"private"_q, u"личные"_q });
-			AddToggle(
-				builder,
-				kKeySaveEditsGroups,
-				Localized(u"Groups"_q, u"Группы"_q),
-				{ u"edit"_q, u"groups"_q, u"группы"_q });
-			AddToggle(
-				builder,
-				kKeySaveEditsChannels,
-				Localized(u"Channels"_q, u"Каналы"_q),
-				{ u"edit"_q, u"channels"_q, u"каналы"_q });
-		});
-
-	// --- Save Media Matrix (Gap #72) ---
-	AddCardSection(
-		builder,
-		Localized(
-			u"Save Media Matrix"_q,
-			u"Сохранение медиа"_q),
-		[&] {
-			AddToggle(
-				builder,
-				kKeySaveMedia,
-				Localized(
-					u"Save deleted media locally"_q,
-					u"Сохранять удалённые медиа локально"_q),
-				{ u"media"_q, u"save"_q, u"медиа"_q },
-				Localized(
-					u"Keep attachments from deleted and expiring messages on disk."_q,
-					u"Сохранять вложения из удалённых и исчезающих сообщений на диске."_q),
-				false,
-				&st::menuIconPhoto,
-				kM3Cyan);
-			AddToggle(
-				builder,
-				kKeySaveMediaPrivate,
-				Localized(u"Private chats"_q, u"Личные чаты"_q),
-				{ u"media"_q, u"private"_q });
-			AddToggle(
-				builder,
-				kKeySaveMediaGroups,
-				Localized(u"Groups"_q, u"Группы"_q),
-				{ u"media"_q, u"groups"_q });
-			AddToggle(
-				builder,
-				kKeySaveMediaChannels,
-				Localized(u"Channels"_q, u"Каналы"_q),
-				{ u"media"_q, u"channels"_q });
-			AddToggle(
-				builder,
-				kKeySaveMediaBots,
-				Localized(u"Bots"_q, u"Боты"_q),
-				{ u"media"_q, u"bots"_q });
-			AddToggle(
-				builder,
-				kKeySaveMediaStories,
-				Localized(u"Stories & TTL"_q, u"Истории и таймер"_q),
-				{ u"media"_q, u"stories"_q, u"ttl"_q });
-		});
 
 	// --- Deleted Mark Appearance (Gap #73) ---
 	AddCardSection(
@@ -965,7 +577,6 @@ void FillPrivacyPage(Builder::SectionBuilder &builder) {
 				{
 					kKeyDeletedMark,
 					kKeyTranslucentDeleted,
-					kKeyDeletedMarkColor,
 				});
 			AddChoice(
 				builder,
@@ -981,8 +592,7 @@ void FillPrivacyPage(Builder::SectionBuilder &builder) {
 				{ u"deleted"_q, u"mark"_q, u"метка"_q },
 				[](QPainter &p, QRect rect, int mark) {
 					const auto &font = st::msgDateFont;
-					const auto color = ResolveDeletedMarkColor(
-						Exd::String(kKeyDeletedMarkColor));
+					const auto color = st::msgInDateFg->c;
 					if (mark == 1) {
 						const auto label = tr::lng_exd_message_deleted(tr::now);
 						p.setFont(font);
@@ -1011,23 +621,6 @@ void FillPrivacyPage(Builder::SectionBuilder &builder) {
 				kKeyTranslucentDeleted,
 				tr::lng_exd_translucent_deleted(),
 				{ u"translucent"_q, u"opacity"_q, u"прозрачность"_q });
-			builder.addButton({
-				.id = u"exd/deleted_mark_color"_q,
-				.title = Localized(
-					u"Deleted mark color"_q,
-					u"Цвет метки удаления"_q),
-				.st = &st::settingsButtonNoIcon,
-				.label = Config().stringChanges(kKeyDeletedMarkColor)
-					| rpl::map([](const QString &hex) {
-						return DeletedMarkColorLabel(hex);
-					}),
-				.onClick = [=] {
-					if (controller) {
-						ShowDeletedMarkColorBox(controller);
-					}
-				},
-				.keywords = { u"color"_q, u"deleted"_q, u"mark"_q, u"hex"_q, u"цвет"_q },
-			});
 		});
 
 	// --- Activity & Protection (Gap #74) ---
@@ -1037,26 +630,6 @@ void FillPrivacyPage(Builder::SectionBuilder &builder) {
 			u"Activity & Protection"_q,
 			u"Активность и защита"_q),
 		[&] {
-			AddToggle(
-				builder,
-				kKeySaveLocalLastSeen,
-				Localized(
-					u"Save local last seen"_q,
-					u"Сохранять локальное время визита"_q),
-				{ u"last seen"_q, u"activity"_q, u"онлайн"_q, u"визит"_q },
-				Localized(
-					u"Cache users' last seen timestamps locally when hidden later."_q,
-					u"Сохранять время последнего визита локально."_q));
-			AddToggle(
-				builder,
-				kKeySaveReadDate,
-				Localized(
-					u"Save message read dates"_q,
-					u"Сохранять даты прочтения сообщений"_q),
-				{ u"read date"_q, u"seen"_q, u"прочтение"_q },
-				Localized(
-					u"Keep known read timestamps for outgoing messages locally."_q,
-					u"Сохранять время прочтения исходящих сообщений локально."_q));
 			AddStreamerRow(builder);
 			AddToggle(
 				builder,
@@ -1076,74 +649,8 @@ void FillPrivacyPage(Builder::SectionBuilder &builder) {
 				kKeyCaptureProtection,
 				tr::lng_exd_capture_protection(),
 				{ u"screenshot"_q, u"capture"_q, u"скриншот"_q });
-			AddToggle(
-				builder,
-				kKeyPasteGuard,
-				Localized(
-					u"Paste guard"_q,
-					u"Защита вставки"_q),
-				{ u"paste"_q, u"clipboard"_q, u"guard"_q, u"буфер"_q },
-				Localized(
-					u"Warn before pasting sensitive content such as tokens or keys."_q,
-					u"Предупреждать перед вставкой конфиденциальных данных."_q));
-			AddToggle(
-				builder,
-				kKeyKeywordRadar,
-				Localized(
-					u"Keyword radar"_q,
-					u"Радар ключевых слов"_q),
-				{ u"radar"_q, u"keyword"_q, u"alert"_q, u"радар"_q },
-				Localized(
-					u"Highlight or alert on configured watched keywords in chats."_q,
-					u"Отслеживать указанные ключевые слова в чатах."_q));
 		},
 		tr::lng_exd_capture_protection_about());
-
-	// --- Bot Privacy Router (Gap #75) ---
-	AddCardSection(
-		builder,
-		Localized(
-			u"Bot Privacy Router"_q,
-			u"Маршрутизация ботов"_q),
-		[&] {
-			AddToggle(
-				builder,
-				kKeyBotPrivacyEnabled,
-				Localized(
-					u"Enable bot privacy routing"_q,
-					u"Включить маршрутизацию ботов"_q),
-				{ u"bot"_q, u"privacy"_q, u"router"_q, u"боты"_q },
-				Localized(
-					u"Route bot links and mini apps through a dedicated account."_q,
-					u"Открывать ссылки на ботов и мини-приложения через отдельный аккаунт."_q),
-				false,
-				&st::menuIconBot,
-				kM3RoyalBlue);
-			AddToggle(
-				builder,
-				kKeyBotPrivacyAlwaysAsk,
-				Localized(
-					u"Always ask which account to use"_q,
-					u"Всегда спрашивать выбор аккаунта"_q),
-				{ u"bot"_q, u"ask"_q, u"account"_q, u"аккаунт"_q });
-			builder.addButton({
-				.id = u"exd/bot_privacy_user_id"_q,
-				.title = Localized(
-					u"Target account"_q,
-					u"Целевой аккаунт"_q),
-				.st = &st::settingsButtonNoIcon,
-				.label = Config().stringChanges(kKeyBotPrivacyUserId)
-					| rpl::map([](const QString &userId) {
-						return BotPrivacyAccountLabel(userId);
-					}),
-				.onClick = [=] {
-					if (controller) {
-						ShowBotPrivacyAccountBox(controller);
-					}
-				},
-				.keywords = { u"bot"_q, u"account"_q, u"user id"_q, u"аккаунт"_q },
-			});
-		});
 
 	// --- Anonymity (Gap #76) ---
 	AddCardSection(
@@ -1254,58 +761,37 @@ void FillPrivacyPage(Builder::SectionBuilder &builder) {
 	RegisterPrivacySearch(
 		u"exd/ghost_read"_q,
 		u"Ghost Mode"_q,
-		u"Режим невидимки"_q,
+		u"\u0420\u0435\u0436\u0438\u043C \u043D\u0435\u0432\u0438\u0434\u0438\u043C\u043A\u0438"_q,
 		u"Hide read receipts, stories, online and typing status"_q,
-		u"Скрыть прочтение, просмотр историй, онлайн и набор текста"_q,
-		u"ghost read stories online typing offline невидимка"_q);
-	RegisterPrivacySearch(
-		u"exd/ask_before_opening_story"_q,
-		u"Ask before opening story"_q,
-		u"Спрашивать перед открытием истории"_q,
-		u"Confirm prompt before opening stories"_q,
-		u"Подтверждение перед открытием историй"_q,
-		u"story confirm ask история"_q);
+		u"\u0421\u043A\u0440\u044B\u0442\u044C \u043F\u0440\u043E\u0447\u0442\u0435\u043D\u0438\u0435, \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440 \u0438\u0441\u0442\u043E\u0440\u0438\u0439, \u043E\u043D\u043B\u0430\u0439\u043D \u0438 \u043D\u0430\u0431\u043E\u0440 \u0442\u0435\u043A\u0441\u0442\u0430"_q,
+		u"ghost read stories online typing offline"_q);
 	RegisterPrivacySearch(
 		u"exd/ayu_keep_deleted"_q,
 		u"Deleted & Edits History"_q,
-		u"История удалённых и правок"_q,
-		u"Per-chat-type rules, exceptions, archive and TTL saving"_q,
-		u"Правила по типам чатов, исключения, архив и TTL"_q,
-		u"deleted edits private groups channels archived ttl whitelist blacklist"_q);
+		u"\u0418\u0441\u0442\u043E\u0440\u0438\u044F \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u0438 \u043F\u0440\u0430\u0432\u043E\u043A"_q,
+		u"Keep deleted messages, edits, bots, bypass protection, and TTL"_q,
+		u"\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u0435 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445, \u043F\u0440\u0430\u0432\u043E\u043A, \u0431\u043E\u0442\u043E\u0432, \u043E\u0431\u0445\u043E\u0434 \u0437\u0430\u0449\u0438\u0442\u044B \u0438 TTL"_q,
+		u"deleted edits bots protection ttl"_q);
 	RegisterPrivacySearch(
-		u"exd/message_saving_save_media"_q,
-		u"Save Media Matrix"_q,
-		u"Сохранение медиа"_q,
-		u"Keep media from private, groups, channels, bots, stories"_q,
-		u"Сохранять медиа из личных, групп, каналов, ботов и историй"_q,
-		u"media save matrix private groups channels bots stories ttl"_q);
+		u"exd/deleted_mark"_q,
+		u"Deleted Message Mark"_q,
+		u"\u041C\u0435\u0442\u043A\u0430 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439"_q,
+		u"Customize deleted message indicator and opacity"_q,
+		u"\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C \u043C\u0435\u0442\u043A\u0443 \u0438 \u043F\u0440\u043E\u0437\u0440\u0430\u0447\u043D\u043E\u0441\u0442\u044C \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0433\u043E \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F"_q,
+		u"deleted mark translucent opacity"_q);
 	RegisterPrivacySearch(
-		u"exd/deleted_mark_color"_q,
-		u"Deleted Mark Color"_q,
-		u"Цвет метки удаления"_q,
-		u"Customize deleted message mark style and color"_q,
-		u"Настроить стиль и цвет метки удалённого сообщения"_q,
-		u"deleted mark color hex swatch translucent"_q);
-	RegisterPrivacySearch(
-		u"exd/save_local_last_seen"_q,
-		u"Save local last seen & read dates"_q,
-		u"Сохранять локальное время визита и прочтения"_q,
-		u"Activity caching, streamer mode, paste guard, keyword radar"_q,
-		u"Кэширование активности, режим стримера, защита вставки, радар"_q,
-		u"last seen read date streamer capture paste guard radar"_q);
-	RegisterPrivacySearch(
-		u"exd/bot_privacy_enabled"_q,
-		u"Bot Privacy Router"_q,
-		u"Маршрутизация ботов"_q,
-		u"Route bot links through another account"_q,
-		u"Открывать ботов через другой аккаунт"_q,
-		u"bot privacy router account user id"_q);
+		u"exd/hide_phone"_q,
+		u"Streamer Mode & Protection"_q,
+		u"\u0420\u0435\u0436\u0438\u043C \u0441\u0442\u0440\u0438\u043C\u0435\u0440\u0430 \u0438 \u0437\u0430\u0449\u0438\u0442\u0430"_q,
+		u"Hide phone number, streamer mode, screenshot protection"_q,
+		u"\u0421\u043A\u0440\u044B\u0442\u044C \u043D\u043E\u043C\u0435\u0440, \u0440\u0435\u0436\u0438\u043C \u0441\u0442\u0440\u0438\u043C\u0435\u0440\u0430, \u0437\u0430\u0449\u0438\u0442\u0430 \u0441\u043D\u0438\u043C\u043A\u043E\u0432"_q,
+		u"hide phone streamer capture screenshot protection"_q);
 	RegisterPrivacySearch(
 		u"exd/history_db_export"_q,
 		u"Local History Database"_q,
-		u"База локальной истории"_q,
+		u"\u0411\u0430\u0437\u0430 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0439 \u0438\u0441\u0442\u043E\u0440\u0438\u0438"_q,
 		u"Export, import, clear deleted, or disable all history saving"_q,
-		u"Экспорт, импорт, очистка и отключение сохранения истории"_q,
+		u"\u042D\u043A\u0441\u043F\u043E\u0440\u0442, \u0438\u043C\u043F\u043E\u0440\u0442, \u043E\u0447\u0438\u0441\u0442\u043A\u0430 \u0438 \u043E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F \u0438\u0441\u0442\u043E\u0440\u0438\u0438"_q,
 		u"export import database clear disable history"_q);
 }
 

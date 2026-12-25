@@ -1324,12 +1324,14 @@ QColor LiquidGlassPanelBaseColor(
 	}
 	const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
 	const auto opNorm = std::clamp(style.opacity / 100., 0.0, 1.0);
-	const auto fillAlpha = dark
-		? std::clamp(0.56 + opNorm * 0.22, 0.56, 0.78)
-		: std::clamp(0.66 + opNorm * 0.20, 0.66, 0.86);
-	auto out = Mix(base, st::windowBg->c, fillAlpha);
+	const auto airiness = 1.0 - opNorm;
+	auto out = dark
+		? Mix(base, QColor(255, 255, 255), 0.025 + 0.035 * airiness)
+		: ((RelativeLuminance(base) < 0.90)
+			? Mix(base, QColor(255, 255, 255), 0.22 + 0.24 * airiness)
+			: Mix(base, st::windowBgActive->c, 0.018 + 0.018 * airiness));
 	if (style.tintAmount > 0 && style.tint.isValid()) {
-		const auto tintAlpha = (style.tintAmount / 100.) * 0.32;
+		const auto tintAlpha = (style.tintAmount / 100.) * 0.18;
 		out = Mix(out, style.tint, tintAlpha);
 	}
 	out.setAlpha(255);
@@ -1548,20 +1550,22 @@ void PaintLiquidGlass(
 	auto path = QPainterPath();
 	path.addRoundedRect(rect, clampedRadius, clampedRadius);
 
+	const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
 	if (isFloating && style.shadow > 0) {
 		const auto shadowK = style.shadow / 100.;
-		const auto yOff1 = style::ConvertScaleExact(1.5);
-		const auto yOff2 = style::ConvertScaleExact(2.5);
+		const auto yOff1 = style::ConvertScaleExact(1.0);
+		const auto yOff2 = style::ConvertScaleExact(2.0);
 		const auto shadowBase = st::shadowFg->c;
+		const auto baseAlpha = dark ? 0.032 : 0.024;
 		for (auto i = 3; i >= 1; --i) {
-			const auto spread = i * style::ConvertScaleExact(2.2);
+			const auto spread = i * style::ConvertScaleExact(1.6);
 			auto shadowPath = QPainterPath();
 			shadowPath.addRoundedRect(
 				rect.adjusted(-spread, -spread + yOff1, spread, spread + yOff2),
 				clampedRadius + spread,
 				clampedRadius + spread);
 			auto sc = shadowBase;
-			sc.setAlphaF(0.055 * shadowK * (4 - i) / 3.);
+			sc.setAlphaF(baseAlpha * shadowK * (4 - i) / 3.);
 			p.fillPath(shadowPath, sc);
 		}
 	}
@@ -1593,63 +1597,63 @@ void PaintLiquidGlass(
 		}
 	}
 
-	const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
 	const auto opNorm = std::clamp(style.opacity / 100., 0.0, 1.0);
 	const auto thicknessK = 0.65 + (style.thickness / 100.) * 0.70;
 	const auto lookVeilScale = (style.previewLook == 1)
 		? 0.58
 		: (style.previewLook == 2 ? 0.85 : 1.0);
-	auto baseColor = st::windowBg->c;
 	const auto specularWhite = QColor(255, 255, 255);
 	if (hasBackdrop) {
+		auto baseColor = st::windowBg->c;
 		const auto veilAlpha = std::clamp(
-			(0.10 + opNorm * (dark ? 0.14 : 0.16)) * lookVeilScale,
-			0.05,
-			0.28);
+			(0.08 + opNorm * (dark ? 0.16 : 0.18)) * lookVeilScale,
+			0.04,
+			0.30);
 		baseColor.setAlphaF(veilAlpha);
 		p.fillPath(path, baseColor);
 	} else {
-		// Deterministic theme-tinted frosted glass surface (no paintDevice scrape).
+		// Airy optical frosted glass fill inspired by Android SolegramGlass (no muddy gray slab).
+		auto baseColor = dark
+			? Mix(st::windowBg->c, CurrentSurfaceTokens().surfaceContainerHigh, 0.35)
+			: Mix(st::windowBg->c, specularWhite, 0.35);
 		const auto fillAlpha = dark
-			? std::clamp((0.56 + opNorm * 0.22) * lookVeilScale, 0.34, 0.80)
-			: std::clamp((0.66 + opNorm * 0.20) * lookVeilScale, 0.40, 0.88);
+			? std::clamp((0.28 + opNorm * 0.28) * lookVeilScale, 0.16, 0.62)
+			: std::clamp((0.36 + opNorm * 0.26) * lookVeilScale, 0.20, 0.68);
 		baseColor.setAlphaF(fillAlpha);
 		p.fillPath(path, baseColor);
 
-		if (style.highlight <= 0) {
-			QLinearGradient innerLum(rect.topLeft(), rect.bottomRight());
-			auto topLum = specularWhite;
-			topLum.setAlphaF(dark ? 0.08 : 0.22);
-			auto midLum = specularWhite;
-			midLum.setAlphaF(dark ? 0.02 : 0.06);
-			auto botLum = specularWhite;
-			botLum.setAlphaF(dark ? 0.04 : 0.10);
-			innerLum.setColorAt(0.0, topLum);
-			innerLum.setColorAt(0.48, midLum);
-			innerLum.setColorAt(1.0, botLum);
-			p.fillPath(path, innerLum);
-		}
+		QLinearGradient innerLum(rect.topLeft(), rect.bottomRight());
+		auto topLum = specularWhite;
+		topLum.setAlphaF(dark ? 0.07 : 0.18);
+		auto midLum = specularWhite;
+		midLum.setAlphaF(dark ? 0.02 : 0.05);
+		auto botLum = specularWhite;
+		botLum.setAlphaF(dark ? 0.04 : 0.09);
+		innerLum.setColorAt(0.0, topLum);
+		innerLum.setColorAt(0.45, midLum);
+		innerLum.setColorAt(1.0, botLum);
+		p.fillPath(path, innerLum);
 	}
 
 	if (style.tintAmount > 0 && style.tint.isValid()) {
 		auto tintColor = style.tint;
-		tintColor.setAlphaF((style.tintAmount / 100.) * (hasBackdrop ? 0.26 : 0.32));
+		tintColor.setAlphaF((style.tintAmount / 100.) * (hasBackdrop ? 0.22 : 0.24));
 		p.fillPath(path, tintColor);
 	}
 
 	if (isFloating && style.refraction > 0) {
 		const auto refrK = style.refraction / 100.;
-		const auto rimWidth = style::ConvertScaleExact(1.25 * thicknessK);
+		const auto rimWidth = std::max(0.75, style::ConvertScaleExact(0.75 * thicknessK));
 		const auto inset = rimWidth * 0.5;
 		QLinearGradient refrGrad(rect.topLeft(), rect.bottomRight());
 		auto edgeLight = specularWhite;
-		edgeLight.setAlphaF(dark ? (0.12 + 0.08 * refrK) : (0.38 + 0.20 * refrK));
+		edgeLight.setAlphaF(dark ? (0.07 + 0.05 * refrK) : (0.16 + 0.12 * refrK));
 		auto edgeClear = QColor(255, 255, 255, 0);
 		auto bottomRefr = specularWhite;
-		bottomRefr.setAlphaF(dark ? (0.06 + 0.04 * refrK) : (0.12 + 0.08 * refrK));
+		bottomRefr.setAlphaF(dark ? (0.03 + 0.03 * refrK) : (0.06 + 0.05 * refrK));
 		refrGrad.setColorAt(0.0, edgeLight);
-		refrGrad.setColorAt(0.42, edgeClear);
-		refrGrad.setColorAt(0.68, edgeClear);
+		refrGrad.setColorAt(0.35, edgeClear);
+		refrGrad.setColorAt(0.70, edgeClear);
 		refrGrad.setColorAt(1.0, bottomRefr);
 		p.setPen(QPen(QBrush(refrGrad), rimWidth));
 		p.setBrush(Qt::NoBrush);
@@ -1661,21 +1665,21 @@ void PaintLiquidGlass(
 
 	if (isFloating && style.dispersion > 0) {
 		const auto dispK = style.dispersion / 100.;
-		const auto offset = style::ConvertScaleExact(0.7 + dispK * 1.1);
-		const auto dispPen = style::ConvertScaleExact(1.0);
-		auto warm = QColor(255, 110, 110);
-		warm.setAlphaF(0.10 * dispK);
+		const auto offset = style::ConvertScaleExact(0.5 + dispK * 0.8);
+		const auto dispPen = std::max(0.75, style::ConvertScaleExact(0.75));
+		auto warm = QColor(255, 125, 125);
+		warm.setAlphaF(0.05 * dispK);
 		p.setPen(QPen(warm, dispPen));
 		p.setBrush(Qt::NoBrush);
 		p.drawRoundedRect(
-			rect.adjusted(offset, offset * 0.6, -offset * 0.4, -offset * 0.4),
+			rect.adjusted(offset, offset * 0.5, -offset * 0.35, -offset * 0.35),
 			clampedRadius,
 			clampedRadius);
-		auto cool = QColor(90, 225, 245);
-		cool.setAlphaF(0.10 * dispK);
+		auto cool = QColor(100, 220, 245);
+		cool.setAlphaF(0.05 * dispK);
 		p.setPen(QPen(cool, dispPen));
 		p.drawRoundedRect(
-			rect.adjusted(-offset * 0.4, -offset * 0.4, -offset, -offset * 0.6),
+			rect.adjusted(-offset * 0.35, -offset * 0.35, -offset, -offset * 0.5),
 			clampedRadius,
 			clampedRadius);
 	}
@@ -1684,13 +1688,13 @@ void PaintLiquidGlass(
 		const auto hlK = style.highlight / 100.;
 		QLinearGradient sheen(rect.topLeft(), QPointF(rect.left(), rect.bottom()));
 		auto topWhite = specularWhite;
-		topWhite.setAlphaF((dark ? 0.12 : 0.24) * hlK);
+		topWhite.setAlphaF((dark ? 0.08 : 0.16) * hlK);
 		auto midWhite = specularWhite;
-		midWhite.setAlphaF((dark ? 0.03 : 0.06) * hlK);
+		midWhite.setAlphaF((dark ? 0.02 : 0.04) * hlK);
 		auto zero = QColor(255, 255, 255, 0);
 		sheen.setColorAt(0.0, topWhite);
-		sheen.setColorAt(0.32, midWhite);
-		sheen.setColorAt(0.58, zero);
+		sheen.setColorAt(0.26, midWhite);
+		sheen.setColorAt(0.45, zero);
 		p.fillPath(path, sheen);
 	}
 
@@ -1701,25 +1705,27 @@ void PaintLiquidGlass(
 		const auto crispMode = (style.outlineStyle == 1);
 		if (glowMode) {
 			auto outerGlow = style.tint.isValid() ? style.tint : specularWhite;
-			outerGlow.setAlphaF((dark ? 0.20 : 0.28) * rimK);
-			p.setPen(QPen(outerGlow, style::ConvertScaleExact(2.8 * thicknessK)));
+			outerGlow.setAlphaF((dark ? 0.12 : 0.16) * rimK);
+			p.setPen(QPen(outerGlow, style::ConvertScaleExact(1.8 * thicknessK)));
 			p.setBrush(Qt::NoBrush);
 			p.drawPath(path);
 		}
 		QLinearGradient rimGrad(rect.topLeft(), rect.bottomRight());
-		const auto boost = crispMode ? 1.25 : (glowMode ? 1.05 : 1.0);
+		const auto boost = crispMode ? 1.15 : (glowMode ? 1.05 : 1.0);
 		auto c1 = specularWhite;
-		c1.setAlphaF(std::min(1.0, (dark ? 0.18 : 0.62) * rimK * boost));
+		c1.setAlphaF(std::min(1.0, (dark ? 0.18 : 0.38) * rimK * boost));
 		auto c2 = specularWhite;
-		c2.setAlphaF(std::min(1.0, (dark ? 0.06 : 0.20) * rimK * boost));
+		c2.setAlphaF(std::min(1.0, (dark ? 0.03 : 0.05) * rimK * boost));
 		auto c3 = style.tint.isValid()
-			? Mix(specularWhite, style.tint, glowMode ? 0.55 : 0.35)
+			? Mix(specularWhite, style.tint, glowMode ? 0.45 : 0.25)
 			: specularWhite;
-		c3.setAlphaF(std::min(1.0, (dark ? 0.12 : 0.45) * rimK * boost));
+		c3.setAlphaF(std::min(1.0, (dark ? 0.09 : 0.20) * rimK * boost));
 		rimGrad.setColorAt(0.0, c1);
 		rimGrad.setColorAt(0.5, c2);
 		rimGrad.setColorAt(1.0, c3);
-		const auto penW = style::ConvertScaleExact((crispMode ? 1.5 : 1.2) * thicknessK);
+		const auto penW = std::max(
+			0.75,
+			style::ConvertScaleExact((crispMode ? 1.0 : 0.75) * thicknessK));
 		p.setPen(QPen(QBrush(rimGrad), penW));
 		p.setBrush(Qt::NoBrush);
 		p.drawPath(path);
@@ -1817,13 +1823,13 @@ void PaintSwitch(
 	if (ConfigBoolDef(u"glass_enabled"_q, false)
 		&& ConfigBoolDef(u"glass_controls"_q, true)) {
 		QLinearGradient rim(r.topLeft(), r.bottomRight());
-		rim.setColorAt(0., QColor(255, 255, 255, 110));
-		rim.setColorAt(1., QColor(255, 255, 255, 25));
-		p.setPen(QPen(QBrush(rim), 1.2));
+		rim.setColorAt(0., QColor(255, 255, 255, 62));
+		rim.setColorAt(1., QColor(255, 255, 255, 16));
+		p.setPen(QPen(QBrush(rim), 0.8));
 		p.setBrush(Qt::NoBrush);
-		p.drawRoundedRect(r.adjusted(0.6, 0.6, -0.6, -0.6), radius, radius);
-		p.setPen(QPen(QColor(255, 255, 255, 130), 1.));
-		p.drawEllipse(thumbRect.adjusted(0.6, 0.6, -0.6, -0.6));
+		p.drawRoundedRect(r.adjusted(0.4, 0.4, -0.4, -0.4), radius, radius);
+		p.setPen(QPen(QColor(255, 255, 255, 70), 0.8));
+		p.drawEllipse(thumbRect.adjusted(0.4, 0.4, -0.4, -0.4));
 	}
 
 	if (hovered) {
@@ -1873,7 +1879,7 @@ void PaintSlider(
 		p.drawRoundedRect(thumbRect, thumbW / 2., thumbW / 2.);
 		if (ConfigBoolDef(u"glass_enabled"_q, false)
 			&& ConfigBoolDef(u"glass_controls"_q, true)) {
-			p.setPen(QPen(QColor(255, 255, 255, 140), 1.1));
+			p.setPen(QPen(QColor(255, 255, 255, 70), 0.8));
 			p.setBrush(Qt::NoBrush);
 			p.drawRoundedRect(thumbRect, thumbW / 2., thumbW / 2.);
 		}
@@ -1884,7 +1890,7 @@ void PaintSlider(
 		p.drawEllipse(thumbRect);
 		if (ConfigBoolDef(u"glass_enabled"_q, false)
 			&& ConfigBoolDef(u"glass_controls"_q, true)) {
-			p.setPen(QPen(QColor(255, 255, 255, 140), 1.1));
+			p.setPen(QPen(QColor(255, 255, 255, 70), 0.8));
 			p.setBrush(Qt::NoBrush);
 			p.drawEllipse(thumbRect);
 		}
@@ -2500,21 +2506,25 @@ void ApplyUiStylePreset(UiStylePreset preset) {
 		cfg.setBool(u"glass_enabled"_q, true);
 		cfg.setBool(u"glass_headers"_q, true);
 		cfg.setBool(u"glass_dialogs"_q, true);
+		cfg.setBool(u"glass_folders"_q, true);
 		cfg.setBool(u"glass_messages"_q, true);
 		cfg.setBool(u"glass_player"_q, true);
 		cfg.setBool(u"glass_controls"_q, true);
 		cfg.setBool(u"glass_menus"_q, true);
 		cfg.setBool(u"glass_fab"_q, true);
-		cfg.setInt(u"glass_opacity"_q, 42);
-		cfg.setInt(u"glass_messages_opacity"_q, 55);
+		cfg.setInt(u"glass_opacity"_q, 38);
+		cfg.setInt(u"glass_messages_opacity"_q, 48);
 		cfg.setInt(u"glass_blur"_q, 18);
 		cfg.setInt(u"glass_refraction"_q, 35);
-		cfg.setInt(u"glass_rim"_q, 40);
+		cfg.setInt(u"glass_index"_q, 14);
+		cfg.setInt(u"glass_dispersion"_q, 30);
+		cfg.setInt(u"glass_rim"_q, 35);
+		cfg.setInt(u"glass_thickness"_q, 65);
 		cfg.setBool(u"glass_messages_stroke"_q, true);
 		cfg.setInt(u"glass_highlight"_q, 35);
 		cfg.setInt(u"glass_shadow"_q, 25);
 		cfg.setInt(u"glass_vibrancy"_q, 50);
-		cfg.setInt(u"glass_tint_amount"_q, 15);
+		cfg.setInt(u"glass_tint_amount"_q, 20);
 		cfg.setBool(u"md3"_q, true);
 		cfg.setBool(u"md3_grouped"_q, true);
 		cfg.setBool(u"md3_icons"_q, true);
@@ -3727,14 +3737,10 @@ void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
 		AddOption(surfacesCard, rpl::single(isRu ? u"Пузыри сообщений в чатах"_q : u"Chat Message Bubbles"_q), u"glass_messages"_q, onSurfaceToggle);
 		AddOption(surfacesCard, rpl::single(isRu ? u"Полноэкранный плеер и панели"_q : u"Full Music Player & Cards"_q), u"glass_player"_q, onSurfaceToggle);
 		AddOption(surfacesCard, rpl::single(isRu ? u"Шапки чатов и инфо-панели"_q : u"Chat Headers & Info Bars"_q), u"glass_headers"_q, onSurfaceToggle);
-		AddOption(surfacesCard, rpl::single(isRu ? u"Главная шапка списка чатов"_q : u"Main Chat List Header"_q), u"glass_main_header"_q, onSurfaceToggle);
 		AddOption(surfacesCard, rpl::single(isRu ? u"Список чатов и панель папок"_q : u"Chat List & Folder Sidebar"_q), u"glass_dialogs"_q, onSurfaceToggle);
 		AddOption(surfacesCard, rpl::single(isRu ? u"Чипсы и вкладки папок"_q : u"Folder Chips & Tabs"_q), u"glass_folders"_q, onSurfaceToggle);
-		AddOption(surfacesCard, rpl::single(isRu ? u"Модальные листы и панели"_q : u"Bottom Sheets & Dialogs"_q), u"glass_sheets"_q, onSurfaceToggle);
-		AddOption(surfacesCard, rpl::single(isRu ? u"Кнопки в шапках"_q : u"Header Action Buttons"_q), u"glass_header_buttons"_q, onSurfaceToggle);
 		AddOption(surfacesCard, rpl::single(isRu ? u"Поле ввода и элементы MD3"_q : u"Compose Pill & MD3 Controls"_q), u"glass_controls"_q, onSurfaceToggle);
 		AddOption(surfacesCard, rpl::single(isRu ? u"Контекстные и всплывающие меню"_q : u"Popup & Context Menus"_q), u"glass_menus"_q, onSurfaceToggle);
-		AddOption(surfacesCard, rpl::single(isRu ? u"Меню сообщений"_q : u"Message Context Menu"_q), u"glass_message_menu"_q, onSurfaceToggle);
 		AddOption(surfacesCard, rpl::single(isRu ? u"Плавающая кнопка (FAB)"_q : u"Floating Action Button (FAB)"_q), u"glass_fab"_q, onSurfaceToggle);
 		Ui::AddSkip(content);
 
