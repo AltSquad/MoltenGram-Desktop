@@ -1283,17 +1283,17 @@ LiquidGlassStyle CurrentLiquidGlassStyle() {
 	}
 	LiquidGlassStyle s;
 	s.enabled = ConfigBoolDef(u"glass_enabled"_q, false);
-	s.opacity = ClampedConfigInt(u"glass_opacity"_q, 65, 10, 95);
-	s.blur = ClampedConfigInt(u"glass_blur"_q, 16, 0, 40);
+	s.opacity = ClampedConfigInt(u"glass_opacity"_q, 38, 10, 95);
+	s.blur = ClampedConfigInt(u"glass_blur"_q, 18, 0, 40);
 	s.refraction = ClampedConfigInt(u"glass_refraction"_q, 35, 0, 100);
-	s.index = ClampedConfigInt(u"glass_index"_q, 15, 10, 25);
-	s.dispersion = ClampedConfigInt(u"glass_dispersion"_q, 25, 0, 100);
-	s.rim = ClampedConfigInt(u"glass_rim"_q, 45, 0, 100);
-	s.highlight = ClampedConfigInt(u"glass_highlight"_q, 40, 0, 100);
-	s.shadow = ClampedConfigInt(u"glass_shadow"_q, 30, 0, 100);
+	s.index = ClampedConfigInt(u"glass_index"_q, 14, 10, 25);
+	s.dispersion = ClampedConfigInt(u"glass_dispersion"_q, 30, 0, 100);
+	s.rim = ClampedConfigInt(u"glass_rim"_q, 35, 0, 100);
+	s.highlight = ClampedConfigInt(u"glass_highlight"_q, 35, 0, 100);
+	s.shadow = ClampedConfigInt(u"glass_shadow"_q, 25, 0, 100);
 	s.vibrancy = ClampedConfigInt(u"glass_vibrancy"_q, 50, 0, 100);
-	s.tintAmount = ClampedConfigInt(u"glass_tint_amount"_q, 15, 0, 80);
-	s.thickness = ClampedConfigInt(u"glass_thickness"_q, 50, 0, 100);
+	s.tintAmount = ClampedConfigInt(u"glass_tint_amount"_q, 20, 0, 80);
+	s.thickness = ClampedConfigInt(u"glass_thickness"_q, 65, 0, 100);
 	s.previewLook = ClampedConfigInt(u"glass_preview_look"_q, 0, 0, 2);
 	s.outlineStyle = ClampedConfigInt(u"glass_outline_style"_q, 0, 0, 3);
 	const auto tintHex = String(u"glass_tint_color"_q);
@@ -1349,14 +1349,34 @@ void PaintLiquidGlassDockedBar(
 	}
 	const auto surface = LiquidGlassPanelBaseColor(style, baseColor);
 	p.fillRect(rect, surface);
+	if (style.enabled && style.highlight > 0) {
+		const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
+		const auto hlK = std::clamp(style.highlight / 100., 0.0, 1.0);
+		const auto sheenH = std::min(rect.height(), style::ConvertScaleExact(24.0));
+		if (sheenH > 1.0) {
+			QLinearGradient sheen(rect.topLeft(), QPointF(rect.left(), rect.top() + sheenH));
+			auto top = QColor(255, 255, 255);
+			top.setAlphaF((dark ? 0.045 : 0.24) * hlK);
+			auto zero = QColor(255, 255, 255, 0);
+			sheen.setColorAt(0.0, top);
+			sheen.setColorAt(1.0, zero);
+			p.fillRect(QRectF(rect.left(), rect.top(), rect.width(), sheenH), sheen);
+		}
+	}
 	if (dividerEdges == Qt::Edges{}) {
 		return;
 	}
-	const auto line = float64(std::max(1, st::lineWidth));
-	auto divider = st::shadowFg->c;
+	const auto line = style.enabled
+		? std::max(0.75, style::ConvertScaleExact(0.75))
+		: float64(std::max(1, st::lineWidth));
+	auto divider = style.enabled
+		? ((RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold)
+			? QColor(255, 255, 255, 18)
+			: QColor(0, 0, 0, 16))
+		: st::shadowFg->c;
 	if (divider.alpha() <= 0) {
 		divider = st::windowFg->c;
-		divider.setAlphaF(0.10);
+		divider.setAlphaF(0.08);
 	}
 	if (dividerEdges & Qt::TopEdge) {
 		p.fillRect(QRectF(rect.left(), rect.top(), rect.width(), line), divider);
@@ -1443,6 +1463,231 @@ void SeparableBoxBlurPass(QImage &img, int boxRadius) {
 			sumB += qBlue(addPx) - qBlue(subPx);
 		}
 	}
+}
+
+[[nodiscard]] double SdfRoundedRect(
+		double px,
+		double py,
+		double halfW,
+		double halfH,
+		double radius) {
+	const auto qx = std::abs(px) - halfW + radius;
+	const auto qy = std::abs(py) - halfH + radius;
+	const auto ox = std::max(qx, 0.0);
+	const auto oy = std::max(qy, 0.0);
+	return std::hypot(ox, oy) + std::min(std::max(qx, qy), 0.0) - radius;
+}
+
+[[nodiscard]] QRgb SampleBilinearPremul(
+		const QImage &img,
+		double u,
+		double v) {
+	const auto maxX = img.width() - 1;
+	const auto maxY = img.height() - 1;
+	const auto x = std::clamp(u, 0.0, double(maxX));
+	const auto y = std::clamp(v, 0.0, double(maxY));
+	const auto x0 = int(x);
+	const auto y0 = int(y);
+	const auto x1 = std::min(x0 + 1, maxX);
+	const auto y1 = std::min(y0 + 1, maxY);
+	const auto fx = x - x0;
+	const auto fy = y - y0;
+	const auto *row0 = reinterpret_cast<const QRgb*>(img.constScanLine(y0));
+	const auto *row1 = reinterpret_cast<const QRgb*>(img.constScanLine(y1));
+	const auto p00 = row0[x0];
+	const auto p10 = row0[x1];
+	const auto p01 = row1[x0];
+	const auto p11 = row1[x1];
+	const auto w00 = (1.0 - fx) * (1.0 - fy);
+	const auto w10 = fx * (1.0 - fy);
+	const auto w01 = (1.0 - fx) * fy;
+	const auto w11 = fx * fy;
+	const auto lerpCh = [&](int shift) {
+		const auto val = ((p00 >> shift) & 0xFF) * w00
+			+ ((p10 >> shift) & 0xFF) * w10
+			+ ((p01 >> shift) & 0xFF) * w01
+			+ ((p11 >> shift) & 0xFF) * w11;
+		return std::clamp(int(std::lround(val)), 0, 255);
+	};
+	return qRgba(lerpCh(16), lerpCh(8), lerpCh(0), lerpCh(24));
+}
+
+// CPU port of MoltenGram Android solegram_glass_shader.agsl:
+// SDF bevel Snell refraction + 5-tap spectral dispersion + directional Fresnel rim & far shade.
+[[nodiscard]] QImage ApplyOpticalGlassRefraction(
+		const QImage &backdrop,
+		const QRectF &srcRect,
+		double radiusLogical,
+		double rectWidthLogical,
+		const LiquidGlassStyle &style) {
+	const auto srcAligned = srcRect.toAlignedRect().intersected(backdrop.rect());
+	if (srcAligned.width() < 4 || srcAligned.height() < 4) {
+		return QImage();
+	}
+	const auto maxDim = 220.0;
+	const auto longest = double(std::max(srcAligned.width(), srcAligned.height()));
+	const auto scale = std::min(1.0, maxDim / longest);
+	const auto outW = std::max(4, int(std::lround(srcAligned.width() * scale)));
+	const auto outH = std::max(4, int(std::lround(srcAligned.height() * scale)));
+	const auto cropped = backdrop.copy(srcAligned)
+		.convertToFormat(QImage::Format_ARGB32_Premultiplied)
+		.scaled(outW, outH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+
+	auto out = QImage(outW, outH, QImage::Format_ARGB32_Premultiplied);
+	const auto halfW = outW * 0.5;
+	const auto halfH = outH * 0.5;
+	const auto minSide = std::min(double(outW), double(outH));
+	const auto pxPerLogical = (rectWidthLogical > 1.0)
+		? (outW / rectWidthLogical)
+		: 1.0;
+	const auto rPx = std::clamp(radiusLogical * pxPerLogical, 0.0, minSide * 0.5);
+	const auto thicknessScale = std::clamp(style.thickness / 100.0, 0.0, 1.5);
+	const auto baseThick = 11.0 * pxPerLogical * thicknessScale;
+	const auto maxThick = std::min(
+		minSide / 5.0 * std::max(1.0, thicknessScale),
+		minSide / 2.5);
+	const auto safeThickness = std::max(1.5, std::min(baseThick, maxThick));
+	const auto refrIntensity = (style.refraction / 100.0) * 0.75;
+	const auto ior = 1.0 + std::max(0, style.index - 10) * 0.1;
+	const auto eta = 1.0 / std::max(1.0, ior);
+	const auto disp = style.dispersion / 200.0;
+	const auto rimStrength = (style.outlineStyle == 3)
+		? 0.0
+		: std::clamp(style.rim / 100.0, 0.0, 1.0);
+	const auto rimBoost = (style.outlineStyle == 1)
+		? 1.15
+		: (style.outlineStyle == 2 ? 1.05 : 1.0);
+	const auto lineK = (0.2 + 0.55 * rimStrength) * rimBoost;
+	const auto glowK = (0.05 + 0.25 * rimStrength) * rimBoost;
+	const auto maxOffset = std::max(minSide * 0.75, safeThickness * 4.0);
+	const auto maxDisp = std::max(safeThickness * 0.35, 3.5);
+	const auto lightDir = -0.70710678;
+
+	for (auto y = 0; y < outH; ++y) {
+		auto *dstLine = reinterpret_cast<QRgb*>(out.scanLine(y));
+		const auto py = (y + 0.5) - halfH;
+		for (auto x = 0; x < outW; ++x) {
+			const auto px = (x + 0.5) - halfW;
+			const auto sdRaw = SdfRoundedRect(px, py, halfW, halfH, rPx);
+			const auto sd = std::min(sdRaw, 0.0);
+			auto u = x + 0.5;
+			auto v = y + 0.5;
+			auto offX = 0.0;
+			auto offY = 0.0;
+			auto edge = 0.0;
+			auto nx = 0.0;
+			auto ny = -1.0;
+
+			if (rPx >= 1.5 && (refrIntensity > 0.001 || rimStrength > 0.001)) {
+				const auto sdX = SdfRoundedRect(px + 0.5, py, halfW, halfH, rPx)
+					- SdfRoundedRect(px - 0.5, py, halfW, halfH, rPx);
+				const auto sdY = SdfRoundedRect(px, py + 0.5, halfW, halfH, rPx)
+					- SdfRoundedRect(px, py - 0.5, halfW, halfH, rPx);
+				const auto gLen = std::hypot(sdX, sdY);
+				if (gLen > 0.0001) {
+					nx = sdX / gLen;
+					ny = sdY / gLen;
+				}
+			}
+
+			if (rPx >= 1.5 && refrIntensity > 0.001 && sd > -safeThickness) {
+				const auto nCos = std::clamp((safeThickness + sd) / safeThickness, 0.0, 1.0);
+				const auto nCosSoft = nCos * 0.96;
+				const auto nSin = std::sqrt(std::max(1.0 - nCosSoft * nCosSoft, 0.02));
+				const auto normX = nx * nCosSoft;
+				const auto normY = ny * nCosSoft;
+				const auto normZ = nSin;
+				const auto normLen = std::sqrt(normX * normX + normY * normY + normZ * normZ);
+				const auto nnx = normX / normLen;
+				const auto nny = normY / normLen;
+				const auto nnz = normZ / normLen;
+				// refract((0, 0, -1), normal, eta)
+				const auto dotNI = -nnz;
+				const auto k = 1.0 - eta * eta * (1.0 - dotNI * dotNI);
+				if (k > 0.0) {
+					const auto scaleN = eta * dotNI + std::sqrt(k);
+					const auto refrX = -scaleN * nnx;
+					const auto refrY = -scaleN * nny;
+					const auto refrZ = -eta - scaleN * nnz;
+					const auto h = std::sqrt(std::max(sd * (-2.0 * safeThickness - sd), 0.0));
+					const auto refrLen = (h + 8.0 * safeThickness) / std::max(-refrZ, 0.15);
+					offX = refrX * refrLen * refrIntensity;
+					offY = refrY * refrLen * refrIntensity;
+					const auto offLen = std::hypot(offX, offY);
+					if (offLen > maxOffset) {
+						const auto s = maxOffset / offLen;
+						offX *= s;
+						offY *= s;
+					}
+					u += offX;
+					v += offY;
+				}
+				edge = nCos;
+			}
+
+			const auto minU = 0.5;
+			const auto maxU = outW - 0.5;
+			const auto minV = 0.5;
+			const auto maxV = outH - 0.5;
+			u = std::clamp(u, minU, maxU);
+			v = std::clamp(v, minV, maxV);
+
+			const auto cCenter = SampleBilinearPremul(cropped, u, v);
+			auto outR = double(qRed(cCenter));
+			auto outG = double(qGreen(cCenter));
+			auto outB = double(qBlue(cCenter));
+			auto outA = double(qAlpha(cCenter));
+
+			if (disp > 0.001 && (offX != 0.0 || offY != 0.0) && sdRaw < 0.0) {
+				auto dX = offX * disp;
+				auto dY = offY * disp;
+				const auto dLen = std::hypot(dX, dY);
+				if (dLen > maxDisp) {
+					const auto s = maxDisp / dLen;
+					dX *= s;
+					dY *= s;
+				}
+				const auto c0 = SampleBilinearPremul(cropped, std::clamp(u + dX, minU, maxU), std::clamp(v + dY, minV, maxV));
+				const auto c1 = SampleBilinearPremul(cropped, std::clamp(u + dX * 0.5, minU, maxU), std::clamp(v + dY * 0.5, minV, maxV));
+				const auto c3 = SampleBilinearPremul(cropped, std::clamp(u - dX * 0.5, minU, maxU), std::clamp(v - dY * 0.5, minV, maxV));
+				const auto c4 = SampleBilinearPremul(cropped, std::clamp(u - dX, minU, maxU), std::clamp(v - dY, minV, maxV));
+				outR = qRed(c0) * 0.45 + qRed(c1) * 0.35 + outR * 0.20;
+				outG = qGreen(c1) * 0.20 + outG * 0.55 + qGreen(c3) * 0.25;
+				outB = outB * 0.10 + qBlue(c3) * 0.40 + qBlue(c4) * 0.50;
+				outA = qAlpha(c0) * 0.15 + qAlpha(c1) * 0.20 + outA * 0.30 + qAlpha(c3) * 0.20 + qAlpha(c4) * 0.15;
+				outR = std::min(outR, outA);
+				outG = std::min(outG, outA);
+				outB = std::min(outB, outA);
+			}
+
+			if (rimStrength > 0.001 && sdRaw < 0.0 && (edge > 0.0 || -sd < 3.0)) {
+				const auto facing = nx * lightDir + ny * lightDir;
+				const auto lit = 0.3 + 0.7 * facing * facing;
+				const auto near = (facing > 0.0) ? 1.0 : 0.7;
+				const auto tOut = std::clamp((-sd - 0.8) / 2.0, 0.0, 1.0);
+				const auto smoothOut = tOut * tOut * (3.0 - 2.0 * tOut);
+				const auto outline = 1.0 - smoothOut;
+				const auto e2 = edge * edge;
+				const auto spec = std::clamp((lineK * outline + glowK * e2 * e2) * lit * near, 0.0, 1.0);
+				// Screen blend (premultiplied): luminous on dark, delicate on light.
+				outR = outR + spec * (outA - outR);
+				outG = outG + spec * (outA - outG);
+				outB = outB + spec * (outA - outB);
+				const auto far = (facing < 0.0) ? -facing : 0.0;
+				const auto shade = 1.0 - 0.07 * rimStrength * far * e2;
+				outR *= shade;
+				outG *= shade;
+				outB *= shade;
+			}
+
+			const auto a = std::clamp(int(std::lround(outA)), 0, 255);
+			const auto r = std::clamp(int(std::lround(outR)), 0, a);
+			const auto g = std::clamp(int(std::lround(outG)), 0, a);
+			const auto b = std::clamp(int(std::lround(outB)), 0, a);
+			dstLine[x] = qRgba(r, g, b, a);
+		}
+	}
+	return out;
 }
 
 } // namespace
@@ -1575,25 +1820,35 @@ void PaintLiquidGlass(
 
 	const auto hasBackdrop = backdrop && !backdrop->isNull()
 		&& !backdropRegion.isEmpty();
+	auto opticalApplied = false;
 	if (hasBackdrop) {
 		const auto imgDpr = (backdrop->devicePixelRatio() > 0.)
 			? backdrop->devicePixelRatio()
 			: 1.;
-		const auto refrZoom = (style.refraction / 100.)
-			* ((style.index - 10) / 15.) * 0.14;
 		auto src = QRectF(
 			backdropRegion.x() * imgDpr,
 			backdropRegion.y() * imgDpr,
 			backdropRegion.width() * imgDpr,
-			backdropRegion.height() * imgDpr);
-		if (refrZoom > 0.001) {
-			const auto dx = src.width() * refrZoom * 0.5;
-			const auto dy = src.height() * refrZoom * 0.5;
-			src.adjust(dx, dy, -dx, -dy);
-		}
-		src = src.intersected(QRectF(QPointF(0., 0.), QSizeF(backdrop->size())));
+			backdropRegion.height() * imgDpr)
+			.intersected(QRectF(QPointF(0., 0.), QSizeF(backdrop->size())));
 		if (!src.isEmpty()) {
-			p.drawImage(rect, *backdrop, src);
+			if (isFloating && (style.refraction > 0 || style.dispersion > 0 || style.rim > 0)) {
+				auto refracted = ApplyOpticalGlassRefraction(
+					*backdrop,
+					src,
+					clampedRadius,
+					rect.width(),
+					style);
+				if (!refracted.isNull()) {
+					p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+					p.drawImage(rect, refracted);
+					opticalApplied = true;
+				}
+			}
+			if (!opticalApplied) {
+				p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+				p.drawImage(rect, *backdrop, src);
+			}
 		}
 	}
 
@@ -1606,29 +1861,29 @@ void PaintLiquidGlass(
 	if (hasBackdrop) {
 		auto baseColor = st::windowBg->c;
 		const auto veilAlpha = std::clamp(
-			(0.08 + opNorm * (dark ? 0.16 : 0.18)) * lookVeilScale,
-			0.04,
-			0.30);
+			(0.06 + opNorm * (dark ? 0.16 : 0.18)) * lookVeilScale,
+			0.03,
+			0.28);
 		baseColor.setAlphaF(veilAlpha);
 		p.fillPath(path, baseColor);
 	} else {
-		// Airy optical frosted glass fill inspired by Android SolegramGlass (no muddy gray slab).
+		// Airy optical frosted glass fill matching Android SolegramGlass (no muddy gray slab).
 		auto baseColor = dark
-			? Mix(st::windowBg->c, CurrentSurfaceTokens().surfaceContainerHigh, 0.35)
-			: Mix(st::windowBg->c, specularWhite, 0.35);
+			? Mix(st::windowBg->c, CurrentSurfaceTokens().surfaceContainerHigh, 0.32)
+			: Mix(st::windowBg->c, specularWhite, 0.38);
 		const auto fillAlpha = dark
-			? std::clamp((0.28 + opNorm * 0.28) * lookVeilScale, 0.16, 0.62)
-			: std::clamp((0.36 + opNorm * 0.26) * lookVeilScale, 0.20, 0.68);
+			? std::clamp((0.26 + opNorm * 0.28) * lookVeilScale, 0.14, 0.60)
+			: std::clamp((0.34 + opNorm * 0.26) * lookVeilScale, 0.18, 0.66);
 		baseColor.setAlphaF(fillAlpha);
 		p.fillPath(path, baseColor);
 
 		QLinearGradient innerLum(rect.topLeft(), rect.bottomRight());
 		auto topLum = specularWhite;
-		topLum.setAlphaF(dark ? 0.07 : 0.18);
+		topLum.setAlphaF(dark ? 0.08 : 0.22);
 		auto midLum = specularWhite;
-		midLum.setAlphaF(dark ? 0.02 : 0.05);
-		auto botLum = specularWhite;
-		botLum.setAlphaF(dark ? 0.04 : 0.09);
+		midLum.setAlphaF(dark ? 0.015 : 0.04);
+		auto botLum = QColor(dark ? 0 : 255, dark ? 0 : 255, dark ? 0 : 255);
+		botLum.setAlphaF(dark ? 0.05 : 0.08);
 		innerLum.setColorAt(0.0, topLum);
 		innerLum.setColorAt(0.45, midLum);
 		innerLum.setColorAt(1.0, botLum);
@@ -1641,20 +1896,20 @@ void PaintLiquidGlass(
 		p.fillPath(path, tintColor);
 	}
 
-	if (isFloating && style.refraction > 0) {
+	if (isFloating && !opticalApplied && style.refraction > 0) {
 		const auto refrK = style.refraction / 100.;
 		const auto rimWidth = std::max(0.75, style::ConvertScaleExact(0.75 * thicknessK));
 		const auto inset = rimWidth * 0.5;
 		QLinearGradient refrGrad(rect.topLeft(), rect.bottomRight());
 		auto edgeLight = specularWhite;
-		edgeLight.setAlphaF(dark ? (0.07 + 0.05 * refrK) : (0.16 + 0.12 * refrK));
+		edgeLight.setAlphaF(dark ? (0.09 + 0.06 * refrK) : (0.18 + 0.14 * refrK));
 		auto edgeClear = QColor(255, 255, 255, 0);
-		auto bottomRefr = specularWhite;
-		bottomRefr.setAlphaF(dark ? (0.03 + 0.03 * refrK) : (0.06 + 0.05 * refrK));
+		auto bottomShade = dark ? QColor(0, 0, 0) : specularWhite;
+		bottomShade.setAlphaF(dark ? (0.05 + 0.04 * refrK) : (0.08 + 0.05 * refrK));
 		refrGrad.setColorAt(0.0, edgeLight);
-		refrGrad.setColorAt(0.35, edgeClear);
-		refrGrad.setColorAt(0.70, edgeClear);
-		refrGrad.setColorAt(1.0, bottomRefr);
+		refrGrad.setColorAt(0.32, edgeClear);
+		refrGrad.setColorAt(0.72, edgeClear);
+		refrGrad.setColorAt(1.0, bottomShade);
 		p.setPen(QPen(QBrush(refrGrad), rimWidth));
 		p.setBrush(Qt::NoBrush);
 		p.drawRoundedRect(
@@ -1663,63 +1918,42 @@ void PaintLiquidGlass(
 			std::max(0.0, clampedRadius - inset));
 	}
 
-	if (isFloating && style.dispersion > 0) {
-		const auto dispK = style.dispersion / 100.;
-		const auto offset = style::ConvertScaleExact(0.5 + dispK * 0.8);
-		const auto dispPen = std::max(0.75, style::ConvertScaleExact(0.75));
-		auto warm = QColor(255, 125, 125);
-		warm.setAlphaF(0.05 * dispK);
-		p.setPen(QPen(warm, dispPen));
-		p.setBrush(Qt::NoBrush);
-		p.drawRoundedRect(
-			rect.adjusted(offset, offset * 0.5, -offset * 0.35, -offset * 0.35),
-			clampedRadius,
-			clampedRadius);
-		auto cool = QColor(100, 220, 245);
-		cool.setAlphaF(0.05 * dispK);
-		p.setPen(QPen(cool, dispPen));
-		p.drawRoundedRect(
-			rect.adjusted(-offset * 0.35, -offset * 0.35, -offset, -offset * 0.5),
-			clampedRadius,
-			clampedRadius);
-	}
-
 	if (style.highlight > 0) {
 		const auto hlK = style.highlight / 100.;
 		QLinearGradient sheen(rect.topLeft(), QPointF(rect.left(), rect.bottom()));
 		auto topWhite = specularWhite;
-		topWhite.setAlphaF((dark ? 0.08 : 0.16) * hlK);
+		topWhite.setAlphaF((dark ? 0.09 : 0.18) * hlK);
 		auto midWhite = specularWhite;
 		midWhite.setAlphaF((dark ? 0.02 : 0.04) * hlK);
 		auto zero = QColor(255, 255, 255, 0);
 		sheen.setColorAt(0.0, topWhite);
-		sheen.setColorAt(0.26, midWhite);
-		sheen.setColorAt(0.45, zero);
+		sheen.setColorAt(0.24, midWhite);
+		sheen.setColorAt(0.42, zero);
 		p.fillPath(path, sheen);
 	}
 
 	p.restore();
-	if (isFloating && style.rim > 0 && style.outlineStyle != 3) {
+	if (isFloating && !opticalApplied && style.rim > 0 && style.outlineStyle != 3) {
 		const auto rimK = style.rim / 100.;
 		const auto glowMode = (style.outlineStyle == 2);
 		const auto crispMode = (style.outlineStyle == 1);
 		if (glowMode) {
 			auto outerGlow = style.tint.isValid() ? style.tint : specularWhite;
-			outerGlow.setAlphaF((dark ? 0.12 : 0.16) * rimK);
-			p.setPen(QPen(outerGlow, style::ConvertScaleExact(1.8 * thicknessK)));
+			outerGlow.setAlphaF((dark ? 0.10 : 0.14) * rimK);
+			p.setPen(QPen(outerGlow, style::ConvertScaleExact(1.6 * thicknessK)));
 			p.setBrush(Qt::NoBrush);
 			p.drawPath(path);
 		}
 		QLinearGradient rimGrad(rect.topLeft(), rect.bottomRight());
 		const auto boost = crispMode ? 1.15 : (glowMode ? 1.05 : 1.0);
 		auto c1 = specularWhite;
-		c1.setAlphaF(std::min(1.0, (dark ? 0.18 : 0.38) * rimK * boost));
+		c1.setAlphaF(std::min(1.0, (dark ? 0.22 : 0.42) * rimK * boost));
 		auto c2 = specularWhite;
-		c2.setAlphaF(std::min(1.0, (dark ? 0.03 : 0.05) * rimK * boost));
+		c2.setAlphaF(std::min(1.0, (dark ? 0.025 : 0.04) * rimK * boost));
 		auto c3 = style.tint.isValid()
-			? Mix(specularWhite, style.tint, glowMode ? 0.45 : 0.25)
+			? Mix(specularWhite, style.tint, glowMode ? 0.45 : 0.20)
 			: specularWhite;
-		c3.setAlphaF(std::min(1.0, (dark ? 0.09 : 0.20) * rimK * boost));
+		c3.setAlphaF(std::min(1.0, (dark ? 0.11 : 0.22) * rimK * boost));
 		rimGrad.setColorAt(0.0, c1);
 		rimGrad.setColorAt(0.5, c2);
 		rimGrad.setColorAt(1.0, c3);
@@ -1727,6 +1961,13 @@ void PaintLiquidGlass(
 			0.75,
 			style::ConvertScaleExact((crispMode ? 1.0 : 0.75) * thicknessK));
 		p.setPen(QPen(QBrush(rimGrad), penW));
+		p.setBrush(Qt::NoBrush);
+		p.drawPath(path);
+	} else if (isFloating && opticalApplied && style.outlineStyle == 2 && style.rim > 0) {
+		const auto rimK = style.rim / 100.;
+		auto outerGlow = style.tint.isValid() ? style.tint : specularWhite;
+		outerGlow.setAlphaF((dark ? 0.10 : 0.14) * rimK);
+		p.setPen(QPen(outerGlow, style::ConvertScaleExact(1.6 * thicknessK)));
 		p.setBrush(Qt::NoBrush);
 		p.drawPath(path);
 	}
@@ -1794,51 +2035,134 @@ void PaintSwitch(
 		bool pressed,
 		const SurfaceTokens &tokens) {
 	auto hq = PainterHighQualityEnabler(p);
+	const auto switchStyle = std::clamp(Int(u"md3_switch_style"_q), 0, 2);
+	const auto switchSize = std::clamp(Int(u"md3_switch_size"_q), 0, 2);
+	const auto muted = Bool(u"md3_switches_muted"_q);
+	const auto sizeScale = (switchSize == 0) ? 0.84 : (switchSize == 2 ? 1.16 : 1.0);
 	const auto spec = GetSwitchSpec();
-	const auto r = QRectF(rect.topLeft(), QSizeF(spec.trackWidth, spec.trackHeight));
-	const auto radius = spec.trackRadius;
+	const auto trackW = spec.trackWidth * sizeScale;
+	const auto trackH = spec.trackHeight * sizeScale;
+	const auto radius = trackH / 2.;
+	const auto r = QRectF(
+		rect.left(),
+		rect.center().y() - trackH / 2.,
+		trackW,
+		trackH);
+	const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
+	const auto activeTrack = muted
+		? Mix(tokens.primary, tokens.surfaceContainerHighest, dark ? 0.35 : 0.30)
+		: tokens.primary;
+	const auto inactiveTrack = (switchStyle == 2)
+		? Mix(tokens.surfaceContainerHighest, tokens.outline, 0.25)
+		: tokens.surfaceContainerHighest;
 
-	if (checked) {
+	if (switchStyle == 1) {
+		// Telegram Classic slim track + protruding circular thumb.
+		const auto slimH = trackH * 0.48;
+		const auto slimR = QRectF(r.left() + 2., r.center().y() - slimH / 2., trackW - 4., slimH);
 		p.setPen(Qt::NoPen);
-		p.setBrush(tokens.primary);
-		p.drawRoundedRect(r, radius, radius);
-	} else {
-		p.setPen(QPen(tokens.outline, 2.));
-		p.setBrush(tokens.surfaceContainerHighest);
-		p.drawRoundedRect(r.adjusted(1., 1., -1., -1.), radius - 1., radius - 1.);
+		p.setBrush(checked ? Mix(activeTrack, st::windowBg->c, 0.40) : Mix(tokens.outline, st::windowBg->c, 0.45));
+		p.drawRoundedRect(slimR, slimH / 2., slimH / 2.);
+		const auto thumbD = trackH * (pressed ? 0.86 : 0.78);
+		const auto tx = checked ? (r.right() - thumbD) : r.left();
+		const auto ty = r.center().y() - thumbD / 2.;
+		const auto thumbRect = QRectF(tx, ty, thumbD, thumbD);
+		p.setBrush(checked ? activeTrack : tokens.surfaceContainerLowest);
+		p.setPen(checked ? Qt::NoPen : QPen(tokens.outline, std::max(1.0, 1.5 * sizeScale)));
+		p.drawEllipse(thumbRect);
+		if (hovered) {
+			PaintStateLayer(p, thumbRect.adjusted(-5., -5., 5., 5.), checked ? activeTrack : tokens.onSurface, StateLayer::Hover, (thumbD + 10.) / 2.);
+		}
+		return;
 	}
 
-	const auto thumbSize = pressed
+	if (switchStyle == 2) {
+		// iOS smooth borderless pill + crisp white thumb with soft elevation shadow.
+		p.setPen(Qt::NoPen);
+		p.setBrush(checked ? (muted ? Mix(activeTrack, QColor(0x34, 0xC7, 0x59), 0.35) : QColor(0x34, 0xC7, 0x59)) : inactiveTrack);
+		p.drawRoundedRect(r, radius, radius);
+		const auto pad = 2.5 * sizeScale;
+		const auto thumbD = trackH - pad * 2.;
+		const auto thumbW = pressed ? (thumbD * 1.18) : thumbD;
+		const auto tx = checked ? (r.right() - pad - thumbW) : (r.left() + pad);
+		const auto ty = r.top() + pad;
+		const auto thumbRect = QRectF(tx, ty, thumbW, thumbD);
+		p.setBrush(QColor(0, 0, 0, 34));
+		p.drawRoundedRect(thumbRect.translated(0., 1.2 * sizeScale), thumbD / 2., thumbD / 2.);
+		p.setBrush(QColor(255, 255, 255));
+		p.drawRoundedRect(thumbRect, thumbD / 2., thumbD / 2.);
+		if (hovered) {
+			PaintStateLayer(p, thumbRect.adjusted(-4., -4., 4., 4.), checked ? activeTrack : tokens.onSurface, StateLayer::Hover, (thumbD + 8.) / 2.);
+		}
+		return;
+	}
+
+	// MD3 Expressive (Android Material3SwitchHelper parity with animated check/cross glyph).
+	if (checked) {
+		p.setPen(Qt::NoPen);
+		p.setBrush(activeTrack);
+		p.drawRoundedRect(r, radius, radius);
+	} else {
+		const auto strokeW = std::max(1.2, 2.0 * sizeScale);
+		p.setPen(QPen(tokens.outline, strokeW));
+		p.setBrush(tokens.surfaceContainerHighest);
+		p.drawRoundedRect(
+			r.adjusted(strokeW * 0.5, strokeW * 0.5, -strokeW * 0.5, -strokeW * 0.5),
+			radius - strokeW * 0.5,
+			radius - strokeW * 0.5);
+	}
+
+	const auto thumbSize = (pressed
 		? spec.thumbPressedSize
-		: (checked ? spec.thumbSelectedSize : spec.thumbUnselectedSize);
-	const auto trackInner = spec.trackWidth - thumbSize - 8.;
-	const auto thumbX = checked ? (r.left() + 4. + trackInner) : (r.left() + 4.);
-	const auto thumbY = r.top() + (spec.trackHeight - thumbSize) / 2.;
+		: (checked ? spec.thumbSelectedSize : spec.thumbUnselectedSize)) * sizeScale;
+	const auto edgePad = (trackH - thumbSize) / 2.;
+	const auto thumbX = checked ? (r.right() - edgePad - thumbSize) : (r.left() + edgePad);
+	const auto thumbY = r.top() + edgePad;
 	const auto thumbRect = QRectF(thumbX, thumbY, thumbSize, thumbSize);
 
 	p.setPen(Qt::NoPen);
 	p.setBrush(checked ? tokens.onPrimary : tokens.outline);
 	p.drawEllipse(thumbRect);
 
+	// Check / Cross glyph inside thumb (matching Android Material3SwitchHelper).
+	const auto cx = thumbRect.center().x();
+	const auto cy = thumbRect.center().y();
+	const auto gs = thumbSize * 0.24;
+	QPen glyphPen(
+		checked ? activeTrack : tokens.surfaceContainerHighest,
+		std::max(1.2, 1.8 * sizeScale),
+		Qt::SolidLine,
+		Qt::RoundCap,
+		Qt::RoundJoin);
+	p.setPen(glyphPen);
+	if (checked) {
+		QPainterPath check;
+		check.moveTo(cx - gs * 1.15, cy + gs * 0.08);
+		check.lineTo(cx - gs * 0.30, cy + gs * 0.92);
+		check.lineTo(cx + gs * 1.20, cy - gs * 0.85);
+		p.drawPath(check);
+	} else {
+		p.drawLine(QPointF(cx - gs * 0.8, cy - gs * 0.8), QPointF(cx + gs * 0.8, cy + gs * 0.8));
+		p.drawLine(QPointF(cx - gs * 0.8, cy + gs * 0.8), QPointF(cx + gs * 0.8, cy - gs * 0.8));
+	}
+
 	if (ConfigBoolDef(u"glass_enabled"_q, false)
 		&& ConfigBoolDef(u"glass_controls"_q, true)) {
 		QLinearGradient rim(r.topLeft(), r.bottomRight());
-		rim.setColorAt(0., QColor(255, 255, 255, 62));
-		rim.setColorAt(1., QColor(255, 255, 255, 16));
-		p.setPen(QPen(QBrush(rim), 0.8));
+		rim.setColorAt(0., QColor(255, 255, 255, dark ? 44 : 72));
+		rim.setColorAt(1., QColor(255, 255, 255, dark ? 10 : 20));
+		p.setPen(QPen(QBrush(rim), 0.75));
 		p.setBrush(Qt::NoBrush);
 		p.drawRoundedRect(r.adjusted(0.4, 0.4, -0.4, -0.4), radius, radius);
-		p.setPen(QPen(QColor(255, 255, 255, 70), 0.8));
-		p.drawEllipse(thumbRect.adjusted(0.4, 0.4, -0.4, -0.4));
 	}
 
 	if (hovered) {
 		PaintStateLayer(
 			p,
-			thumbRect.adjusted(-6., -6., 6., 6.),
-			checked ? tokens.primary : tokens.onSurface,
+			thumbRect.adjusted(-6. * sizeScale, -6. * sizeScale, 6. * sizeScale, 6. * sizeScale),
+			checked ? activeTrack : tokens.onSurface,
 			StateLayer::Hover,
-			(thumbSize + 12.) / 2.);
+			(thumbSize + 12. * sizeScale) / 2.);
 	}
 }
 
@@ -1852,47 +2176,79 @@ void PaintSlider(
 		const SurfaceTokens &tokens) {
 	auto hq = PainterHighQualityEnabler(p);
 	const auto spec = GetSliderSpec(expressive);
-	const auto trackH = expressive ? spec.trackHeightExpressive : spec.trackHeightStandard;
+	const auto cfgTh = Int(u"md3_slider_thickness"_q);
+	const auto thClamped = std::clamp((cfgTh >= 6) ? cfgTh : 14, 6, 20);
+	const auto trackH = expressive
+		? double(thClamped)
+		: std::clamp(thClamped * 0.35, 3.0, 6.0);
+	const auto muted = Bool(u"md3_switches_muted"_q);
+	const auto dark = (RelativeLuminance(st::windowBg->c) < kWcagLuminanceThreshold);
+	const auto activeColor = muted
+		? Mix(tokens.primary, tokens.surfaceContainerHighest, dark ? 0.32 : 0.28)
+		: tokens.primary;
 	const auto cy = rect.center().y();
 	const auto trackRect = QRectF(rect.left(), cy - trackH / 2., rect.width(), trackH);
 	const auto clampedProg = std::clamp(progress, 0., 1.);
 	const auto activeW = trackRect.width() * clampedProg;
-	const auto activeRect = QRectF(trackRect.left(), trackRect.top(), activeW, trackH);
-	const auto inactiveLeft = activeRect.right() + (expressive ? spec.stopIndicatorGap : 0.);
-	const auto inactiveW = std::max(0., trackRect.right() - inactiveLeft);
-	const auto inactiveRect = QRectF(inactiveLeft, trackRect.top(), inactiveW, trackH);
+	const auto gap = expressive ? spec.stopIndicatorGap : 0.;
+	const auto handleX = trackRect.left() + activeW;
+	const auto leftEnd = expressive ? std::max(trackRect.left(), handleX - gap) : handleX;
+	const auto inactiveStart = expressive ? std::min(trackRect.right(), handleX + gap) : handleX;
+	const auto inactiveW = std::max(0., trackRect.right() - inactiveStart);
 
 	p.setPen(Qt::NoPen);
-	p.setBrush(tokens.primary);
-	p.drawRoundedRect(activeRect, trackH / 2., trackH / 2.);
-
+	if (leftEnd > trackRect.left()) {
+		p.setBrush(activeColor);
+		p.drawRoundedRect(
+			QRectF(trackRect.left(), trackRect.top(), leftEnd - trackRect.left(), trackH),
+			trackH / 2.,
+			trackH / 2.);
+	}
 	if (inactiveW > 0.) {
 		p.setBrush(tokens.surfaceContainerHighest);
-		p.drawRoundedRect(inactiveRect, trackH / 2., trackH / 2.);
+		p.drawRoundedRect(
+			QRectF(inactiveStart, trackRect.top(), inactiveW, trackH),
+			trackH / 2.,
+			trackH / 2.);
+		if (expressive && clampedProg < 0.96 && inactiveW > 6.) {
+			const auto dot = std::min(4.0, trackH * 0.45);
+			p.setBrush(activeColor);
+			p.drawEllipse(QPointF(trackRect.right() - trackH * 0.5, cy), dot * 0.5, dot * 0.5);
+		}
 	}
 
 	if (expressive) {
-		const auto thumbW = spec.thumbWidthExpressive;
-		const auto thumbH = spec.thumbHeightExpressive;
-		const auto thumbRect = QRectF(activeRect.right() - thumbW / 2., cy - thumbH / 2., thumbW, thumbH);
-		p.setBrush(tokens.onPrimary);
-		p.drawRoundedRect(thumbRect, thumbW / 2., thumbW / 2.);
-		if (ConfigBoolDef(u"glass_enabled"_q, false)
-			&& ConfigBoolDef(u"glass_controls"_q, true)) {
-			p.setPen(QPen(QColor(255, 255, 255, 70), 0.8));
-			p.setBrush(Qt::NoBrush);
-			p.drawRoundedRect(thumbRect, thumbW / 2., thumbW / 2.);
+		const auto thumbW = pressed ? 3.5 : spec.thumbWidthExpressive;
+		const auto thumbH = std::max(trackH + 14., spec.thumbHeightExpressive);
+		const auto thumbRect = QRectF(handleX - thumbW / 2., cy - thumbH / 2., thumbW, thumbH);
+		if (hovered || pressed) {
+			PaintStateLayer(
+				p,
+				thumbRect.adjusted(-6., -4., 6., 4.),
+				activeColor,
+				pressed ? StateLayer::Pressed : StateLayer::Hover,
+				(thumbW + 12.) / 2.);
 		}
+		p.setBrush(activeColor);
+		p.drawRoundedRect(thumbRect, thumbW / 2., thumbW / 2.);
 	} else {
-		const auto thumbR = spec.thumbRadiusStandard;
-		const auto thumbRect = QRectF(activeRect.right() - thumbR, cy - thumbR, thumbR * 2., thumbR * 2.);
-		p.setBrush(tokens.primary);
+		const auto thumbR = pressed ? (spec.thumbRadiusStandard + 1.5) : spec.thumbRadiusStandard;
+		const auto thumbRect = QRectF(handleX - thumbR, cy - thumbR, thumbR * 2., thumbR * 2.);
+		if (hovered || pressed) {
+			PaintStateLayer(
+				p,
+				thumbRect.adjusted(-6., -6., 6., 6.),
+				activeColor,
+				pressed ? StateLayer::Pressed : StateLayer::Hover,
+				thumbR + 6.);
+		}
+		p.setBrush(activeColor);
 		p.drawEllipse(thumbRect);
 		if (ConfigBoolDef(u"glass_enabled"_q, false)
 			&& ConfigBoolDef(u"glass_controls"_q, true)) {
-			p.setPen(QPen(QColor(255, 255, 255, 70), 0.8));
+			p.setPen(QPen(QColor(255, 255, 255, 56), 0.75));
 			p.setBrush(Qt::NoBrush);
-			p.drawEllipse(thumbRect);
+			p.drawEllipse(thumbRect.adjusted(0.4, 0.4, -0.4, -0.4));
 		}
 	}
 }
@@ -2145,7 +2501,7 @@ void ApplyBeforeStyles() {
 	Ui::SetGlassMenus(
 		ConfigBoolDef(u"glass_enabled"_q, false)
 			&& ConfigBoolDef(u"glass_menus"_q, true),
-		ClampedConfigInt(u"glass_opacity"_q, 65, 10, 95));
+		ClampedConfigInt(u"glass_opacity"_q, 38, 10, 95));
 	static auto smoothLifetime = rpl::lifetime();
 	if (!smoothLifetime) {
 		if (const auto app = QCoreApplication::instance()) {
@@ -2189,7 +2545,7 @@ void ApplyBeforeStyles() {
 			Ui::SetGlassMenus(
 				ConfigBoolDef(u"glass_enabled"_q, false)
 					&& ConfigBoolDef(u"glass_menus"_q, true),
-				ClampedConfigInt(u"glass_opacity"_q, 65, 10, 95));
+				ClampedConfigInt(u"glass_opacity"_q, 38, 10, 95));
 		}, smoothLifetime);
 	}
 	style::SetMd3Floating(on && Bool(u"md3_floating_field"_q));
@@ -2530,9 +2886,9 @@ void ApplyUiStylePreset(UiStylePreset preset) {
 		cfg.setBool(u"md3_icons"_q, true);
 		cfg.setInt(u"icon_pack"_q, 1);
 		cfg.setBool(u"md3_rounded_selection"_q, true);
-		cfg.setBool(u"md3_floating_field"_q, false);
+		cfg.setBool(u"md3_floating_field"_q, true);
 		cfg.setBool(u"md3_drawer_corners"_q, true);
-		cfg.setBool(u"md3_expressive"_q, false);
+		cfg.setBool(u"md3_expressive"_q, true);
 		cfg.setBool(u"md3_switches"_q, true);
 		cfg.setBool(u"md3_switches_muted"_q, false);
 		cfg.setInt(u"md3_switch_style"_q, 0);
@@ -2562,7 +2918,7 @@ void ApplyUiStylePreset(UiStylePreset preset) {
 	Ui::SetGlassMenus(
 		ConfigBoolDef(u"glass_enabled"_q, false)
 			&& ConfigBoolDef(u"glass_menus"_q, true),
-		ClampedConfigInt(u"glass_opacity"_q, 65, 10, 95));
+		ClampedConfigInt(u"glass_opacity"_q, 38, 10, 95));
 
 	style::NotifyPaletteChanged();
 	RepaintAll();
@@ -3748,33 +4104,28 @@ void ShowLiquidGlassBox(not_null<Window::SessionController*> controller) {
 			*resetting = true;
 			auto &cfg = Config::Instance();
 			cfg.setBool(u"glass_enabled"_q, false);
-			cfg.setInt(u"glass_opacity"_q, 65);
-			cfg.setInt(u"glass_messages_opacity"_q, 65);
-			cfg.setInt(u"glass_blur"_q, 16);
+			cfg.setInt(u"glass_opacity"_q, 38);
+			cfg.setInt(u"glass_messages_opacity"_q, 48);
+			cfg.setInt(u"glass_blur"_q, 18);
 			cfg.setInt(u"glass_refraction"_q, 35);
-			cfg.setInt(u"glass_index"_q, 15);
-			cfg.setInt(u"glass_dispersion"_q, 25);
-			cfg.setInt(u"glass_rim"_q, 45);
+			cfg.setInt(u"glass_index"_q, 14);
+			cfg.setInt(u"glass_dispersion"_q, 30);
+			cfg.setInt(u"glass_rim"_q, 35);
 			cfg.setBool(u"glass_messages_stroke"_q, true);
-			cfg.setInt(u"glass_highlight"_q, 40);
-			cfg.setInt(u"glass_shadow"_q, 30);
+			cfg.setInt(u"glass_highlight"_q, 35);
+			cfg.setInt(u"glass_shadow"_q, 25);
 			cfg.setInt(u"glass_vibrancy"_q, 50);
 			cfg.setString(u"glass_tint_color"_q, QString());
-			cfg.setInt(u"glass_tint_amount"_q, 15);
+			cfg.setInt(u"glass_tint_amount"_q, 20);
 			cfg.setBool(u"glass_messages"_q, false);
-			cfg.setInt(u"glass_messages_refraction"_q, 35);
-			cfg.setInt(u"glass_messages_stroke_width"_q, 10);
 			cfg.setString(u"custom_message_bubble_bg"_q, QString());
-			cfg.setInt(u"glass_thickness"_q, 50);
+			cfg.setInt(u"glass_thickness"_q, 65);
 			cfg.setInt(u"glass_preview_look"_q, 0);
 			cfg.setInt(u"glass_outline_style"_q, 0);
 			cfg.setBool(u"glass_player"_q, true);
 			cfg.setBool(u"glass_headers"_q, true);
-			cfg.setBool(u"glass_main_header"_q, true);
 			cfg.setBool(u"glass_dialogs"_q, true);
 			cfg.setBool(u"glass_folders"_q, true);
-			cfg.setBool(u"glass_sheets"_q, true);
-			cfg.setBool(u"glass_header_buttons"_q, true);
 			cfg.setBool(u"glass_controls"_q, true);
 			cfg.setBool(u"glass_menus"_q, true);
 			cfg.setBool(u"glass_message_menu"_q, true);
@@ -4189,6 +4540,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			Ui::SetMaterialSwitches(on && Bool(u"md3_switches"_q));
 			Ui::SetMutedSwitches(on && Bool(u"md3_switches_muted"_q));
 			Ui::SetMaterialSwitchStyle(on ? Int(u"md3_switch_style"_q) : 1);
+			Ui::SetMaterialSwitchSize(on ? Int(u"md3_switch_size"_q) : 1);
 			Ui::SetDividerStyle(on ? Int(u"divider_style"_q) : 0);
 			SyncUiStylePresetKey();
 			*restart = true;

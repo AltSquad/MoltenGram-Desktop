@@ -625,7 +625,7 @@ void FillGlassPage(SectionBuilder &builder) {
 			AddGlassSlider(
 				builder,
 				u"glass_opacity"_q,
-				65,
+				38,
 				10,
 				95,
 				u"Panel Opacity"_q,
@@ -636,7 +636,7 @@ void FillGlassPage(SectionBuilder &builder) {
 			AddGlassSlider(
 				builder,
 				u"glass_blur"_q,
-				16,
+				18,
 				0,
 				40,
 				u"Backdrop Blur Radius"_q,
@@ -646,7 +646,7 @@ void FillGlassPage(SectionBuilder &builder) {
 			AddGlassSlider(
 				builder,
 				u"glass_thickness"_q,
-				50,
+				65,
 				0,
 				100,
 				u"Glass Thickness"_q,
@@ -666,7 +666,7 @@ void FillGlassPage(SectionBuilder &builder) {
 			AddGlassSlider(
 				builder,
 				u"glass_index"_q,
-				15,
+				14,
 				10,
 				25,
 				u"Refractive Index (IOR)"_q,
@@ -676,7 +676,7 @@ void FillGlassPage(SectionBuilder &builder) {
 			AddGlassSlider(
 				builder,
 				u"glass_dispersion"_q,
-				25,
+				30,
 				0,
 				100,
 				u"Chromatic Dispersion"_q,
@@ -686,7 +686,7 @@ void FillGlassPage(SectionBuilder &builder) {
 			AddGlassSlider(
 				builder,
 				u"glass_rim"_q,
-				45,
+				35,
 				0,
 				100,
 				u"Specular Rim & Border"_q,
@@ -697,7 +697,7 @@ void FillGlassPage(SectionBuilder &builder) {
 			AddGlassSlider(
 				builder,
 				u"glass_highlight"_q,
-				40,
+				35,
 				0,
 				100,
 				u"Surface Specular Sheen"_q,
@@ -707,7 +707,7 @@ void FillGlassPage(SectionBuilder &builder) {
 			AddGlassSlider(
 				builder,
 				u"glass_shadow"_q,
-				30,
+				25,
 				0,
 				100,
 				u"Drop Shadow"_q,
@@ -727,7 +727,7 @@ void FillGlassPage(SectionBuilder &builder) {
 			AddGlassSlider(
 				builder,
 				u"glass_tint_amount"_q,
-				15,
+				20,
 				0,
 				80,
 				u"Tint Overlay Strength"_q,
@@ -834,7 +834,7 @@ void FillGlassPage(SectionBuilder &builder) {
 			AddGlassSlider(
 				builder,
 				u"glass_messages_opacity"_q,
-				65,
+				48,
 				10,
 				95,
 				u"Bubble Opacity"_q,
@@ -925,34 +925,28 @@ void FillGlassPage(SectionBuilder &builder) {
 					const auto applyReset = [] {
 						auto &cfg = Config();
 						cfg.setBool(u"glass_enabled"_q, false);
-						cfg.setInt(u"glass_opacity"_q, 65);
-						cfg.setInt(u"glass_messages_opacity"_q, 65);
-						cfg.setInt(u"glass_blur"_q, 16);
-						cfg.setInt(u"glass_thickness"_q, 50);
+						cfg.setInt(u"glass_opacity"_q, 38);
+						cfg.setInt(u"glass_messages_opacity"_q, 48);
+						cfg.setInt(u"glass_blur"_q, 18);
+						cfg.setInt(u"glass_thickness"_q, 65);
 						cfg.setInt(u"glass_refraction"_q, 35);
-						cfg.setInt(u"glass_index"_q, 15);
-						cfg.setInt(u"glass_dispersion"_q, 25);
-						cfg.setInt(u"glass_rim"_q, 45);
+						cfg.setInt(u"glass_index"_q, 14);
+						cfg.setInt(u"glass_dispersion"_q, 30);
+						cfg.setInt(u"glass_rim"_q, 35);
 						cfg.setBool(u"glass_messages_stroke"_q, true);
-						cfg.setInt(u"glass_messages_refraction"_q, 35);
-						cfg.setInt(u"glass_messages_stroke_width"_q, 10);
 						cfg.setString(u"custom_message_bubble_bg"_q, QString());
-						cfg.setInt(u"glass_highlight"_q, 40);
-						cfg.setInt(u"glass_shadow"_q, 30);
+						cfg.setInt(u"glass_highlight"_q, 35);
+						cfg.setInt(u"glass_shadow"_q, 25);
 						cfg.setInt(u"glass_vibrancy"_q, 50);
 						cfg.setString(u"glass_tint_color"_q, QString());
-						cfg.setInt(u"glass_tint_amount"_q, 15);
+						cfg.setInt(u"glass_tint_amount"_q, 20);
 						cfg.setInt(u"glass_preview_look"_q, 0);
 						cfg.setInt(u"glass_outline_style"_q, 0);
 						cfg.setBool(u"glass_messages"_q, false);
-						cfg.setBool(u"glass_message_menu"_q, true);
 						cfg.setBool(u"glass_player"_q, true);
 						cfg.setBool(u"glass_headers"_q, true);
-						cfg.setBool(u"glass_main_header"_q, true);
 						cfg.setBool(u"glass_dialogs"_q, true);
 						cfg.setBool(u"glass_folders"_q, true);
-						cfg.setBool(u"glass_sheets"_q, true);
-						cfg.setBool(u"glass_header_buttons"_q, true);
 						cfg.setBool(u"glass_controls"_q, true);
 						cfg.setBool(u"glass_menus"_q, true);
 						cfg.setBool(u"glass_fab"_q, true);

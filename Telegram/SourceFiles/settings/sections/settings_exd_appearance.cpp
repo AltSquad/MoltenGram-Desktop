@@ -253,6 +253,176 @@ void PaintBubbleRadiusPreview(QPainter &p, QRect frame, int value) {
 		st::windowActiveTextFg, 0.45);
 }
 
+void AddAppearanceSlider(
+		SectionBuilder &builder,
+		const QString &key,
+		int def,
+		int minVal,
+		int maxVal,
+		int step,
+		const QString &enTitle,
+		const QString &ruTitle,
+		const QString &keywords,
+		Fn<QString(int)> fmt) {
+	const auto id = u"exd/"_q + key;
+	RegisterAppearanceSearch(id, enTitle, ruTitle, keywords);
+	builder.addControl({
+		.factory = [=](not_null<Ui::VerticalLayout*> container) {
+			auto result = object_ptr<Ui::VerticalLayout>(container);
+			const auto raw = result.data();
+			Ui::SetupGroupedRowBackground(raw);
+			const auto title = raw->add(
+				object_ptr<Ui::FlatLabel>(
+					raw,
+					Localized(enTitle, ruTitle),
+					st::defaultFlatLabel),
+				QMargins(
+					style::ConvertScale(20),
+					style::ConvertScale(8),
+					style::ConvertScale(20),
+					0));
+			title->setAttribute(Qt::WA_TransparentForMouseEvents);
+			auto sliderWithLabel = MakeSliderWithLabel(
+				raw,
+				st::settingsScale,
+				st::settingsScaleLabel,
+				st::normalFont->spacew * 2,
+				st::settingsScaleLabel.style.font->width(fmt(maxVal)),
+				true);
+			raw->add(
+				std::move(sliderWithLabel.widget),
+				QMargins(
+					style::ConvertScale(20),
+					style::ConvertScale(2),
+					style::ConvertScale(20),
+					style::ConvertScale(8)));
+			const auto slider = sliderWithLabel.slider;
+			const auto valLabel = sliderWithLabel.label;
+			slider->setMaterialStyle(Exd::Md3::Sliders());
+			const auto steps = std::max(2, ((maxVal - minVal) / std::max(1, step)) + 1);
+			const auto cur = IntOrDefault(key, def, minVal, maxVal);
+			valLabel->setText(fmt(cur));
+			const auto applyVal = [=](int v) {
+				valLabel->setText(fmt(v));
+				if (IntOrDefault(key, def, minVal, maxVal) != v) {
+					Config().setInt(key, v);
+				}
+				Exd::Md3::RepaintAll();
+			};
+			slider->setPseudoDiscrete(
+				steps,
+				[=](int idx) { return minVal + idx * step; },
+				cur,
+				applyVal,
+				applyVal);
+			return object_ptr<Ui::RpWidget>(std::move(result));
+		},
+		.id = id,
+		.keywords = keywords.split(QLatin1Char(' '), Qt::SkipEmptyParts),
+	});
+}
+
+void AddLiveControlsPreview(SectionBuilder &builder) {
+	builder.addControl({
+		.factory = [](not_null<Ui::VerticalLayout*> container) {
+			struct PreviewData {
+				bool checked = true;
+				double progress = 0.62;
+				bool draggingSlider = false;
+			};
+			auto widget = object_ptr<Ui::FixedHeightWidget>(
+				container,
+				style::ConvertScale(78));
+			const auto raw = widget.data();
+			const auto state = raw->lifetime().make_state<PreviewData>();
+			const auto switchRectFor = [=] {
+				const auto w = style::ConvertScale(60);
+				const auto h = style::ConvertScale(36);
+				return QRectF(
+					style::ConvertScale(18),
+					(raw->height() - h) / 2.,
+					w,
+					h);
+			};
+			const auto sliderRectFor = [=] {
+				const auto left = style::ConvertScale(96);
+				const auto right = raw->width() - style::ConvertScale(20);
+				const auto h = style::ConvertScale(34);
+				return QRectF(
+					left,
+					(raw->height() - h) / 2.,
+					std::max(double(style::ConvertScale(40)), double(right - left)),
+					h);
+			};
+			raw->paintRequest() | rpl::on_next([=] {
+				auto p = QPainter(raw);
+				PainterHighQualityEnabler hq(p);
+				const auto tokens = Exd::Md3::CurrentSurfaceTokens();
+				const auto rad = double(style::ConvertScale(
+					std::clamp(Exd::Int(u"md3_section_radius"_q), 0, 28)));
+				const auto card = QRectF(raw->rect()).marginsRemoved(
+					QMarginsF(style::ConvertScale(10), style::ConvertScale(4), style::ConvertScale(10), style::ConvertScale(4)));
+				p.setPen(Qt::NoPen);
+				p.setBrush(tokens.surfaceContainerLow);
+				p.drawRoundedRect(card, std::min(rad, card.height() * 0.5), std::min(rad, card.height() * 0.5));
+				Exd::Md3::PaintSwitch(
+					p,
+					switchRectFor(),
+					state->checked,
+					false,
+					false,
+					tokens);
+				Exd::Md3::PaintSlider(
+					p,
+					sliderRectFor(),
+					state->progress,
+					state->draggingSlider,
+					state->draggingSlider,
+					Exd::Bool(u"md3_sliders"_q),
+					tokens);
+			}, raw->lifetime());
+			raw->setCursor(style::cur_pointer);
+			raw->events() | rpl::on_next([=](not_null<QEvent*> e) {
+				if (e->type() == QEvent::MouseButtonPress) {
+					const auto pos = static_cast<QMouseEvent*>(e.get())->pos();
+					if (switchRectFor().adjusted(-8., -8., 8., 8.).contains(pos)) {
+						state->checked = !state->checked;
+						raw->update();
+					} else if (sliderRectFor().adjusted(-8., -8., 8., 8.).contains(pos)) {
+						const auto sr = sliderRectFor();
+						state->draggingSlider = true;
+						state->progress = std::clamp((pos.x() - sr.left()) / sr.width(), 0.0, 1.0);
+						raw->update();
+					}
+				} else if (e->type() == QEvent::MouseMove && state->draggingSlider) {
+					const auto pos = static_cast<QMouseEvent*>(e.get())->pos();
+					const auto sr = sliderRectFor();
+					state->progress = std::clamp((pos.x() - sr.left()) / sr.width(), 0.0, 1.0);
+					raw->update();
+				} else if (e->type() == QEvent::MouseButtonRelease && state->draggingSlider) {
+					state->draggingSlider = false;
+					raw->update();
+				}
+			}, raw->lifetime());
+			Config().changes() | rpl::filter([](const QString &key) {
+				return key == u"md3_switches"_q
+					|| key == u"md3_switch_style"_q
+					|| key == u"md3_switch_size"_q
+					|| key == u"md3_switches_muted"_q
+					|| key == u"md3_sliders"_q
+					|| key == u"md3_slider_thickness"_q
+					|| key == u"md3_section_radius"_q
+					|| key == u"divider_style"_q
+					|| key.startsWith(u"glass_"_q);
+			}) | rpl::on_next([=] {
+				raw->update();
+			}, raw->lifetime());
+			return object_ptr<Ui::RpWidget>(std::move(widget));
+		},
+		.id = u"exd/controls_live_preview"_q,
+	});
+}
+
 void PaintFolderTabsPreview(QPainter &p, QRect frame) {
 	const auto style = Exd::Int(u"folder_title_style"_q);
 	struct Tab {
@@ -559,17 +729,111 @@ void FillAppearancePage(SectionBuilder &builder) {
 
 	AddCardSection(
 		builder,
+		Localized(
+			u"Switches & Sliders"_q,
+			u"\u0422\u0443\u043C\u0431\u043B\u0435\u0440\u044B \u0438 \u0441\u043B\u0430\u0439\u0434\u0435\u0440\u044B"_q),
+		[&] {
+			AddLiveControlsPreview(builder);
+			AddAppearanceToggle(
+				builder,
+				u"md3_switches"_q,
+				true,
+				u"Material 3 Switches"_q,
+				u"\u0422\u0443\u043C\u0431\u043B\u0435\u0440\u044B Material 3"_q,
+				st::menuIconSelect,
+				kM3RoyalBlue,
+				u"md3 switch toggle material"_q);
+			AddAppearanceChoice(
+				builder,
+				u"md3_switch_style"_q,
+				0,
+				u"Switch Style"_q,
+				u"\u0421\u0442\u0438\u043B\u044C \u0442\u0443\u043C\u0431\u043B\u0435\u0440\u043E\u0432"_q,
+				{
+					{ u"MD3 Expressive"_q, u"MD3 Expressive"_q },
+					{ u"Telegram Classic"_q, u"\u041A\u043B\u0430\u0441\u0441\u0438\u0447\u0435\u0441\u043A\u0438\u0439 Telegram"_q },
+					{ u"iOS"_q, u"iOS"_q },
+				},
+				st::menuIconCustomize,
+				kM3Purple,
+				u"switch style md3 ios telegram classic toggle"_q);
+			AddAppearanceChoice(
+				builder,
+				u"md3_switch_size"_q,
+				1,
+				u"Switch Size"_q,
+				u"\u0420\u0430\u0437\u043C\u0435\u0440 \u0442\u0443\u043C\u0431\u043B\u0435\u0440\u043E\u0432"_q,
+				{
+					{ u"Compact"_q, u"\u041A\u043E\u043C\u043F\u0430\u043A\u0442\u043D\u044B\u0439"_q },
+					{ u"Default"_q, u"\u041E\u0431\u044B\u0447\u043D\u044B\u0439"_q },
+					{ u"Large"_q, u"\u041A\u0440\u0443\u043F\u043D\u044B\u0439"_q },
+				},
+				st::menuIconReorder,
+				kM3SkyBlue,
+				u"switch size compact default large toggle"_q);
+			AddAppearanceToggle(
+				builder,
+				u"md3_switches_muted"_q,
+				false,
+				u"Muted Switch Colors"_q,
+				u"\u041F\u0440\u0438\u0433\u043B\u0443\u0448\u0451\u043D\u043D\u044B\u0435 \u0446\u0432\u0435\u0442\u0430 \u0442\u0443\u043C\u0431\u043B\u0435\u0440\u043E\u0432"_q,
+				st::menuIconPalette,
+				kM3Slate,
+				u"switch muted tonal subtle colors"_q);
+			AddAppearanceToggle(
+				builder,
+				u"md3_sliders"_q,
+				true,
+				u"Material 3 Sliders"_q,
+				u"\u0421\u043B\u0430\u0439\u0434\u0435\u0440\u044B Material 3"_q,
+				st::menuIconCustomize,
+				kM3Cyan,
+				u"slider md3 seekbar expressive"_q);
+			AddAppearanceSlider(
+				builder,
+				u"md3_slider_thickness"_q,
+				14,
+				6,
+				20,
+				2,
+				u"Slider Thickness"_q,
+				u"\u0422\u043E\u043B\u0449\u0438\u043D\u0430 \u0441\u043B\u0430\u0439\u0434\u0435\u0440\u043E\u0432"_q,
+				u"slider thickness height size md3"_q,
+				[](int v) { return QString::number(v) + u" px"_q; });
+			AddAppearanceChoice(
+				builder,
+				u"divider_style"_q,
+				0,
+				u"Divider Style"_q,
+				u"\u0421\u0442\u0438\u043B\u044C \u0440\u0430\u0437\u0434\u0435\u043B\u0438\u0442\u0435\u043B\u0435\u0439"_q,
+				{
+					{ u"Segments / Default"_q, u"\u0421\u0435\u0433\u043C\u0435\u043D\u0442\u044B / \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E"_q },
+					{ u"Hidden"_q, u"\u0421\u043A\u0440\u044B\u0442\u044C"_q },
+					{ u"Thin Line"_q, u"\u0422\u043E\u043D\u043A\u0430\u044F \u043B\u0438\u043D\u0438\u044F"_q },
+				},
+				st::menuIconReorder,
+				kM3Amber,
+				u"divider line segments hidden style"_q);
+			AddAppearanceSlider(
+				builder,
+				u"md3_section_radius"_q,
+				24,
+				0,
+				28,
+				2,
+				u"Section Card Radius"_q,
+				u"\u0420\u0430\u0434\u0438\u0443\u0441 \u043A\u0430\u0440\u0442\u043E\u0447\u0435\u043A \u0438 \u0441\u0435\u043A\u0446\u0438\u0439"_q,
+				u"section card radius corners round"_q,
+				[](int v) { return QString::number(v) + u" px"_q; });
+		});
+
+	AddCardSection(
+		builder,
 		// TODO(settings-integrator): lng_molten_controls_layout_section
 		Localized(
 			u"Controls & Layout"_q,
 			u"\u042D\u043B\u0435\u043C\u0435\u043D\u0442\u044B \u0438 \u043C\u0430\u043A\u0435\u0442"_q),
 		[&] {
-			builder.addButton({
-				.id = u"exd/molten_controls_style"_q,
-				.title = tr::lng_molten_controls_style(),
-				.icon = M3Icon(&st::menuIconCustomize, kM3RoyalBlue),
-				.onClick = [=] { Exd::Md3::ShowControlsStyleBox(controller); },
-			});
 			AddReactiveToggle(
 				builder,
 				u"exd/molten_m3_list_items"_q,
