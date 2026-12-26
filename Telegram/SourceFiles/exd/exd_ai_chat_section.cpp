@@ -270,7 +270,7 @@ int Bubble::resizeGetHeight(int newWidth) {
 }
 
 void Bubble::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	const auto rect = bubbleRect();
 	const auto out = _message.user;
@@ -1116,7 +1116,7 @@ void AiChatWidget::showTopicMenu(const QString &id) {
 
 void AiChatWidget::setupTopBar() {
 	_topBar->paintRequest() | rpl::on_next([=](QRect clip) {
-		auto p = Painter(_topBar.data());
+		auto p = QPainter(_topBar.data());
 		auto hq = PainterHighQualityEnabler(p);
 		const auto md3 = style::Md3Enabled();
 		if (md3) {

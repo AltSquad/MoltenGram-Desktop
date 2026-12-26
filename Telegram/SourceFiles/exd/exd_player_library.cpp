@@ -262,7 +262,7 @@ protected:
 	}
 
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto colors = Palette();
 		const auto area = QRectF(0, 0, width(), S(58));

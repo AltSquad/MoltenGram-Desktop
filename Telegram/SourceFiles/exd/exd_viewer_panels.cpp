@@ -261,7 +261,7 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		PaintPanel(p, rect(), _alpha);
 		auto hq = PainterHighQualityEnabler(p);
 		if (hasUserpic()) {

@@ -905,6 +905,21 @@ rpl::producer<> Media::Player::Instance::playlistChanges(
 		repeatChanges(data) | rpl::to_empty);
 }
 
+std::vector<FullMsgId> Media::Player::Instance::loadedPlaylist(
+		AudioMsgId::Type type) const {
+	auto result = std::vector<FullMsgId>();
+	const auto data = getData(type);
+	if (!data || !data->playlistSlice) {
+		return result;
+	}
+	const auto size = data->playlistSlice->size();
+	result.reserve(size);
+	for (auto i = 0; i != size; ++i) {
+		result.push_back((*data->playlistSlice)[i]);
+	}
+	return result;
+}
+
 rpl::producer<> Media::Player::Instance::stops(AudioMsgId::Type type) const {
 	return _playerStopped.events(
 	) | rpl::filter([=](auto t) {

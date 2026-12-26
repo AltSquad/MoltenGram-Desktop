@@ -260,7 +260,7 @@ protected:
 		update();
 	}
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		p.fillPath(Md3::RowShape(rect(), true, false), Mix(
 			WideBox::SideFill(),
@@ -326,7 +326,7 @@ protected:
 		update();
 	}
 	void paintEvent(QPaintEvent *e) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		{
 			auto hq = PainterHighQualityEnabler(p);
 			p.fillPath(Md3::RowShape(rect(), _first, _last), Mix(
@@ -1170,7 +1170,7 @@ void Preview::createSample() {
 		[] {});
 }
 
-void Preview::paintSample(Painter &p, QRect chat, int bottom) {
+void Preview::paintSample(QPainter &p, QRect chat, int bottom) {
 	createSample();
 	const auto history = _controller->session().data().history(
 		PeerData::kServiceNotificationsId);
@@ -1289,7 +1289,7 @@ void Preview::capture() {
 	const auto visibleWidth = int(std::ceil(area.width() / scale));
 	const auto visibleHeight = int(std::ceil(shown.height() / scale));
 	{
-		auto p = Painter(&image);
+		auto p = QPainter(&image);
 		p.setRenderHint(QPainter::SmoothPixmapTransform);
 		const auto put = [&](QRect from, QPointF to) {
 			if (full.isNull()) {

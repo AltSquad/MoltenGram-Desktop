@@ -11,7 +11,7 @@
 
 #include <memory>
 
-class Painter;
+class QPainter;
 
 namespace Ui {
 class FlatLabel;
@@ -98,7 +98,7 @@ private:
 	void capture();
 	void highlight(const QString &id);
 	void createSample();
-	void paintSample(Painter &p, QRect chat, int bottom);
+	void paintSample(QPainter &p, QRect chat, int bottom);
 
 	const not_null<Ui::LayerWidget*> _layer;
 	const not_null<Window::SessionController*> _controller;
